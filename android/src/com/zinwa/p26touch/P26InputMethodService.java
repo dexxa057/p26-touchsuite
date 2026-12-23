@@ -1,0 +1,1375 @@
+package com.zinwa.p26touch;
+
+import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.inputmethodservice.InputMethodService;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
+import android.view.Window;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.FrameLayout;
+import java.lang.ref.WeakReference;
+import java.util.ArrayDeque;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.List;
+
+/**
+ * Hardened Zinwa P26 InputMethodService v3.0.0:
+ *   - Unified 29-key QWERTZ / QWERTY / AZERTY physical position mapping (typing, Fn, SYM, swipe)
+ *   - Strict isolation of password (text, visible, web, PIN) & incognito (IME_FLAG_NO_PERSONALIZED_LEARNING) fields
+ *   - Multilingual Swipe-to-Type + N-gram Next-Word Prediction + Personal Vocabulary (NoBackup / Direct-Boot safe)
+ *   - Monotonic-clock 3-minute Smart Clipboard Chip honoring ClipDescription.EXTRA_IS_SENSITIVE
+ *   - Tracked cursor selection & suffix verification + UTF-16 code-point safe word deletion
+ */
+public final class P26InputMethodService extends InputMethodService
+        implements IpcClient.Listener, HudCandidateView.ActionListener {
+
+    private static final long CLIP_TTL_MS = 180_000L;
+    private static final SentenceCtx EMPTY_CTX = new SentenceCtx("", "", true);
+
+    private static volatile WeakReference<P26InputMethodService> activeServiceRef = new WeakReference<>(null);
+
+    public static void notifyUiPrefsChanged(Context ctx) {
+        HudCandidateView.notifyDigitModeChanged(ctx);
+        P26InputMethodService svc = activeServiceRef.get();
+        if (svc != null && svc.hudView != null) {
+            svc.hudView.post(() -> {
+                svc.syncScriptState();
+                svc.refreshImeWindowChrome();
+                svc.refreshPredictions();
+            });
+        }
+    }
+
+    private HudCandidateView hudView;
+    private View watchedDecorView;
+    private int preDrawCancelStreak = 0;
+    private GlideDecoder decoder;
+    private Vibrator vibrator;
+    private ClipboardManager clipboardManager;
+
+    private final Handler clipHandler = new Handler(Looper.getMainLooper());
+    private final Runnable clipExpiryRunnable = this::clearCachedClipboard;
+
+    private final StringBuilder currentWord = new StringBuilder();
+    private final CjkEngine.HangulComposer hangulComposer = new CjkEngine.HangulComposer();
+    private final float[] glideIsoX = new float[512];
+    private final float[] glideIsoY = new float[512];
+    private int glideCount = 0;
+    private long lastLiveDecodeMs = 0;
+    private int activeGlideSeq = 0;
+
+    private final Deque<CharSequence> deletedChunks = new ArrayDeque<>();
+
+    private boolean editorActive = false;
+    private boolean isSensitiveField = false;
+    private boolean isNumericOnly = false;
+    private boolean isUriOrEmail = false;
+    private boolean predictionsAllowed = false;
+    private boolean transformsAllowed = false;
+    private boolean learningAllowed = false;
+    private boolean glideAllowed = false;
+
+    private int expectedSelEnd = -1;
+    private long lastSpaceKeyUpMs = 0;
+    private int longPressCapitalizedKeyCode = -1;
+    private boolean lastInsertWasAutoGlide = false;
+
+    // Smart Clipboard tracking (monotonic elapsedRealtime, valid for 3 minutes, cleared on replace/expiry)
+    private String recentClipText = null;
+    private long recentClipElapsedMs = 0L;
+
+    private final ClipboardManager.OnPrimaryClipChangedListener clipListener = this::handlePrimaryClipChanged;
+
+    void handlePrimaryClipChanged() {
+        // Always wipe both service & HUD copies BEFORE inspecting the new clipboard state!
+        clearCachedClipboard();
+        if (clipboardManager == null || !clipboardManager.hasPrimaryClip()) return;
+        ClipData cd = clipboardManager.getPrimaryClip();
+        if (cd == null || cd.getItemCount() <= 0) return;
+
+        ClipDescription desc = cd.getDescription();
+        if (desc != null && desc.getExtras() != null
+                && desc.getExtras().getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false)) {
+            return;
+        }
+
+        CharSequence cs = cd.getItemAt(0).getText();
+        if (cs != null) {
+            String trimmed = cs.toString().trim();
+            if (!trimmed.isEmpty() && trimmed.length() <= 160) {
+                recentClipText = trimmed;
+                recentClipElapsedMs = SystemClock.elapsedRealtime();
+                clipHandler.postDelayed(clipExpiryRunnable, CLIP_TTL_MS);
+                updateClipboardChip();
+            }
+        }
+    }
+
+    void clearCachedClipboard() {
+        clipHandler.removeCallbacks(clipExpiryRunnable);
+        recentClipText = null;
+        recentClipElapsedMs = 0L;
+        if (hudView != null) {
+            hudView.clearClipboardChip();
+        }
+    }
+
+    private boolean isCachedClipboardValid() {
+        if (recentClipText == null || recentClipText.isEmpty() || recentClipElapsedMs <= 0L) {
+            return false;
+        }
+        long age = SystemClock.elapsedRealtime() - recentClipElapsedMs;
+        if (age < 0L || age >= CLIP_TTL_MS) {
+            clearCachedClipboard();
+            return false;
+        }
+        return true;
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        activeServiceRef = new WeakReference<>(this);
+        IpcClient.get().init(this);
+        decoder = GlideDecoder.get(this);
+        VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+        vibrator = (vm != null) ? vm.getDefaultVibrator() : null;
+        clipboardManager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboardManager != null) {
+            clipboardManager.addPrimaryClipChangedListener(clipListener);
+        }
+        DaemonLauncher.ensureRunningAsync(this);
+        Prefs.pushToDaemon(this, false);
+        IpcClient.get().addListener(this);
+    }
+
+    @Override
+    public void onDestroy() {
+        P26InputMethodService cur = activeServiceRef.get();
+        if (cur == this) {
+            activeServiceRef.clear();
+        }
+        if (clipboardManager != null) {
+            clipboardManager.removePrimaryClipChangedListener(clipListener);
+        }
+        clearCachedClipboard();
+        currentWord.setLength(0);
+        hangulComposer.reset();
+        deletedChunks.clear();
+        IpcClient.get().sendImeState(false, false, false);
+        IpcClient.get().removeListener(this);
+        super.onDestroy();
+    }
+
+    @Override
+    public boolean onEvaluateFullscreenMode() {
+        return false;
+    }
+
+    @Override
+    public boolean onEvaluateInputViewShown() {
+        super.onEvaluateInputViewShown();
+        return true;
+    }
+
+    @Override
+    public View onCreateInputView() {
+        hudView = new HudCandidateView(this, this);
+        hudView.post(this::refreshImeWindowChrome);
+        return hudView;
+    }
+
+    @Override
+    public void onConfigureWindow(Window win, boolean isFullscreen, boolean isCandidatesOnly) {
+        super.onConfigureWindow(win, isFullscreen, isCandidatesOnly);
+        refreshImeWindowChrome();
+    }
+
+    @Override
+    public void onWindowShown() {
+        super.onWindowShown();
+        refreshImeWindowChrome();
+    }
+
+    @Override
+    public void onComputeInsets(InputMethodService.Insets outInsets) {
+        super.onComputeInsets(outInsets);
+        if (hudView != null && hudView.isShown()) {
+            Dialog dlg = getWindow();
+            Window win = (dlg != null) ? dlg.getWindow() : null;
+            View decor = (win != null) ? win.getDecorView() : null;
+            if (decor != null && decor.getHeight() > 0 && hudView.getHeight() > 0) {
+                int top = Math.max(0, decor.getHeight() - hudView.getHeight());
+                outInsets.contentTopInsets = top;
+                outInsets.visibleTopInsets = top;
+                outInsets.touchableInsets = InputMethodService.Insets.TOUCHABLE_INSETS_CONTENT;
+            }
+        }
+    }
+
+    /**
+     * Suppresses (or cleanly docks) Android 15+'s injected NavigationBarFrame (⌄ hide & 🌐 globe)
+     * inside our SoftInputWindow DecorView, and anchors the IME content container to Gravity.BOTTOM
+     * so there is never a 5px transparent gap at the bottom of the 1440x1440 display.
+     */
+    private void refreshImeWindowChrome() {
+        Dialog dlg = getWindow();
+        if (dlg == null) return;
+        Window win = dlg.getWindow();
+        if (win == null) return;
+        final View decor = win.getDecorView();
+        if (decor == null) return;
+
+        if (watchedDecorView != decor) {
+            watchedDecorView = decor;
+            decor.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+                @Override
+                public boolean onPreDraw() {
+                    if (watchedDecorView != decor) {
+                        decor.getViewTreeObserver().removeOnPreDrawListener(this);
+                        return true;
+                    }
+                    boolean proceed = enforceNavBarFrameState(decor);
+                    if (!proceed && preDrawCancelStreak < 2) {
+                        preDrawCancelStreak++;
+                        return false;
+                    }
+                    preDrawCancelStreak = 0;
+                    return true;
+                }
+            });
+        }
+        if (hudView != null) {
+            hudView.applyUiPrefs(Prefs.getDigitBarMode(this), Prefs.getHideSysImeBar(this));
+        }
+        enforceNavBarFrameState(decor);
+        decor.requestLayout();
+    }
+
+    private boolean enforceNavBarFrameState(View decor) {
+        if (!(decor instanceof ViewGroup)) return true;
+        boolean hideSys = Prefs.getHideSysImeBar(this);
+        float dp = getResources().getDisplayMetrics().density;
+        int dockH = Math.round(34f * dp);
+        boolean changedLayout = false;
+
+        ViewGroup rootVg = (ViewGroup) decor;
+        for (int i = 0; i < rootVg.getChildCount(); i++) {
+            View child = rootVg.getChildAt(i);
+            String cls = child.getClass().getName();
+            if (!cls.endsWith("NavigationBarFrame")) {
+                ViewGroup.LayoutParams clp = child.getLayoutParams();
+                if (clp instanceof FrameLayout.LayoutParams) {
+                    FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) clp;
+                    if ((flp.gravity & Gravity.VERTICAL_GRAVITY_MASK) != Gravity.BOTTOM) {
+                        flp.gravity = Gravity.BOTTOM;
+                        child.setLayoutParams(flp);
+                        changedLayout = true;
+                    }
+                }
+            }
+        }
+
+        View navFrame = findNavBarFrame(rootVg);
+        if (navFrame != null) {
+            ViewGroup.LayoutParams lp = navFrame.getLayoutParams();
+            if (hideSys) {
+                if (navFrame.getVisibility() != View.GONE) {
+                    navFrame.setVisibility(View.GONE);
+                    changedLayout = true;
+                }
+                if (navFrame.getAlpha() != 0f) navFrame.setAlpha(0f);
+                if (lp != null && (lp.height != 0 || lp.width != 0)) {
+                    lp.height = 0;
+                    lp.width = 0;
+                    navFrame.setLayoutParams(lp);
+                    changedLayout = true;
+                }
+                if (navFrame instanceof ViewGroup) {
+                    ViewGroup nvg = (ViewGroup) navFrame;
+                    for (int i = 0; i < nvg.getChildCount(); i++) {
+                        View c = nvg.getChildAt(i);
+                        if (c.getVisibility() != View.GONE) c.setVisibility(View.GONE);
+                    }
+                }
+            } else {
+                if (navFrame.getVisibility() != View.VISIBLE) {
+                    navFrame.setVisibility(View.VISIBLE);
+                    changedLayout = true;
+                }
+                if (navFrame.getAlpha() != 1f) navFrame.setAlpha(1f);
+                if (lp != null && (lp.height != dockH || lp.width != ViewGroup.LayoutParams.MATCH_PARENT)) {
+                    lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                    lp.height = dockH;
+                    if (lp instanceof FrameLayout.LayoutParams) {
+                        ((FrameLayout.LayoutParams) lp).gravity = Gravity.BOTTOM;
+                    }
+                    navFrame.setLayoutParams(lp);
+                    changedLayout = true;
+                }
+                if (navFrame instanceof ViewGroup) {
+                    ViewGroup nvg = (ViewGroup) navFrame;
+                    for (int i = 0; i < nvg.getChildCount(); i++) {
+                        View c = nvg.getChildAt(i);
+                        if (c.getVisibility() != View.VISIBLE) c.setVisibility(View.VISIBLE);
+                    }
+                }
+            }
+        }
+        return !changedLayout;
+    }
+
+    private View findNavBarFrame(ViewGroup parent) {
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            View c = parent.getChildAt(i);
+            if (c.getClass().getName().endsWith("NavigationBarFrame")) return c;
+            if (c instanceof ViewGroup) {
+                View found = findNavBarFrame((ViewGroup) c);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    /** Computes distinct permissions for prediction, text transforms, swipe, and personalized learning. */
+    private void applyInputPolicy(EditorInfo attribute) {
+        int inputType = (attribute != null) ? attribute.inputType : 0;
+        int imeOptions = (attribute != null) ? attribute.imeOptions : 0;
+        int cls = inputType & InputType.TYPE_MASK_CLASS;
+        int variation = inputType & InputType.TYPE_MASK_VARIATION;
+
+        editorActive = (cls != InputType.TYPE_NULL);
+        isSensitiveField = (cls == InputType.TYPE_CLASS_TEXT && (
+                variation == InputType.TYPE_TEXT_VARIATION_PASSWORD
+                || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD))
+                || (cls == InputType.TYPE_CLASS_NUMBER
+                && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+
+        isNumericOnly = (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE);
+        isUriOrEmail = (cls == InputType.TYPE_CLASS_TEXT && (
+                variation == InputType.TYPE_TEXT_VARIATION_URI
+                || variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS));
+
+        boolean incognito = (imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
+
+        predictionsAllowed = editorActive && !isSensitiveField && !isNumericOnly;
+        transformsAllowed = predictionsAllowed && !isUriOrEmail;
+        learningAllowed = transformsAllowed && !incognito && Prefs.getLearnWords(this);
+        glideAllowed = transformsAllowed;
+    }
+
+    @Override
+    public void onStartInput(EditorInfo attribute, boolean restarting) {
+        super.onStartInput(attribute, restarting);
+        decoder.onUserUnlocked(this);
+        decoder.setLayout(Prefs.getLayout(this));
+
+        currentWord.setLength(0);
+        hangulComposer.reset();
+        deletedChunks.clear();
+        glideCount = 0;
+        activeGlideSeq++;
+        lastInsertWasAutoGlide = false;
+        longPressCapitalizedKeyCode = -1;
+
+        if (attribute != null && attribute.initialSelStart >= 0
+                && attribute.initialSelStart == attribute.initialSelEnd) {
+            expectedSelEnd = attribute.initialSelEnd;
+        } else {
+            expectedSelEnd = -1;
+        }
+
+        applyInputPolicy(attribute);
+        syncScriptState();
+        IpcClient.get().sendImeState(editorActive, glideAllowed, isSensitiveField);
+
+        if (hudView != null) {
+            hudView.applyUiPrefs(Prefs.getDigitBarMode(this), Prefs.getHideSysImeBar(this));
+            hudView.clearTrail();
+            hudView.setPreviewDigitCol(-1);
+            hudView.setFnHoldActive(false);
+            hudView.hideAccentCompass();
+            if (isSensitiveField) {
+                hudView.setSymbolsMode(false);
+                hudView.setShiftState(HudCandidateView.SHIFT_OFF);
+                IpcClient.get().sendShift(false);
+                hudView.clearClipboardChip();
+                hudView.setCandidates(Collections.emptyList());
+            } else if (isNumericOnly) {
+                hudView.setSymbolsMode(true);
+                hudView.clearClipboardChip();
+                hudView.setCandidates(Collections.emptyList());
+            } else {
+                hudView.setSymbolsMode(false);
+                updateAutoShiftFromCursor();
+                updateClipboardChip();
+                refreshPredictions();
+            }
+        }
+        refreshImeWindowChrome();
+    }
+
+    @Override
+    public void onStartInputView(EditorInfo info, boolean restarting) {
+        super.onStartInputView(info, restarting);
+        applyInputPolicy(info);
+        syncScriptState();
+        if (editorActive) {
+            if (hudView != null) {
+                hudView.applyUiPrefs(Prefs.getDigitBarMode(this), Prefs.getHideSysImeBar(this));
+            }
+            showWindow(true);
+            refreshImeWindowChrome();
+            IpcClient.get().sendImeState(true, glideAllowed, isSensitiveField);
+            if (isSensitiveField) {
+                if (hudView != null) {
+                    hudView.setShiftState(HudCandidateView.SHIFT_OFF);
+                    hudView.clearClipboardChip();
+                    hudView.setCandidates(Collections.emptyList());
+                }
+            } else {
+                updateAutoShiftFromCursor();
+                updateClipboardChip();
+                refreshPredictions();
+            }
+        }
+    }
+
+    @Override
+    public void onFinishInput() {
+        editorActive = false;
+        isSensitiveField = false;
+        predictionsAllowed = false;
+        transformsAllowed = false;
+        learningAllowed = false;
+        glideAllowed = false;
+        expectedSelEnd = -1;
+        currentWord.setLength(0);
+        hangulComposer.reset();
+        deletedChunks.clear();
+        glideCount = 0;
+        activeGlideSeq++;
+        lastInsertWasAutoGlide = false;
+        IpcClient.get().sendImeState(false, false, false);
+        if (hudView != null) {
+            hudView.clearTrail();
+            hudView.hideAccentCompass();
+            hudView.setPreviewDigitCol(-1);
+            hudView.setFnHoldActive(false);
+            hudView.setCandidates(Collections.emptyList());
+        }
+        super.onFinishInput();
+    }
+
+    @Override
+    public void onUpdateSelection(int oldSelStart, int oldSelEnd,
+                                  int newSelStart, int newSelEnd,
+                                  int candidatesStart, int candidatesEnd) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd);
+        if (!editorActive) return;
+
+        boolean hasRange = (newSelStart != newSelEnd);
+        boolean unexpectedMove = (expectedSelEnd >= 0 && newSelStart != expectedSelEnd);
+        if (hasRange || unexpectedMove || newSelStart == 0) {
+            currentWord.setLength(0);
+            deletedChunks.clear();
+            lastInsertWasAutoGlide = false;
+            expectedSelEnd = hasRange ? -1 : newSelEnd;
+            updateAutoShiftFromCursor();
+            updateClipboardChip();
+            refreshPredictions();
+        } else if (expectedSelEnd < 0) {
+            expectedSelEnd = newSelEnd;
+        }
+    }
+
+    private void commitTextTracked(InputConnection ic, CharSequence text) {
+        if (ic == null || text == null) return;
+        ic.commitText(text, 1);
+        if (expectedSelEnd >= 0) {
+            expectedSelEnd += text.length();
+        }
+    }
+
+    private void deleteBeforeCursorTracked(InputConnection ic, int beforeLen) {
+        if (ic == null || beforeLen <= 0) return;
+        ic.deleteSurroundingText(beforeLen, 0);
+        if (expectedSelEnd >= 0) {
+            expectedSelEnd = Math.max(0, expectedSelEnd - beforeLen);
+        }
+    }
+
+    /** Verifies the suffix immediately before the cursor still matches expectedWord before deleting it. */
+    private boolean replaceMatchingCurrentWordBeforeCursor(InputConnection ic, String expectedWord) {
+        if (ic == null || expectedWord == null || expectedWord.isEmpty()) return false;
+        int len = expectedWord.length();
+        CharSequence actual = ic.getTextBeforeCursor(len, 0);
+        if (actual != null && actual.length() == len && actual.toString().equalsIgnoreCase(expectedWord)) {
+            deleteBeforeCursorTracked(ic, len);
+            return true;
+        }
+        return false;
+    }
+
+    /** Centralized gate for all personal vocabulary & N-gram recording (RAM and disk). */
+    private void recordLearningIfAllowed(SentenceCtx ctx, String word) {
+        if (!learningAllowed || isSensitiveField || word == null || word.isEmpty()) return;
+        if (!Prefs.getLearnWords(this)) return;
+        decoder.recordTypedWord(this, word);
+        if (ctx != null && !ctx.atSentenceStart) {
+            decoder.recordWordTransition(this, ctx.prev2, ctx.prev1, word);
+        }
+    }
+
+    private void syncScriptState() {
+        int script = isSensitiveField ? CjkEngine.SCRIPT_LATIN : Prefs.getInputScriptMode(this);
+        decoder.setActiveScriptMode(script);
+        if (script != CjkEngine.SCRIPT_KO) {
+            hangulComposer.reset();
+        }
+        if (hudView != null) {
+            boolean showBtn = predictionsAllowed && !isSensitiveField && Prefs.hasAnyCjkEnabled(this);
+            hudView.setScriptState(showBtn, script);
+        }
+    }
+
+    @Override
+    public void onCycleInputScript() {
+        if (!editorActive || isSensitiveField || !Prefs.hasAnyCjkEnabled(this)) return;
+        hangulComposer.reset();
+        currentWord.setLength(0);
+        lastInsertWasAutoGlide = false;
+        int next = Prefs.cycleInputScriptMode(this);
+        syncScriptState();
+        updateAutoShiftFromCursor();
+        refreshPredictions();
+        if (hudView != null) {
+            hudView.showToastPill(CjkEngine.scriptToastLabel(next), 1100);
+        }
+        hapticTick(14);
+    }
+
+    private void updateClipboardChip() {
+        if (hudView == null) return;
+        if (!predictionsAllowed || isSensitiveField) {
+            hudView.clearClipboardChip();
+            return;
+        }
+        if (isCachedClipboardValid() && currentWord.length() == 0) {
+            String oneLine = recentClipText.replace('\n', ' ').trim();
+            hudView.setClipboardChip(oneLine, recentClipText);
+        } else {
+            hudView.clearClipboardChip();
+        }
+    }
+
+    // --- Physical Mechanical Key Handling ---
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (!editorActive) return super.onKeyDown(keyCode, event);
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return super.onKeyDown(keyCode, event);
+
+        // Any physical key interaction terminates any prior swipe-delete undo stack
+        deletedChunks.clear();
+
+        int layoutId = Prefs.getLayout(this);
+        boolean daemonSwapYz = IpcClient.get().getDaemonSwapYz();
+        char mappedLetter = PassportLayout.letterForScanCode(event.getScanCode(), keyCode, layoutId, daemonSwapYz);
+        int activeScript = (!isSensitiveField && predictionsAllowed) ? Prefs.getInputScriptMode(this) : CjkEngine.SCRIPT_LATIN;
+
+        // Shift + Space shortcut toggles Latin <-> Pinyin (中文) <-> Hangul (한국어) <-> Romaji (日本語)!
+        if (keyCode == KeyEvent.KEYCODE_SPACE && event.getRepeatCount() == 0
+                && event.isShiftPressed() && !isSensitiveField && Prefs.hasAnyCjkEnabled(this)) {
+            onCycleInputScript();
+            return true;
+        }
+
+        // Korean 2-Bulsik (두벌식) live Hangul syllable composition on physical 29-key matrix
+        if (activeScript == CjkEngine.SCRIPT_KO && (hudView == null || !hudView.isSymbolsMode()) && mappedLetter != 0) {
+            if (event.getRepeatCount() >= 1) return true;
+            int pos = PassportLayout.posForScanCode(event.getScanCode(), daemonSwapYz);
+            if (pos < 0) {
+                PassportLayout.KeySpec[] ks = PassportLayout.buildKeys(layoutId);
+                for (PassportLayout.KeySpec k : ks) {
+                    if (k.letter == mappedLetter) { pos = k.pos; break; }
+                }
+            }
+            int shift = (hudView != null) ? hudView.getShiftState() : HudCandidateView.SHIFT_OFF;
+            boolean shifted = (shift != HudCandidateView.SHIFT_OFF) || event.isShiftPressed();
+            char jamo = CjkEngine.jamoForPhysicalPos(pos, shifted);
+            if (jamo != 0) {
+                if (shift == HudCandidateView.SHIFT_ONCE && hudView != null) {
+                    hudView.setShiftState(HudCandidateView.SHIFT_OFF);
+                    IpcClient.get().sendShift(false);
+                }
+                if (lastInsertWasAutoGlide) {
+                    commitTextTracked(ic, " ");
+                    lastInsertWasAutoGlide = false;
+                }
+                CjkEngine.HangulComposer.StepResult step = hangulComposer.feedJamo(jamo);
+                if (step != null) {
+                    ic.beginBatchEdit();
+                    if (step.deleteBefore > 0) {
+                        deleteBeforeCursorTracked(ic, step.deleteBefore);
+                        if (currentWord.length() >= step.deleteBefore) {
+                            currentWord.setLength(currentWord.length() - step.deleteBefore);
+                        } else {
+                            currentWord.setLength(0);
+                        }
+                    }
+                    commitTextTracked(ic, step.commit);
+                    ic.endBatchEdit();
+                    currentWord.append(step.commit);
+                    if (hudView != null) hudView.clearClipboardChip();
+                    refreshPredictions();
+                    return true;
+                }
+            }
+        }
+
+        // 1. BB10 Long-Press on physical letter -> capitalize previous lowercase letter (disabled in sensitive fields)
+        if (!isSensitiveField && event.getRepeatCount() == 1 && mappedLetter != 0) {
+            if (hudView == null || !hudView.isSymbolsMode()) {
+                CharSequence before = ic.getTextBeforeCursor(1, 0);
+                if (before != null && before.length() == 1 && Character.isLowerCase(before.charAt(0))) {
+                    char upper = Character.toUpperCase(before.charAt(0));
+                    ic.beginBatchEdit();
+                    deleteBeforeCursorTracked(ic, 1);
+                    commitTextTracked(ic, String.valueOf(upper));
+                    ic.endBatchEdit();
+                    if (predictionsAllowed && currentWord.length() > 0) {
+                        currentWord.setCharAt(currentWord.length() - 1, upper);
+                    }
+                    longPressCapitalizedKeyCode = event.getScanCode() != 0 ? event.getScanCode() : keyCode;
+                    hapticTick(18);
+                    refreshPredictions();
+                    return true;
+                }
+            }
+        }
+        int lpId = event.getScanCode() != 0 ? event.getScanCode() : keyCode;
+        if (event.getRepeatCount() > 1 && lpId == longPressCapitalizedKeyCode) {
+            return true;
+        }
+        // Never allow held letter repeats to leak through to Android's fallback .kcm layout!
+        if (mappedLetter != 0 && event.getRepeatCount() >= 1) {
+            return true;
+        }
+
+        // 2. Swipe-Down Symbols Mode -> physical keys type 1..0 and punctuation according to active layout
+        if (hudView != null && hudView.isSymbolsMode() && event.getRepeatCount() == 0 && mappedLetter != 0) {
+            char sym = PassportLayout.symForKeyEvent(event, layoutId, daemonSwapYz);
+            if (sym != 0) {
+                commitTextTracked(ic, String.valueOf(sym));
+                currentWord.setLength(0);
+                lastInsertWasAutoGlide = false;
+                return true;
+            }
+        }
+
+        // 3. Normal physical letter tracking via unified 29-position table
+        if (mappedLetter != 0 && event.getRepeatCount() == 0) {
+            char c = mappedLetter;
+            int shift = (hudView != null) ? hudView.getShiftState() : HudCandidateView.SHIFT_OFF;
+            if (shift != HudCandidateView.SHIFT_OFF || event.isShiftPressed()) {
+                c = Character.toUpperCase(c);
+                if (shift == HudCandidateView.SHIFT_ONCE && hudView != null) {
+                    hudView.setShiftState(HudCandidateView.SHIFT_OFF);
+                    IpcClient.get().sendShift(false);
+                }
+            }
+            if (lastInsertWasAutoGlide) {
+                commitTextTracked(ic, " ");
+                lastInsertWasAutoGlide = false;
+            }
+            commitTextTracked(ic, String.valueOf(c));
+            if (predictionsAllowed && !isSensitiveField) {
+                currentWord.append(c);
+            } else {
+                currentWord.setLength(0);
+            }
+            if (hudView != null) hudView.clearClipboardChip();
+            refreshPredictions();
+            return true;
+        }
+
+        if (keyCode == KeyEvent.KEYCODE_DEL) {
+            lastInsertWasAutoGlide = false;
+            if (activeScript == CjkEngine.SCRIPT_KO && hangulComposer.isComposing()) {
+                CjkEngine.HangulComposer.StepResult bs = hangulComposer.backspace();
+                if (bs != null) {
+                    ic.beginBatchEdit();
+                    if (bs.deleteBefore > 0) {
+                        deleteBeforeCursorTracked(ic, bs.deleteBefore);
+                        if (currentWord.length() >= bs.deleteBefore) {
+                            currentWord.setLength(currentWord.length() - bs.deleteBefore);
+                        } else {
+                            currentWord.setLength(0);
+                        }
+                    }
+                    if (!bs.commit.isEmpty()) {
+                        commitTextTracked(ic, bs.commit);
+                        currentWord.append(bs.commit);
+                    }
+                    ic.endBatchEdit();
+                    updateClipboardChip();
+                    refreshPredictions();
+                    return true;
+                }
+            }
+            if (predictionsAllowed && currentWord.length() > 0) {
+                currentWord.setLength(currentWord.length() - 1);
+                if (expectedSelEnd > 0) expectedSelEnd -= 1;
+            } else {
+                currentWord.setLength(0);
+                expectedSelEnd = -1;
+            }
+            updateClipboardChip();
+            refreshPredictions();
+            return super.onKeyDown(keyCode, event);
+        }
+
+        if (keyCode == KeyEvent.KEYCODE_SPACE && event.getRepeatCount() == 0) {
+            hangulComposer.reset();
+            // In Chinese Pinyin (拼) or Japanese Romaji (あ) mode, Space commits the top candidate directly!
+            if ((activeScript == CjkEngine.SCRIPT_ZH || activeScript == CjkEngine.SCRIPT_JA)
+                    && predictionsAllowed && !isSensitiveField && currentWord.length() > 0
+                    && !CjkEngine.containsCjkOrHangul(currentWord) && hudView != null) {
+                String topCand = hudView.getCandidateAt(1);
+                if (topCand != null && !topCand.isEmpty()) {
+                    onPickPrediction(1, topCand);
+                    return true;
+                }
+            }
+            long now = SystemClock.elapsedRealtime();
+            if (hudView != null && hudView.isSymbolsMode() && !isNumericOnly) {
+                hudView.setSymbolsMode(false);
+            }
+            if (transformsAllowed && currentWord.length() == 0 && lastSpaceKeyUpMs > 0 && (now - lastSpaceKeyUpMs) < 310) {
+                CharSequence before = ic.getTextBeforeCursor(2, 0);
+                if (before != null && before.length() == 2
+                        && Character.isLetterOrDigit(before.charAt(0)) && before.charAt(1) == ' ') {
+                    ic.beginBatchEdit();
+                    deleteBeforeCursorTracked(ic, 1);
+                    commitTextTracked(ic, ". ");
+                    ic.endBatchEdit();
+                    lastSpaceKeyUpMs = 0;
+                    setOneShotShift();
+                    refreshPredictions();
+                    return true;
+                }
+            }
+            if (predictionsAllowed && !isSensitiveField && currentWord.length() >= 1) {
+                SentenceCtx ctx = readSentenceContext();
+                String typed = currentWord.toString();
+                if (transformsAllowed && currentWord.length() >= 2 && Prefs.getAutoContractions(this)) {
+                    String fixed = decoder.autoFixContraction(typed, ctx.prev2, ctx.prev1);
+                    if (fixed != null && !fixed.equalsIgnoreCase(typed)) {
+                        if (Character.isUpperCase(typed.charAt(0))) {
+                            fixed = Character.toUpperCase(fixed.charAt(0)) + fixed.substring(1);
+                        }
+                        ic.beginBatchEdit();
+                        boolean replaced = replaceMatchingCurrentWordBeforeCursor(ic, typed);
+                        commitTextTracked(ic, replaced ? (fixed + " ") : " ");
+                        ic.endBatchEdit();
+                        if (replaced) {
+                            recordLearningIfAllowed(ctx, fixed);
+                        }
+                        currentWord.setLength(0);
+                        lastSpaceKeyUpMs = now;
+                        lastInsertWasAutoGlide = false;
+                        refreshPredictions();
+                        return true;
+                    }
+                }
+                recordLearningIfAllowed(ctx, typed);
+            }
+            commitTextTracked(ic, " ");
+            currentWord.setLength(0);
+            lastSpaceKeyUpMs = transformsAllowed ? now : 0;
+            lastInsertWasAutoGlide = false;
+            refreshPredictions();
+            return true;
+        }
+
+        if (keyCode == KeyEvent.KEYCODE_ENTER) {
+            if (predictionsAllowed && !isSensitiveField && currentWord.length() >= 1) {
+                SentenceCtx ctx = readSentenceContext();
+                String typed = currentWord.toString();
+                recordLearningIfAllowed(ctx, typed);
+            }
+            currentWord.setLength(0);
+            expectedSelEnd = -1;
+            lastInsertWasAutoGlide = false;
+            setOneShotShift();
+        }
+
+        return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    public boolean onKeyUp(int keyCode, KeyEvent event) {
+        int lpId = event.getScanCode() != 0 ? event.getScanCode() : keyCode;
+        if (lpId == longPressCapitalizedKeyCode) {
+            longPressCapitalizedKeyCode = -1;
+            return true;
+        }
+        return super.onKeyUp(keyCode, event);
+    }
+
+    // --- Hold-Enter Mechanical Fn Layer ---
+
+    @Override
+    public void onFnHoldChanged(boolean active) {
+        if (hudView != null) hudView.setFnHoldActive(active);
+        if (active) hapticTick(10);
+    }
+
+    @Override
+    public void onFnKey(int linuxScanCode) {
+        if (!editorActive) return;
+        deletedChunks.clear();
+        char sym = PassportLayout.symForScanCode(
+                linuxScanCode, 0, Prefs.getLayout(this), IpcClient.get().getDaemonSwapYz());
+        if (sym == 0) return;
+        InputConnection ic = getCurrentInputConnection();
+        if (ic != null) {
+            if (lastInsertWasAutoGlide && Character.isDigit(sym)) {
+                commitTextTracked(ic, " ");
+            }
+            lastInsertWasAutoGlide = false;
+            commitTextTracked(ic, String.valueOf(sym));
+            currentWord.setLength(0);
+            hapticTick(8);
+            refreshPredictions();
+        }
+    }
+
+    // --- Side Mute Button Ctrl Shortcuts (Mute + C/V/X/A/Z/Y) ---
+
+    @Override
+    public void onCtrlAction(char key) {
+        if (!editorActive) return;
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+
+        int actionId = 0;
+        String toast = null;
+        switch (key) {
+            case 'c': actionId = android.R.id.copy;      toast = "Copié dans le presse-papiers 📋"; break;
+            case 'v': actionId = android.R.id.paste;     toast = "Collé 📋"; break;
+            case 'x': actionId = android.R.id.cut;       toast = "Coupé ✂"; break;
+            case 'a': actionId = android.R.id.selectAll; toast = "Tout sélectionné"; break;
+            case 'z': actionId = android.R.id.undo;      toast = "Annulé ↶"; break;
+            case 'y': actionId = android.R.id.redo;      toast = "Rétabli ↷"; break;
+        }
+        if (actionId != 0) {
+            ic.performContextMenuAction(actionId);
+            currentWord.setLength(0);
+            deletedChunks.clear();
+            expectedSelEnd = -1;
+            lastInsertWasAutoGlide = false;
+            hapticTick(14);
+            if (hudView != null && toast != null) {
+                hudView.showToastPill(toast, 1000);
+            }
+        }
+    }
+
+    @Override
+    public void onSpeedKey(char key, boolean fromHold) {
+        if (editorActive) return;
+        if (!P26AccessibilityService.isRunning()) {
+            SpeedKeyRunner.execute(this, key);
+        }
+    }
+
+    // --- Glide & BB10 Gestures ---
+
+    @Override
+    public void onGlideStart(int x, int y) {
+        if (!editorActive || !glideAllowed || isSensitiveField) return;
+        deletedChunks.clear();
+        int kw = IpcClient.get().getKbdW();
+        int kh = IpcClient.get().getKbdH();
+        activeGlideSeq++;
+        glideCount = 1;
+        glideIsoX[0] = PassportLayout.toIsoX(x, kw);
+        glideIsoY[0] = PassportLayout.toIsoY(y, kw, kh);
+        if (hudView != null) {
+            hudView.setSymbolsMode(false);
+            hudView.beginTrail(x / (float) Math.max(1, kw), y / (float) Math.max(1, kh));
+        }
+    }
+
+    @Override
+    public void onGlideMove(int x, int y, int dtMs) {
+        if (!editorActive || !glideAllowed || isSensitiveField || glideCount <= 0) return;
+        int kw = IpcClient.get().getKbdW();
+        int kh = IpcClient.get().getKbdH();
+        float ix = PassportLayout.toIsoX(x, kw);
+        float iy = PassportLayout.toIsoY(y, kw, kh);
+
+        if (glideCount < glideIsoX.length) {
+            float dx = ix - glideIsoX[glideCount - 1];
+            float dy = iy - glideIsoY[glideCount - 1];
+            if (Math.hypot(dx, dy) >= 0.008f) {
+                glideIsoX[glideCount] = ix;
+                glideIsoY[glideCount] = iy;
+                glideCount++;
+            }
+        }
+        if (hudView != null) {
+            hudView.addTrailPoint(x / (float) Math.max(1, kw), y / (float) Math.max(1, kh));
+            long now = SystemClock.elapsedRealtime();
+            final int seq = activeGlideSeq;
+            if (glideCount >= 5 && (now - lastLiveDecodeMs) >= 55) {
+                lastLiveDecodeMs = now;
+                SentenceCtx ctx = readSentenceContext();
+                List<String> live = decoder.decodeGlide(glideIsoX, glideIsoY, glideCount, ctx.prev2, ctx.prev1);
+                if (seq == activeGlideSeq && glideCount > 0 && !live.isEmpty()) {
+                    hudView.setGlideCandidates(live);
+                }
+            }
+        }
+    }
+
+    @Override
+    public void onGlideEnd(int x, int y) {
+        activeGlideSeq++;
+        if (!editorActive || !glideAllowed || isSensitiveField || glideCount <= 0) {
+            if (hudView != null) hudView.clearTrail();
+            glideCount = 0;
+            return;
+        }
+        int kw = IpcClient.get().getKbdW();
+        int kh = IpcClient.get().getKbdH();
+        if (glideCount < glideIsoX.length) {
+            glideIsoX[glideCount] = PassportLayout.toIsoX(x, kw);
+            glideIsoY[glideCount] = PassportLayout.toIsoY(y, kw, kh);
+            glideCount++;
+        }
+
+        SentenceCtx ctx = readSentenceContext();
+        List<String> top3 = decoder.decodeGlide(glideIsoX, glideIsoY, glideCount, ctx.prev2, ctx.prev1);
+        glideCount = 0;
+        if (hudView != null) hudView.clearTrail();
+
+        if (!top3.isEmpty()) {
+            if (hudView != null) hudView.setGlideCandidates(top3);
+            String best = (hudView != null) ? hudView.getCandidateAt(1) : top3.get(0);
+            commitGlidedWord(best);
+            hapticTick(10);
+        }
+    }
+
+    @Override
+    public void onGlideCancel() {
+        activeGlideSeq++;
+        glideCount = 0;
+        if (hudView != null) {
+            hudView.clearTrail();
+            refreshPredictions();
+        }
+    }
+
+    @Override
+    public void onFlickUp(int column) {
+        if (!editorActive || hudView == null) return;
+        if (hudView.isSymbolsMode() && !isNumericOnly) {
+            hudView.setSymbolsMode(false);
+            hapticTick(10);
+            return;
+        }
+        if (isSensitiveField || !predictionsAllowed) return;
+        if (column == 0 && hudView.hasClipboardChip()) {
+            onPasteClipboard(hudView.getClipboardFullText());
+            return;
+        }
+        String picked = hudView.getCandidateAt(column);
+        if (!picked.isEmpty()) {
+            onPickPrediction(column, picked);
+        }
+    }
+
+    @Override
+    public void onPasteClipboard(String ignoredViewCopy) {
+        if (!editorActive || isSensitiveField || !isCachedClipboardValid()) {
+            clearCachedClipboard();
+            return;
+        }
+        String toPaste = recentClipText;
+        clearCachedClipboard();
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null || toPaste == null || toPaste.isEmpty()) return;
+        commitTextTracked(ic, toPaste);
+        currentWord.setLength(0);
+        hangulComposer.reset();
+        deletedChunks.clear();
+        lastInsertWasAutoGlide = false;
+        if (hudView != null) {
+            hudView.showToastPill("Collé depuis le presse-papiers 📋", 900);
+        }
+        hapticTick(14);
+        refreshPredictions();
+    }
+
+    @Override
+    public void onToggleSymbols() {
+        if (!editorActive || hudView == null) return;
+        hudView.setSymbolsMode(!hudView.isSymbolsMode());
+        hapticTick(14);
+    }
+
+    @Override
+    public void onWordDeleteStep(int delta) {
+        if (!editorActive) return;
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+
+        if (delta < 0) {
+            CharSequence before = ic.getTextBeforeCursor(64, 0);
+            if (before == null || before.length() == 0) return;
+            int len = before.length();
+            int i = len;
+            while (i > 0) {
+                int cp = Character.codePointBefore(before, i);
+                if (!Character.isWhitespace(cp)) break;
+                i -= Character.charCount(cp);
+            }
+            if (i > 0) {
+                int firstCp = Character.codePointBefore(before, i);
+                if (Character.isLetterOrDigit(firstCp)) {
+                    while (i > 0) {
+                        int cp = Character.codePointBefore(before, i);
+                        if (Character.isLetterOrDigit(cp) || cp == '\'' || cp == '’') {
+                            i -= Character.charCount(cp);
+                        } else {
+                            break;
+                        }
+                    }
+                } else {
+                    // Delete one full Unicode code point atomically (preserves UTF-16 surrogate pairs / emojis)
+                    i -= Character.charCount(firstCp);
+                }
+            }
+            int delCount = len - i;
+            if (delCount > 0) {
+                CharSequence chunk = before.subSequence(i, len);
+                if (!isSensitiveField) {
+                    deletedChunks.push(chunk);
+                } else {
+                    deletedChunks.clear();
+                }
+                deleteBeforeCursorTracked(ic, delCount);
+                currentWord.setLength(0);
+                lastInsertWasAutoGlide = false;
+                hapticTick(15);
+                updateAutoShiftFromCursor();
+                refreshPredictions();
+            }
+        } else if (delta > 0 && !isSensitiveField && !deletedChunks.isEmpty()) {
+            CharSequence restore = deletedChunks.pop();
+            commitTextTracked(ic, restore);
+            hapticTick(10);
+            refreshPredictions();
+        }
+    }
+
+    @Override
+    public void onWordDeleteEnd() {
+        deletedChunks.clear();
+    }
+
+    @Override
+    public void onModeChanged(int overrideMode, int profile) {
+        P26TileService.requestTileSync(this);
+        if (hudView != null) {
+            String[] names = {
+                "Mode: Auto Contextuel",
+                "Mode: Scroll Tactile 120Hz",
+                "Mode: Souris",
+                "Mode: Pavé Fléché D-Pad",
+                "Mode: Média / Scrubbing Vidéo"
+            };
+            String label = (overrideMode >= 0 && overrideMode < names.length) ? names[overrideMode] : "Mode mis à jour";
+            hudView.showToastPill(label, 1400);
+        }
+    }
+
+    @Override
+    public void onPickPrediction(int column, String word) {
+        if (!editorActive || !predictionsAllowed || isSensitiveField) return;
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null || word == null || word.isEmpty()) return;
+
+        deletedChunks.clear();
+        ic.beginBatchEdit();
+        if (currentWord.length() > 0) {
+            String expected = currentWord.toString();
+            currentWord.setLength(0);
+            if (!replaceMatchingCurrentWordBeforeCursor(ic, expected)) {
+                ic.endBatchEdit();
+                expectedSelEnd = -1;
+                refreshPredictions();
+                return;
+            }
+        } else if (lastInsertWasAutoGlide) {
+            CharSequence before = ic.getTextBeforeCursor(32, 0);
+            if (before != null && before.length() > 0) {
+                int i = before.length();
+                while (i > 0 && !Character.isWhitespace(before.charAt(i - 1))) i--;
+                int replaceLen = before.length() - i;
+                if (replaceLen > 0) deleteBeforeCursorTracked(ic, replaceLen);
+            }
+        }
+        SentenceCtx ctx = readSentenceContext();
+        boolean addSpace = CjkEngine.needsTrailingSpace(word);
+        commitTextTracked(ic, addSpace ? (word + " ") : word);
+        ic.endBatchEdit();
+
+        recordLearningIfAllowed(ctx, word);
+
+        lastInsertWasAutoGlide = false;
+        consumeOneShotShift();
+        hapticTick(12);
+        refreshPredictions();
+    }
+
+    private void commitGlidedWord(String word) {
+        if (!editorActive || !glideAllowed || isSensitiveField) return;
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null || word == null || word.isEmpty()) return;
+
+        deletedChunks.clear();
+        ic.beginBatchEdit();
+        if (currentWord.length() > 0) {
+            String expected = currentWord.toString();
+            currentWord.setLength(0);
+            replaceMatchingCurrentWordBeforeCursor(ic, expected);
+        }
+        SentenceCtx ctx = readSentenceContext();
+        CharSequence before = ic.getTextBeforeCursor(2, 0);
+        boolean needLeadingSpace = false;
+        boolean wordNoSpace = !CjkEngine.needsTrailingSpace(word);
+        if (!wordNoSpace && before != null && before.length() > 0) {
+            int prevCp = Character.codePointBefore(before, before.length());
+            if (!Character.isWhitespace(prevCp) && !CjkEngine.isHanzi(prevCp) && !CjkEngine.isKana(prevCp)
+                    && prevCp != '\'' && prevCp != '’' && prevCp != '(' && prevCp != '[' && prevCp != '-') {
+                needLeadingSpace = true;
+            }
+        }
+        commitTextTracked(ic, (needLeadingSpace ? " " : "") + word);
+        ic.endBatchEdit();
+
+        recordLearningIfAllowed(ctx, word);
+
+        if (hudView != null) hudView.clearClipboardChip();
+        lastInsertWasAutoGlide = CjkEngine.needsTrailingSpace(word);
+        consumeOneShotShift();
+    }
+
+    @Override
+    public void onToggleShift() {
+        if (hudView == null) return;
+        int next = (hudView.getShiftState() + 1) % 3;
+        hudView.setShiftState(next);
+        IpcClient.get().sendShift(next != HudCandidateView.SHIFT_OFF);
+        IpcClient.get().sendLed(next == HudCandidateView.SHIFT_CAPS ? 220 : 60);
+        refreshPredictions();
+        hapticTick(10);
+    }
+
+    @Override
+    public void onShowImePicker() {
+        hapticTick(20);
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) imm.showInputMethodPicker();
+    }
+
+    @Override
+    public void onInsertSymbol(String sym) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null || sym == null) return;
+        deletedChunks.clear();
+        commitTextTracked(ic, sym);
+        currentWord.setLength(0);
+        lastInsertWasAutoGlide = false;
+        hapticTick(8);
+        refreshPredictions();
+    }
+
+    private void consumeOneShotShift() {
+        if (hudView != null && hudView.getShiftState() == HudCandidateView.SHIFT_ONCE) {
+            hudView.setShiftState(HudCandidateView.SHIFT_OFF);
+            IpcClient.get().sendShift(false);
+        }
+    }
+
+    private void setOneShotShift() {
+        if (!transformsAllowed || isSensitiveField) return;
+        if (hudView != null && hudView.getShiftState() == HudCandidateView.SHIFT_OFF) {
+            hudView.setShiftState(HudCandidateView.SHIFT_ONCE);
+        }
+    }
+
+    private void updateAutoShiftFromCursor() {
+        if (hudView == null || hudView.getShiftState() == HudCandidateView.SHIFT_CAPS) return;
+        int activeScript = (!isSensitiveField && predictionsAllowed) ? Prefs.getInputScriptMode(this) : CjkEngine.SCRIPT_LATIN;
+        if (!transformsAllowed || isSensitiveField || activeScript != CjkEngine.SCRIPT_LATIN) {
+            if (hudView.getShiftState() == HudCandidateView.SHIFT_ONCE) {
+                hudView.setShiftState(HudCandidateView.SHIFT_OFF);
+                IpcClient.get().sendShift(false);
+            }
+            return;
+        }
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        CharSequence before = ic.getTextBeforeCursor(3, 0);
+        if (before == null || before.length() == 0) {
+            hudView.setShiftState(HudCandidateView.SHIFT_ONCE);
+            return;
+        }
+        int i = before.length() - 1;
+        while (i >= 0 && before.charAt(i) == ' ') i--;
+        if (i < 0) {
+            hudView.setShiftState(HudCandidateView.SHIFT_ONCE);
+        } else {
+            char last = before.charAt(i);
+            if (last == '.' || last == '!' || last == '?' || last == '\n') {
+                hudView.setShiftState(HudCandidateView.SHIFT_ONCE);
+            }
+        }
+    }
+
+    private static final class SentenceCtx {
+        final String prev2;
+        final String prev1;
+        final boolean atSentenceStart;
+
+        SentenceCtx(String prev2, String prev1, boolean atSentenceStart) {
+            this.prev2 = prev2;
+            this.prev1 = prev1;
+            this.atSentenceStart = atSentenceStart;
+        }
+    }
+
+    private static boolean isWordTokenChar(char c) {
+        return Character.isLetterOrDigit(c) || c == '\'' || c == '’' || c == '-';
+    }
+
+    private static boolean isSentenceBoundary(char c) {
+        return c == '.' || c == '!' || c == '?' || c == '\n' || c == ';' || c == ':'
+                || c == '。' || c == '！' || c == '？' || c == '；';
+    }
+
+    /** Extracts the 1-2 words preceding currentWord directly from the active InputConnection (never in sensitive fields). */
+    private SentenceCtx readSentenceContext() {
+        if (!predictionsAllowed || isSensitiveField) return EMPTY_CTX;
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return EMPTY_CTX;
+        CharSequence before = ic.getTextBeforeCursor(72, 0);
+        if (before == null || before.length() == 0) return EMPTY_CTX;
+
+        int end = before.length();
+        int cwLen = currentWord.length();
+        if (cwLen > 0 && end >= cwLen) {
+            String tail = before.subSequence(end - cwLen, end).toString();
+            if (tail.equalsIgnoreCase(currentWord.toString())) {
+                end -= cwLen;
+            }
+        }
+
+        while (end > 0 && (before.charAt(end - 1) == ' ' || before.charAt(end - 1) == '\t')) {
+            end--;
+        }
+        if (end <= 0 || isSentenceBoundary(before.charAt(end - 1))) {
+            return EMPTY_CTX;
+        }
+
+        // Unspaced Chinese / Japanese context: check last 2 chars or last 1 char so N-grams ("我" -> "们/是", "私" -> "は/の") fire!
+        int lastCp = Character.codePointBefore(before, end);
+        if (CjkEngine.isHanzi(lastCp) || CjkEngine.isKana(lastCp)) {
+            int p1CharLen = Character.charCount(lastCp);
+            if (end >= p1CharLen + 1) {
+                int prevCp = Character.codePointBefore(before, end - p1CharLen);
+                if (CjkEngine.isHanzi(prevCp) || CjkEngine.isKana(prevCp)) {
+                    String twoChar = before.subSequence(end - p1CharLen - Character.charCount(prevCp), end).toString();
+                    String oneChar = before.subSequence(end - p1CharLen, end).toString();
+                    // Return twoChar as prev1 if known, otherwise oneChar
+                    return new SentenceCtx(oneChar, twoChar, false);
+                }
+            }
+            return new SentenceCtx("", before.subSequence(end - p1CharLen, end).toString(), false);
+        }
+
+        int w1End = end;
+        while (end > 0 && isWordTokenChar(before.charAt(end - 1))) {
+            end--;
+        }
+        String prev1 = (end < w1End) ? before.subSequence(end, w1End).toString() : "";
+        if (prev1.isEmpty()) return new SentenceCtx("", "", false);
+
+        while (end > 0 && (before.charAt(end - 1) == ' ' || before.charAt(end - 1) == '\t')) {
+            end--;
+        }
+        if (end <= 0 || isSentenceBoundary(before.charAt(end - 1))) {
+            return new SentenceCtx("", prev1, false);
+        }
+        int w2End = end;
+        while (end > 0 && isWordTokenChar(before.charAt(end - 1))) {
+            end--;
+        }
+        String prev2 = (end < w2End) ? before.subSequence(end, w2End).toString() : "";
+        return new SentenceCtx(prev2, prev1, false);
+    }
+
+    private void refreshPredictions() {
+        if (hudView == null) return;
+        if (!predictionsAllowed || isSensitiveField) {
+            hudView.setCandidates(Collections.emptyList());
+            return;
+        }
+        SentenceCtx ctx = readSentenceContext();
+        if (currentWord.length() > 0) {
+            hudView.setCandidates(decoder.predictPrefix(
+                    currentWord.toString(), ctx.prev2, ctx.prev1, ctx.atSentenceStart));
+        } else {
+            hudView.setCandidates(decoder.predictNextWords(
+                    ctx.prev2, ctx.prev1, ctx.atSentenceStart));
+        }
+    }
+
+    private void hapticTick(int ms) {
+        if (vibrator == null || !vibrator.hasVibrator()) return;
+        try {
+            vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK));
+        } catch (Exception ignored) {
+            try {
+                vibrator.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+            } catch (Exception ignored2) {
+            }
+        }
+    }
+}

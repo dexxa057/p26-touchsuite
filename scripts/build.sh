@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DIST_DIR="$ROOT_DIR/dist"
+KEYSTORE_DIR="$ROOT_DIR/.keystore"
+WORK_DIR="/tmp/p26-touchsuite-build"
+APP_VERSION="3.1.0"
+APP_VERSION_CODE="4"
+
+export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home}"
+export PATH="$JAVA_HOME/bin:$PATH"
+
+ANDROID_SDK="${ANDROID_SDK_ROOT:-/Users/irfan/Library/Android/sdk}"
+BUILD_TOOLS="$ANDROID_SDK/build-tools/35.0.0"
+ANDROID_JAR="$ANDROID_SDK/platforms/android-35/android.jar"
+NDK_DIR="$ANDROID_SDK/ndk/28.0.12674087/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+NDK_CLANG="$NDK_DIR/aarch64-linux-android35-clang++"
+NDK_STRIP="$NDK_DIR/llvm-strip"
+
+rm -rf "$WORK_DIR"
+mkdir -p "$WORK_DIR/gen" "$WORK_DIR/classes" "$WORK_DIR/dex" "$WORK_DIR/magisk/system/bin" "$DIST_DIR" "$KEYSTORE_DIR"
+
+# Keep development keystore outside dist/ while preserving seamless update compatibility
+LEGACY_KS="$DIST_DIR/p26-debug.keystore"
+DEFAULT_DEV_KS="$KEYSTORE_DIR/p26-dev.keystore"
+if [[ -f "$LEGACY_KS" ]]; then
+    if [[ ! -f "$DEFAULT_DEV_KS" ]]; then
+        mv "$LEGACY_KS" "$DEFAULT_DEV_KS"
+    else
+        rm -f "$LEGACY_KS"
+    fi
+fi
+
+echo "==> [1/4] Compilation du daemon ARM64 p26-touchd v${APP_VERSION} (C++20 / NDK 28, -Werror)..."
+"$NDK_CLANG" -std=c++20 -O2 -Wall -Wextra -Werror -static-libstdc++ \
+    "$ROOT_DIR/daemon/p26_touchd.cpp" \
+    -o "$DIST_DIR/p26-touchd"
+"$NDK_STRIP" "$DIST_DIR/p26-touchd"
+
+# Embarquer le binaire ARM64 dans les assets de l'APK pour le démarrage auto (Root / Shizuku)
+cp "$DIST_DIR/p26-touchd" "$ROOT_DIR/android/assets/p26-touchd"
+
+echo "==> [2/4] Compilation des ressources, du logo adaptatif et du code Android (SDK 35, zéro dépréciation)..."
+"$BUILD_TOOLS/aapt2" compile \
+    --dir "$ROOT_DIR/android/res" \
+    -o "$WORK_DIR/res.zip"
+
+"$BUILD_TOOLS/aapt2" link \
+    -I "$ANDROID_JAR" \
+    --manifest "$ROOT_DIR/android/AndroidManifest.xml" \
+    -A "$ROOT_DIR/android/assets" \
+    -0 "p26-touchd" \
+    --java "$WORK_DIR/gen" \
+    -o "$WORK_DIR/unsigned.apk" \
+    "$WORK_DIR/res.zip"
+
+JAVA_SOURCES=()
+while IFS= read -r -d '' f; do
+    JAVA_SOURCES+=("$f")
+done < <(find "$ROOT_DIR/android/src" "$WORK_DIR/gen" -name "*.java" -print0)
+
+javac --release 11 -encoding UTF-8 -Xlint:deprecation -Xlint:unchecked -Werror \
+    -cp "$ANDROID_JAR" \
+    -d "$WORK_DIR/classes" \
+    "${JAVA_SOURCES[@]}"
+
+CLASS_FILES=()
+while IFS= read -r -d '' f; do
+    CLASS_FILES+=("$f")
+done < <(find "$WORK_DIR/classes" -name "*.class" -print0)
+
+"$BUILD_TOOLS/d8" \
+    --lib "$ANDROID_JAR" \
+    --min-api 33 \
+    --output "$WORK_DIR/dex" \
+    "${CLASS_FILES[@]}"
+
+(cd "$WORK_DIR/dex" && zip -q "$WORK_DIR/unsigned.apk" classes.dex)
+
+"$BUILD_TOOLS/zipalign" -f -p 4 "$WORK_DIR/unsigned.apk" "$WORK_DIR/aligned.apk"
+
+echo "==> [3/4] Signature de P26TouchSuite.apk (hors dist/)..."
+KEYSTORE="${P26_KEYSTORE:-$DEFAULT_DEV_KS}"
+KS_ALIAS="${P26_KS_ALIAS:-p26debug}"
+KS_PASS="${P26_KS_PASS:-android}"
+KEY_PASS="${P26_KEY_PASS:-android}"
+
+if [[ ! -f "$KEYSTORE" ]]; then
+    keytool -genkeypair \
+        -keystore "$KEYSTORE" \
+        -storepass "$KS_PASS" \
+        -keypass "$KEY_PASS" \
+        -alias "$KS_ALIAS" \
+        -keyalg RSA \
+        -keysize 2048 \
+        -validity 10000 \
+        -dname "CN=P26TouchSuite,O=Zinwa,C=FR" >/dev/null 2>&1
+    chmod 600 "$KEYSTORE"
+fi
+
+"$BUILD_TOOLS/apksigner" sign \
+    --ks "$KEYSTORE" \
+    --ks-key-alias "$KS_ALIAS" \
+    --ks-pass "pass:$KS_PASS" \
+    --key-pass "pass:$KEY_PASS" \
+    --out "$DIST_DIR/P26TouchSuite.apk" \
+    "$WORK_DIR/aligned.apk"
+
+"$BUILD_TOOLS/apksigner" verify "$DIST_DIR/P26TouchSuite.apk"
+
+echo "==> [4/4] Génération du module auto-boot Magisk / KernelSU (P26-TouchSuite-Magisk.zip v${APP_VERSION})..."
+cat > "$WORK_DIR/magisk/module.prop" << EOF
+id=p26_touchsuite
+name=P26 TouchSuite Auto-Boot Daemon
+version=v${APP_VERSION}
+versionCode=${APP_VERSION_CODE}
+author=P26 TouchSuite
+description=Active automatiquement le mode tactile Synaptics 3232x906 et lance p26-touchd v${APP_VERSION} (IPC authentifié) au démarrage du Zinwa P26.
+EOF
+
+cat > "$WORK_DIR/magisk/service.sh" << 'EOF'
+#!/system/bin/sh
+MODDIR=${0%/*}
+while [ "$(getprop sys.boot_completed)" != "1" ]; do
+    sleep 2
+done
+for f in /sys/devices/platform/soc/1101a000.i2c/i2c-6/6-0020/input/input*/key_mode_enable; do
+    [ -f "$f" ] && echo 0 > "$f"
+done
+cp "$MODDIR/system/bin/p26-touchd" /data/local/tmp/p26-touchd
+chmod 755 /data/local/tmp/p26-touchd
+APP_UID="$(cmd package list packages -U com.zinwa.p26touch 2>/dev/null | sed -n 's/.*uid:\([0-9][0-9]*\).*/\1/p' | head -n 1)"
+if [ -n "$APP_UID" ]; then
+    /data/local/tmp/p26-touchd --daemon --app-uid "$APP_UID"
+else
+    /data/local/tmp/p26-touchd --daemon
+fi
+EOF
+chmod 755 "$WORK_DIR/magisk/service.sh"
+cp "$DIST_DIR/p26-touchd" "$WORK_DIR/magisk/system/bin/p26-touchd"
+chmod 755 "$WORK_DIR/magisk/system/bin/p26-touchd"
+rm -f "$DIST_DIR/P26-TouchSuite-Magisk.zip"
+(cd "$WORK_DIR/magisk" && zip -qr "$DIST_DIR/P26-TouchSuite-Magisk.zip" .)
+
+ls -lh "$DIST_DIR/p26-touchd" "$DIST_DIR/P26TouchSuite.apk" "$DIST_DIR/P26-TouchSuite-Magisk.zip"
+echo "==> Build complet v${APP_VERSION} (code ${APP_VERSION_CODE}) terminé avec succès !"

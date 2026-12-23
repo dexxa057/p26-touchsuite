@@ -1,0 +1,18 @@
+# Signing keys & local secrets (NEVER commit!)
+.keystore/
+*.keystore
+*.jks
+*.p12
+*.pem
+
+# Build outputs (published via GitHub Releases)
+dist/
+build/
+android/assets/p26-touchd
+*.apk
+*.idsig
+
+# Local audit snapshot & OS metadata
+audit/
+.DS_Store
+Thumbs.db

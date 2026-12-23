@@ -1,0 +1,939 @@
+#!/usr/bin/env python3
+"""
+Automated verification & benchmark suite for P26 TouchSuite v3.0.0.
+Validates every Critical, High, Medium, and Performance item from audit/README.md.
+"""
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+JAVA_HOME = Path(os.environ.get("JAVA_HOME", "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"))
+SDK = Path(os.environ.get("ANDROID_SDK_ROOT", "/Users/irfan/Library/Android/sdk"))
+JAVAC = str(JAVA_HOME / "bin/javac")
+JAVA = str(JAVA_HOME / "bin/java")
+ANDROID_JAR = str(SDK / "platforms/android-35/android.jar")
+
+
+def run(cmd, cwd, check=True):
+    p = subprocess.run(cmd, cwd=cwd, text=True, capture_output=True)
+    if check and p.returncode != 0:
+        raise RuntimeError(f"Command failed ({cmd}):\nSTDOUT:\n{p.stdout}\nSTDERR:\n{p.stderr}")
+    return p.stdout
+
+
+def extract_lines_between(path: Path, start_marker: str, end_marker: str) -> str:
+    text = path.read_text(encoding="utf-8")
+    i = text.index(start_marker)
+    j = text.index(end_marker, i)
+    return text[i:j]
+
+
+def build_and_run_cpp_tests(work: Path):
+    sha_block = extract_lines_between(
+        ROOT / "daemon/p26_touchd.cpp",
+        "struct Sha256 {",
+        "std::string random_hex(",
+    )
+    enums_block = extract_lines_between(
+        ROOT / "daemon/p26_touchd.cpp",
+        "enum Profile : int {",
+        "volatile sig_atomic_t g_running = 1;",
+    )
+    scancode_and_structs = extract_lines_between(
+        ROOT / "daemon/p26_touchd.cpp",
+        "char scancode_to_ascii(int code) {",
+        "class P26Daemon {",
+    )
+    fields_and_core = extract_lines_between(
+        ROOT / "daemon/p26_touchd.cpp",
+        "    int fd_touch_kbd = -1;",
+        "    void set_kbd_backlight_hint(int brightness) {",
+    )
+    viz_helper = extract_lines_between(
+        ROOT / "daemon/p26_touchd.cpp",
+        "    bool any_viz_subscriber() const {",
+        "    void broadcast(const char* msg, bool viz_only = false) {",
+    )
+    gesture_methods = extract_lines_between(
+        ROOT / "daemon/p26_touchd.cpp",
+        "    void release_all_forwarded_keys() {",
+        "    void cleanup() {",
+    ) + extract_lines_between(
+        ROOT / "daemon/p26_touchd.cpp",
+        "    // --- Virtual direct touch & inertia helpers ---",
+        "    void accept_new_clients() {",
+    )
+    ipc_handlers = extract_lines_between(
+        ROOT / "daemon/p26_touchd.cpp",
+        "    bool handle_auth_line(ClientConn& c, const std::string& line) {",
+        "    bool read_client_data(ClientConn& c) {",
+    )
+
+    all_cpp = sha_block + enums_block + scancode_and_structs + fields_and_core + viz_helper + gesture_methods + ipc_handlers
+    defs = sorted(set(re.findall(r"\b(?:KEY|EV|BTN|ABS|SYN|REL)_[A-Z0-9_]+", all_cpp)))
+
+    harness = f"""
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <string>
+#include <vector>
+
+constexpr int SCREEN_W = 1440;
+constexpr int SCREEN_H = 1440;
+constexpr int DEFAULT_KBD_W = 3232;
+constexpr int DEFAULT_KBD_H = 906;
+constexpr int MAX_SLOTS = 5;
+
+struct input_event {{ int type, code, value; }};
+enum {{ {', '.join(defs)} }};
+
+std::string trace;
+std::map<int, std::string> client_tx;
+int64_t tick = 2000000;
+int64_t now_us() {{ return tick; }}
+
+void emit_ev(int, uint16_t type, uint16_t code, int32_t val) {{
+    if (type == EV_KEY) {{
+        const char* name = (code == KEY_A) ? "A" : (code == KEY_ENTER ? "Enter" : (code == KEY_Y ? "Y" : (code == KEY_Z ? "Z" : "key")));
+        trace += std::string(name) + "=" + std::to_string(val) + " ";
+    }} else if (type == EV_REL) {{
+        trace += "rel=" + std::to_string(val) + " ";
+    }}
+}}
+void emit_syn(int) {{}}
+void emit_key_click(int fd, uint16_t code) {{ emit_ev(fd, EV_KEY, code, 1); emit_ev(fd, EV_KEY, code, 0); }}
+
+{sha_block}
+{enums_block}
+{scancode_and_structs}
+
+class P26Daemon {{
+public:
+{fields_and_core}
+    void set_kbd_backlight_hint(int) {{}}
+    void maybe_push_secret_to_app(bool = false) {{}}
+{viz_helper}
+    void broadcast(const char* msg, bool viz_only = false) {{
+        if (viz_only && ime_sensitive) return;
+        for (const auto& c : clients) {{
+            if (!c.authenticated || (viz_only && !c.viz_subscribed)) continue;
+            client_tx[c.fd] += msg;
+        }}
+    }}
+    void send_raw(int fd, const std::string& msg) {{ client_tx[fd] += msg; }}
+    void send_hello(int fd) {{
+        char buf[128];
+        snprintf(buf, sizeof(buf), "HELLO %d %d %d %d %d\\n",
+                 kbd_w, kbd_h, static_cast<int>(override_mode),
+                 static_cast<int>(app_profile), swap_yz ? 1 : 0);
+        client_tx[fd] += buf;
+    }}
+{gesture_methods}
+{ipc_handlers}
+}};
+
+static void touch(P26Daemon& d, int x, int y, bool active = true) {{
+    tick += 9000;
+    d.slots[0] = {{active, x, y, 6, active ? 1 : -1}};
+    d.process_touch_frame();
+}}
+
+static ClientConn make_authed_client(int fd) {{
+    ClientConn c;
+    c.fd = fd;
+    c.authenticated = true;
+    c.challenge_nonce = "fedcba9876543210fedcba9876543210";
+    return c;
+}}
+
+int main() {{
+    // 1. Stuck key test: A down -> Enter down -> A up -> Enter up
+    {{
+        trace.clear(); client_tx.clear();
+        P26Daemon d;
+        d.ufd_kbd = 1; d.ufd_touch = 2; d.ufd_mouse = 3;
+        d.clients.push_back(make_authed_client(10));
+        d.handle_client_line("IME 1 1 0", &d.clients[0]);
+        d.handle_phys_kbd_event({{EV_KEY, KEY_A, 1}});
+        d.handle_phys_kbd_event({{EV_KEY, KEY_ENTER, 1}});
+        d.handle_phys_kbd_event({{EV_KEY, KEY_A, 0}});
+        d.handle_phys_kbd_event({{EV_KEY, KEY_ENTER, 0}});
+        assert(trace == "A=1 A=0 Enter=1 Enter=0 ");
+        assert(client_tx[10].find("FN_HOLD 0\\n") != std::string::npos);
+    }}
+
+    // 1b. Stuck key test across swap_yz toggle while KEY_Y held
+    {{
+        trace.clear(); client_tx.clear();
+        P26Daemon d;
+        d.ufd_kbd = 1;
+        d.clients.push_back(make_authed_client(10));
+        d.swap_yz = true;
+        d.handle_phys_kbd_event({{EV_KEY, KEY_Y, 1}}); // emits Z=1
+        d.swap_yz = false;
+        d.handle_phys_kbd_event({{EV_KEY, KEY_Y, 0}}); // must emit Z=0!
+        assert(trace == "Z=1 Z=0 ");
+    }}
+
+    // 2. Mute + B in editor vs Mute + C in editor vs Mute + B outside editor
+    {{
+        trace.clear(); client_tx.clear();
+        P26Daemon m;
+        m.ufd_kbd = 1;
+        m.clients.push_back(make_authed_client(11));
+        m.ime_active = true;
+        m.handle_side_kpd_event({{EV_KEY, KEY_MUTE, 1}});
+        m.handle_phys_kbd_event({{EV_KEY, KEY_B, 1}});
+        m.handle_phys_kbd_event({{EV_KEY, KEY_B, 0}});
+        assert(client_tx[11].empty()); // NO SPEEDKEY in editor!
+        m.handle_phys_kbd_event({{EV_KEY, KEY_C, 1}});
+        m.handle_phys_kbd_event({{EV_KEY, KEY_C, 0}});
+        assert(client_tx[11] == "CTRL c\\n");
+        client_tx[11].clear();
+        m.ime_active = false;
+        m.handle_phys_kbd_event({{EV_KEY, KEY_B, 1}});
+        m.handle_phys_kbd_event({{EV_KEY, KEY_B, 0}});
+        m.handle_side_kpd_event({{EV_KEY, KEY_MUTE, 0}});
+        assert(client_tx[11] == "SPEEDKEY b\\n");
+    }}
+
+    // 3. Wheel inertia suppressed during lockout AND when entering editor
+    {{
+        trace.clear(); client_tx.clear();
+        P26Daemon w;
+        w.ufd_mouse = 3;
+        w.clients.push_back(make_authed_client(12));
+        w.app_profile = PROF_WHEEL_SCROLL;
+        w.last_mech_key_us = tick;
+        touch(w, 500, 700);
+        touch(w, 500, 600);
+        touch(w, 500, 500);
+        touch(w, 500, 500, false);
+        assert(trace.empty());
+        w.step_inertia_120hz();
+        assert(trace.empty());
+        w.handle_client_line("IME 1 0 0", &w.clients[0]);
+        w.step_inertia_120hz();
+        assert(trace.empty());
+    }}
+
+    // 4. Multi-step (6 x 75 = 450) upward Flick during lockout, after lockout, and blocked on 2 thumbs
+    {{
+        trace.clear(); client_tx.clear();
+        P26Daemon f;
+        f.clients.push_back(make_authed_client(13));
+        f.ime_active = true;
+        f.last_mech_key_us = tick;
+        for (int k = 0; k <= 6; k++) touch(f, 500, 750 - k * 75);
+        touch(f, 500, 300, false);
+        assert(client_tx[13] == "FLICK 0\\n");
+
+        client_tx[13].clear();
+        tick += 400000;
+        for (int k = 0; k <= 6; k++) touch(f, 500, 750 - k * 75);
+        touch(f, 500, 300, false);
+        assert(client_tx[13] == "FLICK 0\\n");
+
+        client_tx[13].clear();
+        f.slots[1] = {{true, 2200, 500, 6, 2}};
+        for (int k = 0; k <= 6; k++) touch(f, 500, 750 - k * 75);
+        f.slots[1].active = false;
+        touch(f, 500, 300, false);
+        assert(client_tx[13].empty());
+    }}
+
+    // 5. Word-delete interrupted by 2nd thumb -> always closes with WDEL_END
+    {{
+        trace.clear(); client_tx.clear();
+        P26Daemon b;
+        b.clients.push_back(make_authed_client(14));
+        b.ime_active = true;
+        touch(b, 3000, 400);
+        touch(b, 2770, 400);
+        b.slots[1] = {{true, 900, 400, 6, 2}};
+        touch(b, 2770, 400);
+        b.slots[1].active = false;
+        touch(b, 2770, 400, false);
+        assert(client_tx[14] == "WDEL -1\\nWDEL_END\\n");
+    }}
+
+    // 6. Unauthenticated IPC rejection + Mutual SHA-256 Auth + Radar sensitive cutoff
+    {{
+        client_tx.clear();
+        P26Daemon s;
+        s.ufd_kbd = 1;
+        s.ipc_secret_hex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        ClientConn unauth;
+        unauth.fd = 20;
+        unauth.authenticated = false;
+        unauth.challenge_nonce = "11223344556677889900aabbccddeeff";
+        s.clients.push_back(unauth);
+
+        // Sending CFG before AUTH fails authentication immediately
+        assert(!s.handle_auth_line(s.clients[0], "CFG viz=1"));
+
+        // Valid mutual AUTH succeeds and returns exact s2c MAC
+        s.clients.clear();
+        s.clients.push_back(unauth);
+        std::string c_nonce = "aabbccddeeff00112233445566778899";
+        std::string c2s = Sha256::hex(s.ipc_secret_hex + ":" + unauth.challenge_nonce + ":" + c_nonce + ":c2s");
+        std::string s2c = Sha256::hex(s.ipc_secret_hex + ":" + c_nonce + ":" + unauth.challenge_nonce + ":s2c");
+        assert(s.handle_auth_line(s.clients[0], "AUTH " + c_nonce + " " + c2s));
+        assert(s.clients[0].authenticated);
+        assert(client_tx[20].find("AUTH_OK " + s2c + "\\n") == 0);
+
+        // Enable VIZ on client 20, verify VIZ suppressed when IME enters sensitive field (IME 1 0 1)
+        client_tx[20].clear();
+        s.handle_client_line("CFG viz=1", &s.clients[0]);
+        assert(s.any_viz_subscriber());
+        s.handle_phys_kbd_event({{EV_KEY, KEY_A, 1}});
+        s.handle_phys_kbd_event({{EV_KEY, KEY_A, 0}});
+        assert(client_tx[20].find("VIZ_KEY ") != std::string::npos);
+
+        client_tx[20].clear();
+        s.handle_client_line("IME 1 0 1", &s.clients[0]); // sensitive password field!
+        assert(!s.any_viz_subscriber());
+        s.handle_phys_kbd_event({{EV_KEY, KEY_A, 1}});
+        s.handle_phys_kbd_event({{EV_KEY, KEY_A, 0}});
+        assert(client_tx[20].empty()); // ZERO VIZ_KEY leakage in password fields!
+    }}
+
+    printf("CPP_AUDIT_TESTS_OK\\n");
+    return 0;
+}}
+"""
+    (work / "check_v3.cpp").write_text(harness, encoding="utf-8")
+    clangpp = "clang++"
+    for cand in [
+        "/Library/Developer/CommandLineTools/usr/bin/clang++",
+        "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang++",
+    ]:
+        if os.path.exists(cand):
+            clangpp = cand
+            break
+    cmd = [clangpp, "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", "check_v3.cpp", "-o", "check_v3"]
+    for sdk_cand in [
+        "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk",
+    ]:
+        if os.path.exists(sdk_cand):
+            cmd.extend(["-isysroot", sdk_cand])
+            break
+    run(cmd, cwd=work)
+    out = run(["./check_v3"], cwd=work)
+    assert "CPP_AUDIT_TESTS_OK" in out, out
+    print("[OK] C++ daemon tests passed (stuck keys, Mute+B, wheel lockout, flick during lockout, WDEL_END, mutual SHA-256 IPC & VIZ cutoff)")
+
+
+def build_and_run_java_tests_and_perf(work: Path):
+    os.symlink(ROOT / "android", work / "android")
+    shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/PassportLayout.java", work / "PassportLayout.java")
+    shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/CjkEngine.java", work / "CjkEngine.java")
+    shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/GlideDecoder.java", work / "GlideDecoder.java")
+
+    # Minimal host stubs for Context, SystemClock, ClipData/ClipDescription/ClipboardManager, KeyEvent
+    (work / "Context.java").write_text("""
+package android.content;
+import java.io.*;
+public class Context {
+    public static final String VIBRATOR_MANAGER_SERVICE = "vibrator_manager";
+    public static final String CLIPBOARD_SERVICE = "clipboard";
+    public static final String INPUT_METHOD_SERVICE = "input_method";
+    public static boolean unlocked = true;
+    public Context getApplicationContext() { return this; }
+    public Context createDeviceProtectedStorageContext() { return this; }
+    public Context getAssets() { return this; }
+    public InputStream open(String a) throws IOException { return new FileInputStream("android/assets/" + a); }
+    public File getFilesDir() { File f = new File("files"); f.mkdirs(); return f; }
+    public File getNoBackupFilesDir() { File f = new File("nobackup"); f.mkdirs(); return f; }
+}
+""", encoding="utf-8")
+
+    (work / "SystemClock.java").write_text("""
+package android.os;
+public class SystemClock {
+    public static long nowMs = 10_000L;
+    public static long elapsedRealtime() { return nowMs; }
+}
+""", encoding="utf-8")
+
+    (work / "EditorInfo.java").write_text("""
+package android.view.inputmethod;
+public class EditorInfo {
+    public static final int IME_FLAG_NO_PERSONALIZED_LEARNING = 0x01000000;
+    public int inputType = 0;
+    public int imeOptions = 0;
+    public int initialSelStart = -1;
+    public int initialSelEnd = -1;
+}
+""", encoding="utf-8")
+
+    (work / "KeyEvent.java").write_text("""
+package android.view;
+public class KeyEvent {
+    public static final int KEYCODE_A = 29, KEYCODE_Z = 54, KEYCODE_DEL = 67, KEYCODE_ENTER = 66, KEYCODE_SPACE = 62;
+    private final int scan, repeat;
+    public KeyEvent(int s) { this(s, 0); }
+    public KeyEvent(int s, int r) { this.scan = s; this.repeat = r; }
+    public int getScanCode() { return scan; }
+    public int getKeyCode() { return 0; }
+    public int getRepeatCount() { return repeat; }
+    public boolean isShiftPressed() { return false; }
+}
+""", encoding="utf-8")
+
+    ime_fields = extract_lines_between(
+        ROOT / "android/src/com/zinwa/p26touch/P26InputMethodService.java",
+        "    private static final long CLIP_TTL_MS = 180_000L;",
+        "    private final ClipboardManager.OnPrimaryClipChangedListener",
+    ).replace("private HudCandidateView", "HudCandidateView").replace("private GlideDecoder", "GlideDecoder").replace("private ClipboardManager", "ClipboardManager")
+    # Extract exact methods from P26InputMethodService.java so we test the real production logic!
+    m_clip = extract_lines_between(
+        ROOT / "android/src/com/zinwa/p26touch/P26InputMethodService.java",
+        "    void handlePrimaryClipChanged() {",
+        "    @Override\n    public void onCreate()",
+    )
+    m_core = extract_lines_between(
+        ROOT / "android/src/com/zinwa/p26touch/P26InputMethodService.java",
+        "    /** Computes distinct permissions",
+        "    private void hapticTick(int ms) {",
+    )
+
+    (work / "TestV3.java").write_text(f"""
+package com.zinwa.p26touch;
+
+import android.content.Context;
+import android.os.SystemClock;
+import android.text.InputType;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import java.io.File;
+import java.lang.ref.WeakReference;
+import java.nio.file.Files;
+import java.util.*;
+
+class Prefs {{
+    static final int LANG_FR = 1, LANG_EN = 2, LANG_TR = 4, LANG_DE = 8, LANG_ES = 16, LANG_IT = 32;
+    static final int LANG_ZH = 64, LANG_KO = 128, LANG_JA = 256;
+    static final int LANG_COUNT = 9;
+    static final int LANG_ALL_MASK = (1 << LANG_COUNT) - 1;
+    static final int LANG_CJK_MASK = LANG_ZH | LANG_KO | LANG_JA;
+    static final String[] LANG_CODES = {{"fr", "en", "tr", "de", "es", "it", "zh", "ko", "ja"}};
+    static int layout = 0;
+    static boolean learn = true;
+    static boolean swapYz = true;
+    static int scriptMode = CjkEngine.SCRIPT_LATIN;
+    static int getLayout(Context c) {{ return layout; }}
+    static int getEnabledLangsMask(Context c) {{ return Integer.getInteger("mask", 1); }}
+    static boolean hasAnyCjkEnabled(Context c) {{ return (getEnabledLangsMask(c) & LANG_CJK_MASK) != 0; }}
+    static int getInputScriptMode(Context c) {{ return scriptMode; }}
+    static int cycleInputScriptMode(Context c) {{ return scriptMode; }}
+    static boolean getAutoContractions(Context c) {{ return true; }}
+    static boolean getLearnWords(Context c) {{ return learn; }}
+    static int getDigitBarMode(Context c) {{ return 0; }}
+    static boolean getHideSysImeBar(Context c) {{ return true; }}
+    static boolean isUserUnlocked(Context c) {{ return Context.unlocked; }}
+}}
+
+class Handler {{
+    Runnable scheduled;
+    long delay;
+    Handler(Object l) {{}}
+    void removeCallbacks(Runnable r) {{ if (scheduled == r) scheduled = null; }}
+    void postDelayed(Runnable r, long d) {{ scheduled = r; delay = d; }}
+}}
+class Looper {{ static Object getMainLooper() {{ return null; }} }}
+class Vibrator {{}}
+
+class BundleStub {{
+    boolean sensitive;
+    boolean getBoolean(String k, boolean def) {{ return sensitive; }}
+}}
+class ClipDescription {{
+    static final String EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE";
+    BundleStub extras = new BundleStub();
+    BundleStub getExtras() {{ return extras; }}
+}}
+class ClipItem {{
+    CharSequence text;
+    ClipItem(CharSequence t) {{ text = t; }}
+    CharSequence getText() {{ return text; }}
+}}
+class ClipData {{
+    ClipDescription desc = new ClipDescription();
+    List<ClipItem> items = new ArrayList<>();
+    int getItemCount() {{ return items.size(); }}
+    ClipItem getItemAt(int i) {{ return items.get(i); }}
+    ClipDescription getDescription() {{ return desc; }}
+}}
+class ClipboardManager {{
+    interface OnPrimaryClipChangedListener {{ void onPrimaryClipChanged(); }}
+    ClipData primary;
+    boolean hasPrimaryClip() {{ return primary != null; }}
+    ClipData getPrimaryClip() {{ return primary; }}
+}}
+
+class InputConnection {{
+    StringBuilder buf = new StringBuilder();
+    int cursor = 0;
+    void reset(String text) {{ buf.setLength(0); buf.append(text); cursor = text.length(); }}
+    CharSequence getTextBeforeCursor(int n, int f) {{
+        int s = Math.max(0, cursor - n);
+        return buf.substring(s, cursor);
+    }}
+    void deleteSurroundingText(int before, int after) {{
+        int s = Math.max(0, cursor - before);
+        int e = Math.min(buf.length(), cursor + after);
+        buf.delete(s, e);
+        cursor = s;
+    }}
+    void commitText(CharSequence t, int pos) {{
+        buf.insert(cursor, t);
+        cursor += t.length();
+    }}
+    void performContextMenuAction(int id) {{}}
+    void beginBatchEdit() {{}}
+    void endBatchEdit() {{}}
+}}
+
+class HudCandidateView {{
+    interface ActionListener {{
+        void onPickPrediction(int column, String word);
+        void onPasteClipboard(String fullClip);
+        void onToggleShift();
+        void onToggleSymbols();
+        void onShowImePicker();
+        void onInsertSymbol(String sym);
+        default void onCycleInputScript() {{}}
+    }}
+    static final int SHIFT_OFF = 0, SHIFT_ONCE = 1, SHIFT_CAPS = 2;
+    boolean symbols;
+    int shift;
+    List<String> candidates = Collections.emptyList();
+    String clipPrev, clipFull;
+    static void notifyDigitModeChanged(Context c) {{}}
+    void post(Runnable r) {{ r.run(); }}
+    void setScriptState(boolean vis, int mode) {{}}
+    void setSymbolsMode(boolean b) {{ symbols = b; }}
+    boolean isSymbolsMode() {{ return symbols; }}
+    void applyUiPrefs(int d, boolean b) {{}}
+    void clearTrail() {{}}
+    void beginTrail(float x, float y) {{}}
+    void addTrailPoint(float x, float y) {{}}
+    void setPreviewDigitCol(int i) {{}}
+    void setFnHoldActive(boolean b) {{}}
+    void hideAccentCompass() {{}}
+    void showToastPill(String s, int ms) {{}}
+    void setClipboardChip(String p, String f) {{ clipPrev = p; clipFull = f; }}
+    void clearClipboardChip() {{ clipPrev = null; clipFull = null; }}
+    boolean hasClipboardChip() {{ return clipPrev != null && clipFull != null; }}
+    String getClipboardFullText() {{ return clipFull; }}
+    void setCandidates(List<String> l) {{
+        if (l == null || l.isEmpty()) candidates = Collections.emptyList();
+        else if (l.size() == 1) candidates = Arrays.asList("", l.get(0), "");
+        else if (l.size() == 2) candidates = Arrays.asList(l.get(1), l.get(0), "");
+        else candidates = new ArrayList<>(l);
+    }}
+    void setGlideCandidates(List<String> l) {{ candidates = new ArrayList<>(l); }}
+    String getCandidateAt(int col) {{
+        if (candidates.isEmpty()) return "";
+        if (candidates.size() == 1) return col == 1 ? candidates.get(0) : "";
+        return col < candidates.size() ? candidates.get(col) : "";
+    }}
+    void setShiftState(int v) {{ shift = v; }}
+    int getShiftState() {{ return shift; }}
+}}
+
+class IpcClient {{
+    interface Listener {{
+        default void onConnected(boolean connected, int kbdW, int kbdH, int overrideMode, int profile, boolean swapYz) {{}}
+        default void onGlideStart(int x, int y) {{}}
+        default void onGlideMove(int x, int y, int dtMs) {{}}
+        default void onGlideEnd(int x, int y) {{}}
+        default void onGlideCancel() {{}}
+        default void onFlickUp(int column) {{}}
+        default void onToggleSymbols() {{}}
+        default void onWordDeleteStep(int delta) {{}}
+        default void onWordDeleteEnd() {{}}
+        default void onModeChanged(int overrideMode, int profile) {{}}
+        default void onCtrlAction(char key) {{}}
+        default void onSpeedKey(char key, boolean fromHold) {{}}
+        default void onFnHoldChanged(boolean active) {{}}
+        default void onFnKey(int linuxScanCode) {{}}
+        default void onVizTouch(int slot, int x, int y, int major, boolean down) {{}}
+        default void onVizKey(int linuxKeyCode, boolean down) {{}}
+    }}
+    static final IpcClient INST = new IpcClient();
+    boolean lastActive, lastGlide, lastSensitive;
+    static IpcClient get() {{ return INST; }}
+    int getKbdW() {{ return 3232; }}
+    int getKbdH() {{ return 906; }}
+    boolean getDaemonSwapYz() {{ return Prefs.swapYz; }}
+    void sendImeState(boolean a, boolean g, boolean s) {{ lastActive = a; lastGlide = g; lastSensitive = s; }}
+    void sendShift(boolean b) {{}}
+    void sendLed(int b) {{}}
+}}
+class P26TileService {{ static void requestTileSync(Context c) {{}} }}
+class P26AccessibilityService {{ static boolean isRunning() {{ return true; }} }}
+class SpeedKeyRunner {{ static void execute(Context c, char k) {{}} }}
+class InputMethodManager {{ void showInputMethodPicker() {{}} }}
+
+class BaseIme extends Context {{
+    void onStartInput(EditorInfo a, boolean r) {{}}
+    void onStartInputView(EditorInfo a, boolean r) {{}}
+    void onFinishInput() {{}}
+    void onUpdateSelection(int os, int oe, int ns, int ne, int cs, int ce) {{}}
+    void showWindow(boolean b) {{}}
+    Object getSystemService(String n) {{ return null; }}
+    boolean onKeyDown(int k, KeyEvent e) {{
+        if (k == KeyEvent.KEYCODE_DEL) {{
+            ((P26InputMethodService) this).conn.deleteSurroundingText(1, 0);
+            return true;
+        }}
+        return false;
+    }}
+    boolean onKeyUp(int k, KeyEvent e) {{ return false; }}
+}}
+
+class P26InputMethodService extends BaseIme implements IpcClient.Listener, HudCandidateView.ActionListener {{
+    InputConnection conn = new InputConnection();
+    InputConnection getCurrentInputConnection() {{ return conn; }}
+    void refreshImeWindowChrome() {{}}
+    void hapticTick(int ms) {{}}
+{ime_fields}
+{m_clip}
+{m_core}
+    P26InputMethodService() {{
+        this.decoder = GlideDecoder.get(this);
+        this.hudView = new HudCandidateView();
+        this.clipboardManager = new ClipboardManager();
+    }}
+}}
+
+public class TestV3 {{
+    static void assertEq(Object actual, Object expected, String msg) {{
+        if (!Objects.equals(actual, expected)) {{
+            throw new AssertionError(msg + ": expected=" + expected + " actual=" + actual);
+        }}
+    }}
+
+    static void typeAsciiPhrase(P26InputMethodService s, String phrase) {{
+        for (char c : phrase.toCharArray()) {{
+            if (c == ' ') {{
+                s.onKeyDown(KeyEvent.KEYCODE_SPACE, new KeyEvent(57));
+            }} else {{
+                int foundScan = -1;
+                for (int sc = 14; sc <= 57; sc++) {{
+                    if (PassportLayout.letterForScanCode(sc, 0, Prefs.layout, Prefs.swapYz) == c) {{
+                        foundScan = sc;
+                        break;
+                    }}
+                }}
+                if (foundScan < 0) throw new AssertionError("No scancode for " + c);
+                s.onKeyDown(KeyEvent.KEYCODE_A, new KeyEvent(foundScan));
+            }}
+        }}
+    }}
+
+    public static void main(String[] args) throws Exception {{
+        P26InputMethodService s = new P26InputMethodService();
+        GlideDecoder d = s.decoder;
+        for (int i = 0; i < 1000 && !d.isReady(); i++) Thread.sleep(10);
+        if (!d.isReady()) throw new AssertionError("Decoder not ready");
+
+        if (args.length > 0 && "restart".equals(args[0])) {{
+            List<String> after1 = d.predictNextWords("", "zaztest", false);
+            List<String> after2 = d.predictNextWords("dis", "zaztest", false);
+            if (after1.contains("xuxbidule") || after2.contains("xuxbidule")) {{
+                throw new AssertionError("Deleted word xuxbidule reappeared after restart! " + after1 + " / " + after2);
+            }}
+            assertEq(d.getPersonalWords(), Arrays.asList("zaztest"), "Remaining personal words after restart");
+            assertEq(d.getLearnedBigramCount(), Integer.parseInt(args[1]), "Consistent bigram pair count across restart");
+            System.out.println("JAVA_RESTART_CHECK_OK");
+            return;
+        }}
+
+        // 0. Verify indexed counts
+        if (Prefs.getEnabledLangsMask(s) == 63) {{
+            assertEq(d.getIndexedWordCount(), 153765, "6-lang deduplicated index size");
+            System.out.println("JAVA_6LANG_INDEX_OK");
+            return;
+        }}
+        if (Prefs.getEnabledLangsMask(s) == 511) {{
+            if (d.getIndexedWordCount() < 215000) throw new AssertionError("9-lang index too small: " + d.getIndexedWordCount());
+            EditorInfo cjkEi = new EditorInfo();
+            cjkEi.inputType = InputType.TYPE_CLASS_TEXT;
+            cjkEi.initialSelStart = 0;
+            cjkEi.initialSelEnd = 0;
+
+            // Test Chinese Pinyin (拼): "nihao" + Space -> "你好" (no trailing space!) + next-word N-grams
+            Prefs.scriptMode = CjkEngine.SCRIPT_ZH;
+            s.conn.reset("");
+            s.onStartInput(cjkEi, false);
+            typeAsciiPhrase(s, "nihao ");
+            assertEq(s.conn.buf.toString(), "你好", "Chinese Pinyin Space commit without trailing space");
+            if (!s.hudView.candidates.contains("吗")) {{
+                throw new AssertionError("Expected Chinese N-gram after 你好, got " + s.hudView.candidates);
+            }}
+
+            // Test Korean 2-Bulsik (한): "dkssud" -> "안녕", Hangul prediction -> "안녕하세요", backspace Jamo decomposition
+            Prefs.scriptMode = CjkEngine.SCRIPT_KO;
+            s.conn.reset("");
+            s.onStartInput(cjkEi, false);
+            typeAsciiPhrase(s, "dkssud");
+            assertEq(s.conn.buf.toString(), "안녕", "Korean 2-Bulsik real-time Hangul composition");
+            if (!s.hudView.candidates.contains("안녕하세요")) {{
+                throw new AssertionError("Expected 안녕하세요 in Korean prefix candidates: " + s.hudView.candidates);
+            }}
+            s.onKeyDown(KeyEvent.KEYCODE_DEL, new KeyEvent(14));
+            assertEq(s.conn.buf.toString(), "안녀", "Korean Jamo backspace decomposes batchim ㅇ -> 안녀");
+
+            // Test Korean liaison rollover: "gksk" (ㅎ ㅏ ㄴ ㅏ) -> "하나"
+            s.conn.reset("");
+            s.onStartInput(cjkEi, false);
+            typeAsciiPhrase(s, "gksk");
+            assertEq(s.conn.buf.toString(), "하나", "Korean 2-Bulsik liaison rollover 한 + ㅏ -> 하나");
+
+            // Test Japanese Romaji (あ): "arigatou" + Space -> "ありがとう" (no trailing space) + arbitrary Romaji -> Hiragana/Katakana
+            Prefs.scriptMode = CjkEngine.SCRIPT_JA;
+            s.conn.reset("");
+            s.onStartInput(cjkEi, false);
+            typeAsciiPhrase(s, "arigatou ");
+            assertEq(s.conn.buf.toString(), "ありがとう", "Japanese Romaji Space commit without trailing space");
+            List<String> arb = d.predictPrefix("tabemashita", "", "", true);
+            if (!arb.contains("たべました")) {{
+                throw new AssertionError("Expected deterministic Romaji -> Hiragana たべました, got " + arb);
+            }}
+
+            Prefs.scriptMode = CjkEngine.SCRIPT_LATIN;
+            System.out.println("JAVA_9LANG_CJK_OK count=" + d.getIndexedWordCount());
+            return;
+        }}
+        assertEq(d.getIndexedWordCount(), 34000, "FR index size");
+
+        // 1. Test ALL password variations + incognito (IME_FLAG_NO_PERSONALIZED_LEARNING)
+        int[] pwTypes = {{
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+            InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }};
+        for (int pt : pwTypes) {{
+            for (int pass = 0; pass < 2; pass++) {{
+                EditorInfo ei = new EditorInfo();
+                ei.inputType = pt;
+                ei.initialSelStart = 0;
+                ei.initialSelEnd = 0;
+                s.conn.reset("");
+                s.onStartInput(ei, false);
+                assertEq(IpcClient.INST.lastSensitive, true, "IPC sensitive flag");
+                assertEq(IpcClient.INST.lastGlide, false, "IPC glide disabled on password");
+                if ((pt & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT) {{
+                    typeAsciiPhrase(s, "zaztest xuxbidule");
+                    assertEq(s.conn.buf.toString(), "zaztest xuxbidule", "Literal lowercase password typing");
+                    assertEq(s.hudView.candidates, Collections.emptyList(), "Empty HUD candidates on password");
+                    s.onKeyDown(KeyEvent.KEYCODE_ENTER, new KeyEvent(28));
+                }}
+                assertEq(d.getPersonalWords(), Collections.emptyList(), "Zero words learned on password");
+                assertEq(d.getLearnedBigramCount(), 0, "Zero bigrams learned on password");
+            }}
+        }}
+        File nbDir = s.getNoBackupFilesDir();
+        assertEq(new File(nbDir, "user_words.tsv").exists(), false, "No user_words.tsv after passwords");
+        assertEq(new File(nbDir, "user_bigrams.tsv").exists(), false, "No user_bigrams.tsv after passwords");
+
+        // 1b. Incognito flag (IME_FLAG_NO_PERSONALIZED_LEARNING) + WEB_EMAIL_ADDRESS
+        for (int pass = 0; pass < 2; pass++) {{
+            EditorInfo inc = new EditorInfo();
+            inc.inputType = InputType.TYPE_CLASS_TEXT;
+            inc.imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
+            s.conn.reset("");
+            s.onStartInput(inc, false);
+            typeAsciiPhrase(s, "zaztest xuxbidule");
+            s.onKeyDown(KeyEvent.KEYCODE_ENTER, new KeyEvent(28));
+        }}
+        assertEq(d.getPersonalWords(), Collections.emptyList(), "Zero words learned in incognito");
+        assertEq(d.getLearnedBigramCount(), 0, "Zero bigrams learned in incognito");
+
+        EditorInfo webMail = new EditorInfo();
+        webMail.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS;
+        s.onStartInput(webMail, false);
+        assertEq(IpcClient.INST.lastGlide, false, "Swipe disabled in TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS");
+
+        // 2. Normal learning + complete deletion (including 1-word & 2-word N-grams) + persistence across restart
+        for (int pass = 0; pass < 2; pass++) {{
+            EditorInfo norm = new EditorInfo();
+            norm.inputType = InputType.TYPE_CLASS_TEXT;
+            norm.initialSelStart = 0;
+            norm.initialSelEnd = 0;
+            s.conn.reset("");
+            s.onStartInput(norm, false);
+            typeAsciiPhrase(s, "tu dis zaztest xuxbidule");
+            s.onKeyDown(KeyEvent.KEYCODE_ENTER, new KeyEvent(28));
+        }}
+        d.flushPendingIo();
+        if (!d.getPersonalWords().contains("xuxbidule") || !d.getPersonalWords().contains("zaztest")) {{
+            throw new AssertionError("Expected learned personal words: " + d.getPersonalWords());
+        }}
+        if (!d.predictNextWords("dis", "zaztest", false).contains("xuxbidule")) {{
+            throw new AssertionError("Expected xuxbidule predicted before delete");
+        }}
+
+        d.removePersonalWord(s, "xuxbidule");
+        d.flushPendingIo();
+        if (d.predictNextWords("", "zaztest", false).contains("xuxbidule")
+                || d.predictNextWords("dis", "zaztest", false).contains("xuxbidule")) {{
+            throw new AssertionError("xuxbidule still predicted after delete!");
+        }}
+        String bigramsOnDisk = Files.readString(new File(nbDir, "user_bigrams.tsv").toPath());
+        if (bigramsOnDisk.toLowerCase().contains("xuxbidule")) {{
+            throw new AssertionError("user_bigrams.tsv still contains xuxbidule:\\n" + bigramsOnDisk);
+        }}
+
+        // 3. Ambiguous French contractions: "la lune" and "une dune" must NOT auto-contract, while "cest" & "jai" do
+        assertEq(d.autoFixContraction("lune", "", "la"), null, "la lune must not become l'une");
+        assertEq(d.autoFixContraction("dune", "", "une"), null, "une dune must not become d'une");
+        assertEq(d.autoFixContraction("cest", "", ""), "c'est", "cest -> c'est");
+        assertEq(d.autoFixContraction("jai", "", ""), "j'ai", "jai -> j'ai");
+
+        // 4. Unified 29-position QWERTZ / QWERTY / AZERTY physical mapping
+        assertEq(PassportLayout.buildKeys(2)[0].letter, 'a', "AZERTY grid pos 0");
+        assertEq(PassportLayout.letterForScanCode(16, 0, 2, false), 'a', "AZERTY scan 16 -> a");
+        assertEq(PassportLayout.symForScanCode(16, 0, 2, false), '1', "AZERTY Fn scan 16 -> 1");
+        int[] allScans = {{16,17,18,19,20,21,22,23,24,25, 30,31,32,33,34,35,36,37,38,14, 44,45,46,47,57,48,49,50,28}};
+        for (int lid = 0; lid < 3; lid++) {{
+            for (boolean sw : new boolean[]{{false, true}}) {{
+                PassportLayout.KeySpec[] ks = PassportLayout.buildKeys(lid);
+                for (int sc : allScans) {{
+                    int pos = PassportLayout.posForScanCode(sc, sw);
+                    char expectedL = (ks[pos].letter >= 'a' && ks[pos].letter <= 'z') ? ks[pos].letter : 0;
+                    char expectedS = (ks[pos].letter >= 'a' && ks[pos].letter <= 'z') ? ks[pos].symChar : 0;
+                    assertEq(PassportLayout.letterForScanCode(sc, 0, lid, sw), expectedL, "Layout " + lid + " scan " + sc);
+                    assertEq(PassportLayout.symForScanCode(sc, 0, lid, sw), expectedS, "Layout " + lid + " sym " + sc);
+                }}
+            }}
+        }}
+
+        // 5. 1-char manual cursor move safety & UTF-16 emoji atomic word deletion
+        EditorInfo norm = new EditorInfo();
+        norm.inputType = InputType.TYPE_CLASS_TEXT;
+        norm.initialSelStart = 0;
+        norm.initialSelEnd = 0;
+        s.conn.reset("");
+        s.onStartInput(norm, false);
+        typeAsciiPhrase(s, "bon");
+        assertEq(s.conn.buf.toString(), "Bon", "Normal auto-shift sentence start");
+        // User manually moves cursor 1 character left (from 3 to 2: "Bo|n")
+        s.conn.cursor = 2;
+        s.onUpdateSelection(3, 3, 2, 2, -1, -1);
+        s.onPickPrediction(1, "jour");
+        assertEq(s.conn.buf.toString(), "Bojour n", "No destructive prefix deletion after 1-char manual cursor move");
+
+        s.conn.reset("Salut 😀");
+        s.onStartInput(norm, false);
+        s.onWordDeleteStep(-1);
+        assertEq(s.conn.buf.toString(), "Salut ", "Atomic UTF-16 surrogate pair deletion for emoji");
+
+        // 6. Clipboard: EXTRA_IS_SENSITIVE, image/empty clear, and 3-min monotonic expiry
+        ClipData c1 = new ClipData();
+        c1.items.add(new ClipItem("123456"));
+        s.clipboardManager.primary = c1;
+        s.handlePrimaryClipChanged();
+        assertEq(s.hudView.hasClipboardChip(), true, "Normal clip shown");
+
+        ClipData cSens = new ClipData();
+        cSens.desc.extras.sensitive = true;
+        cSens.items.add(new ClipItem("SECRET99"));
+        s.clipboardManager.primary = cSens;
+        s.handlePrimaryClipChanged();
+        assertEq(s.hudView.hasClipboardChip(), false, "Sensitive clip hidden & old clip purged");
+        s.conn.reset("");
+        s.onPasteClipboard("123456");
+        assertEq(s.conn.buf.toString(), "", "Cannot paste purged clip");
+
+        ClipData c2 = new ClipData();
+        c2.items.add(new ClipItem("654321"));
+        s.clipboardManager.primary = c2;
+        s.handlePrimaryClipChanged();
+        assertEq(s.hudView.hasClipboardChip(), true, "Second clip shown");
+        ClipData cImg = new ClipData();
+        cImg.items.add(new ClipItem(null)); // image clip without text
+        s.clipboardManager.primary = cImg;
+        s.handlePrimaryClipChanged();
+        assertEq(s.hudView.hasClipboardChip(), false, "Image clip clears cached text clip");
+
+        ClipData c3 = new ClipData();
+        c3.items.add(new ClipItem("888777"));
+        s.clipboardManager.primary = c3;
+        s.handlePrimaryClipChanged();
+        SystemClock.nowMs += 180_001L; // 3 min + 1 ms on monotonic clock
+        s.conn.reset("");
+        s.onPasteClipboard("888777");
+        assertEq(s.conn.buf.toString(), "", "Expired clip rejected on paste");
+        assertEq(s.hudView.hasClipboardChip(), false, "Expired clip cleared from HUD");
+
+        System.out.println("REMAINING_BIGRAMS=" + d.getLearnedBigramCount());
+        System.out.println("JAVA_AUDIT_TESTS_OK");
+    }}
+}}
+""", encoding="utf-8")
+
+    shutil.copy2(ROOT / "audit/reproduction/Perf.java", work / "Perf.java")
+
+    run(
+        [JAVAC, "--release", "11", "-encoding", "UTF-8", "-cp", ANDROID_JAR, "-d", "out",
+         "Context.java", "SystemClock.java", "EditorInfo.java", "KeyEvent.java", "PassportLayout.java", "CjkEngine.java", "GlideDecoder.java", "TestV3.java", "Perf.java"],
+        cwd=work,
+    )
+
+    out_6 = run([JAVA, "-Dmask=63", "-cp", f"out:{ANDROID_JAR}", "com.zinwa.p26touch.TestV3"], cwd=work)
+    assert "JAVA_6LANG_INDEX_OK" in out_6, out_6
+
+    out_9 = run([JAVA, "-Xmx512m", "-Dmask=511", "-cp", f"out:{ANDROID_JAR}", "com.zinwa.p26touch.TestV3"], cwd=work)
+    assert "JAVA_9LANG_CJK_OK" in out_9, out_9
+    print("[OK] CJK 9-language tests passed (" + out_9.strip() + ": Chinese Pinyin, Korean 2-Bulsik Hangul + Jamo backspace, Japanese Romaji)")
+
+    out_1 = run([JAVA, "-Dmask=1", "-cp", f"out:{ANDROID_JAR}", "com.zinwa.p26touch.TestV3"], cwd=work)
+    assert "JAVA_AUDIT_TESTS_OK" in out_1, out_1
+    m = re.search(r"REMAINING_BIGRAMS=(\d+)", out_1)
+    assert m, out_1
+    rem_bigrams = m.group(1)
+
+    out_restart = run([JAVA, "-Dmask=1", "-cp", f"out:{ANDROID_JAR}", "com.zinwa.p26touch.TestV3", "restart", rem_bigrams], cwd=work)
+    assert "JAVA_RESTART_CHECK_OK" in out_restart, out_restart
+    print("[OK] Java IME & Decoder tests passed (passwords, incognito, Mes Mots restart purge, contractions, AZERTY, cursor/UTF-16, clipboard)")
+
+    # Clean learning dir before running identical Perf benchmark
+    shutil.rmtree(work / "nobackup", ignore_errors=True)
+    shutil.rmtree(work / "files", ignore_errors=True)
+
+    print("\n--- Benchmark Mac ARM64 (60 warmups + 200 runs, -Xmx512m) ---")
+    perf_fr = run([JAVA, "-Xmx512m", "-Dmask=1", "-cp", f"out:{ANDROID_JAR}", "com.zinwa.p26touch.Perf"], cwd=work)
+    print(perf_fr.strip())
+    perf_all = run([JAVA, "-Xmx512m", "-Dmask=63", "-cp", f"out:{ANDROID_JAR}", "com.zinwa.p26touch.Perf"], cwd=work)
+    print(perf_all.strip())
+    perf_9 = run([JAVA, "-Xmx512m", "-Dmask=511", "-cp", f"out:{ANDROID_JAR}", "com.zinwa.p26touch.Perf"], cwd=work)
+    print(perf_9.strip())
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="p26-v3-verify-") as tmp:
+        work = Path(tmp)
+        build_and_run_cpp_tests(work)
+        build_and_run_java_tests_and_perf(work)
+    print("\nALL_V3_AUDIT_CHECKS_PASSED")
+
+
+if __name__ == "__main__":
+    main()

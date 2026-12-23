@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">P26 TouchSuite</string>
+    <string name="ime_name">P26 Touch Clavier (Multilingue + Swipe)</string>
+    <string name="acc_service_name">P26 Profils Auto &amp; SpeedKeys</string>
+    <string name="acc_service_desc">Active sur le Zinwa P26 la sélection automatique du profil de défilement par application (Scroll tactile, Molette, D-Pad, Souris, Média) et les raccourcis physiques SpeedKeys hors saisie.</string>
+    <string name="tile_name">P26 Touchpad</string>
+</resources>
