@@ -9,10 +9,10 @@
     <string name="tile_pending_fmt">待機中 (%1$s)</string>
     <string name="key_space">空白</string>
     <string name="dashboard_subtitle">BlackBerry Passport エディション • 9言語対応 &amp; セキュアIPC</string>
-    <string name="badge_connected_fmt">● p26-touchd v3.2.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
+    <string name="badge_connected_fmt">● p26-touchd v3.3.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• 自動切替: ON</string>
-    <string name="badge_waiting">○ p26-touchd v3.2.0 待機中 — Root/Shizuku 自動起動または deploy_adb.sh</string>
-    <string name="test_box_hint">テスト欄：両手親指タイピング、スワイプ入力、上フリック ↑、↵+Q..P 長押しで数字…</string>
+    <string name="badge_waiting">○ p26-touchd v3.3.0 待機中 — Root/Shizuku 自動起動または deploy_adb.sh</string>
+    <string name="test_box_hint">テスト欄：両手入力、スワイプ、空白長押し=カーソル、⌫←単語削除、↵+Q..P…</string>
     <string name="btn_my_words">📖 単語帳</string>
     <string name="btn_speedkeys">⚡ 短縮キー</string>
     <string name="btn_app_profiles">📱 アプリ設定</string>
@@ -38,6 +38,7 @@
     <string name="prof_media">メディア / 動画シーク</string>
     <string name="toggle_hide_sys_bar">Android 下部の ⌄ と 🌐 バーを非表示（?!# 長押しでキーボード切替）</string>
     <string name="toggle_enter_fn">物理 1..0 数字入力（↵ Enter を押しながら Q..P で数字連続入力）</string>
+    <string name="toggle_space_cursor">iPhone風 2Dカーソルトラックパッド（スペース長押し + キー上をスライド）</string>
     <string name="toggle_auto_contractions">英語・仏語の自動アポストロフィ (dont → don\'t, cest → c\'est)</string>
     <string name="toggle_learn_words_fmt">個人単語とフレーズの自動学習（%1$d 語・%2$d フレーズ）</string>
     <string name="toggle_speedkeys">入力欄外での SpeedKeys（文字キー長押し または ミュート+文字）</string>
@@ -64,6 +65,7 @@
     <string name="btn_close">閉じる</string>
     <string name="btn_back">戻る</string>
     <string name="hud_paste_hint">↑ 貼り付け</string>
+    <string name="hud_cursor_trackpad">2D カーソル移動 • キー上をスライド</string>
     <string name="toast_copied">クリップボードにコピー 📋</string>
     <string name="toast_pasted">貼り付けました 📋</string>
     <string name="toast_pasted_clip">クリップボードから貼り付け 📋</string>

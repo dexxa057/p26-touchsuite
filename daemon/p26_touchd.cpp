@@ -1,5 +1,5 @@
 // p26_touchd.cpp — Low-level capacitive keyboard & touchpad daemon for Zinwa P26 (LineageOS 24)
-// Version: 3.0.0
+// Version: 3.3.0
 // Hardware:
 //   - Capacitive 2D 5-finger grid: "touch_kbd" (synaptics_dsx_kbd, 3232x906 @ ~112 Hz)
 //   - Mechanical 29-key matrix:    "P26-keyboard" (aw95016-key)
@@ -37,8 +37,11 @@
 
 namespace {
 
-constexpr const char* DAEMON_VERSION = "3.2.0";
+constexpr const char* DAEMON_VERSION = "3.3.0";
 constexpr int IPC_PORT = 26026;
+constexpr int64_t SPACE_CURSOR_HOLD_US = 265000LL;
+constexpr int64_t SPACE_EARLY_SLIDE_US = 175000LL;
+constexpr int64_t SPACE_RELEASE_GRACE_US = 90000LL;
 constexpr int SCREEN_W = 1440;
 constexpr int SCREEN_H = 1440;
 constexpr int DEFAULT_KBD_W = 3232;
@@ -276,11 +279,26 @@ public:
     int lockout_ms = 360;
     bool speedkey_hold_enabled = true;
     bool enter_fn_enabled = true;
+    bool space_cursor_enabled = true;
 
     // Enter-hold = mechanical Fn layer (Q..P -> 1..0 & rows 2-3 -> symbols)
     bool enter_fn_held = false;
     bool enter_fn_used = false;
     std::vector<StrokePt> stroke_buf;
+
+    // iPhone-style Hold-SPACE 2D Cursor Trackpad (1-thumb & 2-thumb seamless)
+    bool space_phys_held = false;
+    bool space_pending = false;
+    bool space_cursor_mode = false;
+    bool space_cursor_had_touch = false;
+    int64_t space_down_us = 0;
+    int64_t space_release_grace_until_us = 0;
+    bool space_touch_valid = false;
+    int space_touch_start_x = 0;
+    int space_touch_start_y = 0;
+    bool prev_slot_tracked[MAX_SLOTS] = {false};
+    int prev_slot_x[MAX_SLOTS] = {0};
+    int prev_slot_y[MAX_SLOTS] = {0};
 
     // Active physical key counter, per-scancode uinput release tracking & 2-thumb resting guard
     int phys_keys_down = 0;
@@ -317,6 +335,12 @@ public:
     int flick_start_x = 0, flick_start_y = 0;
     int64_t flick_start_us = 0;
     float flick_path_len = 0.0f;
+
+    // Dedicated Backspace Swipe-Left Word Delete origin preserved across anti-brush lockout frames
+    bool wdel_valid = false;
+    bool wdel_backspace_held = false;
+    int wdel_start_x = 0;
+    int wdel_start_y = 0;
 
     // Media double-tap Play/Pause detection
     int64_t last_tap_up_us = 0;
@@ -383,6 +407,18 @@ public:
             if (c.authenticated && c.viz_subscribed) return true;
         }
         return false;
+    }
+
+    bool has_authenticated_client() const {
+        for (const auto& c : clients) {
+            if (c.authenticated) return true;
+        }
+        return false;
+    }
+
+    bool is_phys_shift_held() const {
+        return forwarded_keycode[KEY_LEFTSHIFT & 0xFF] != 0 ||
+               forwarded_keycode[KEY_RIGHTSHIFT & 0xFF] != 0;
     }
 
     void broadcast(const char* msg, bool viz_only = false) {
@@ -731,6 +767,7 @@ public:
     }
 
     void cleanup() {
+        end_space_cursor_mode();
         stop_wheel_and_touches();
         release_all_forwarded_keys();
         for (auto& c : clients) {
@@ -807,7 +844,62 @@ public:
             wdel_steps_emitted = 0;
             broadcast("WDEL_END\n");
         }
+        wdel_valid = false;
         gesture = TG_NONE;
+    }
+
+    void sync_cursor_slots() {
+        for (int i = 0; i < MAX_SLOTS; ++i) {
+            prev_slot_tracked[i] = slots[i].active;
+            prev_slot_x[i] = slots[i].x;
+            prev_slot_y[i] = slots[i].y;
+        }
+    }
+
+    void latch_space_cursor_mode(int64_t t) {
+        space_pending = false;
+        if (space_cursor_mode) return;
+        cancel_active_ime_gesture();
+        stop_wheel_and_touches();
+        flick_valid = false;
+        wdel_valid = false;
+        space_cursor_mode = true;
+        space_cursor_had_touch = (count_active_slots(nullptr, nullptr) > 0);
+        space_release_grace_until_us = space_phys_held ? 0 : (t + SPACE_RELEASE_GRACE_US);
+        accum_x = 0;
+        accum_y = 0;
+        sync_cursor_slots();
+        broadcast("CURSOR_MODE 1\n");
+    }
+
+    void end_space_cursor_mode() {
+        space_pending = false;
+        if (!space_cursor_mode) return;
+        space_cursor_mode = false;
+        space_cursor_had_touch = false;
+        space_release_grace_until_us = 0;
+        accum_x = 0;
+        accum_y = 0;
+        for (int i = 0; i < MAX_SLOTS; ++i) {
+            prev_slot_tracked[i] = false;
+        }
+        gesture = TG_NONE;
+        broadcast("CURSOR_MODE 0\n");
+    }
+
+    void tick_timers(int64_t t) {
+        if (space_pending && !space_cursor_mode) {
+            if (!ime_active || !space_cursor_enabled || !space_phys_held) {
+                space_pending = false;
+            } else if ((t - space_down_us) >= SPACE_CURSOR_HOLD_US) {
+                latch_space_cursor_mode(t);
+            }
+        }
+        if (space_cursor_mode && !space_phys_held &&
+            count_active_slots(nullptr, nullptr) == 0 &&
+            t >= space_release_grace_until_us) {
+            end_space_cursor_mode();
+        }
     }
 
     void handle_phys_kbd_event(const struct input_event& ev) {
@@ -817,6 +909,13 @@ public:
         int val = ev.value; // 1=down, 0=up, 2=repeat
         int64_t t = now_us();
         char ch = scancode_to_ascii(code);
+
+        if (code == KEY_SPACE && val == 0) {
+            space_phys_held = false;
+        }
+        if (code == KEY_BACKSPACE && val == 0) {
+            wdel_backspace_held = false;
+        }
 
         if (val == 1) {
             ++phys_keys_down;
@@ -834,7 +933,39 @@ public:
         }
 
         if (val == 1) {
+            // Fast 2-thumb rollover: if SPACE was pressed moments ago (<265ms) and ANY other key is pressed
+            // before SPACE was released, immediately flush SPACE first so " " + letter order is 100% preserved!
+            if (space_pending && code != KEY_SPACE) {
+                space_pending = false;
+                emit_key_click(ufd_kbd, KEY_SPACE);
+            }
+            if (space_cursor_mode && code != KEY_SPACE &&
+                code != KEY_LEFTSHIFT && code != KEY_RIGHTSHIFT) {
+                end_space_cursor_mode();
+            }
             cancel_active_ime_gesture();
+            if (code == KEY_BACKSPACE) {
+                wdel_backspace_held = true;
+                int s0 = -1;
+                if (ime_active && !enter_fn_held && !side_mod_held && !space_cursor_mode &&
+                    count_active_slots(&s0, nullptr) == 1 &&
+                    slots[s0].x >= 2720 && slots[s0].y >= 240) {
+                    wdel_valid = true;
+                    wdel_start_x = slots[s0].x;
+                    wdel_start_y = slots[s0].y;
+                    wdel_steps_emitted = 0;
+                }
+            }
+        } else if (val == 0 && code == KEY_BACKSPACE) {
+            int s0 = -1;
+            if (ime_active && gesture != TG_IME_WORD_DELETE && !space_cursor_mode &&
+                count_active_slots(&s0, nullptr) == 1 &&
+                slots[s0].x >= 2720 && slots[s0].y >= 240) {
+                wdel_valid = true;
+                wdel_start_x = slots[s0].x;
+                wdel_start_y = slots[s0].y;
+                wdel_steps_emitted = 0;
+            }
         }
 
         // Guarantee symmetric key-UP for ANY key whose key-DOWN was forwarded to uinput,
@@ -848,6 +979,11 @@ public:
             }
             emit_ev(ufd_kbd, EV_KEY, sent, 0);
             emit_syn(ufd_kbd);
+            return;
+        }
+
+        // Suppress character-by-character Backspace auto-repeat once word-by-word swipe-delete has engaged
+        if (val == 2 && code == KEY_BACKSPACE && gesture == TG_IME_WORD_DELETE) {
             return;
         }
 
@@ -909,6 +1045,40 @@ public:
                 }
             }
             return;
+        }
+
+        // --- iPhone-Style Hold SPACE = 2D Cursor Trackpad (1-thumb & 2-thumb, zero rollover lag!) ---
+        if (ime_active && space_cursor_enabled && !enter_fn_held && !side_mod_held && code == KEY_SPACE) {
+            if (val == 1) {
+                space_phys_held = true;
+                space_pending = true;
+                space_down_us = t;
+                space_release_grace_until_us = 0;
+                int s0 = -1;
+                if (count_active_slots(&s0, nullptr) == 1 &&
+                    slots[s0].x >= 1120 && slots[s0].x <= 2110 && slots[s0].y >= 480) {
+                    space_touch_valid = true;
+                    space_touch_start_x = slots[s0].x;
+                    space_touch_start_y = slots[s0].y;
+                }
+                return;
+            } else if (val == 2) {
+                if (space_pending && !space_cursor_mode && (t - space_down_us) >= SPACE_CURSOR_HOLD_US) {
+                    latch_space_cursor_mode(t);
+                }
+                return;
+            } else if (val == 0) {
+                if (space_pending) {
+                    space_pending = false;
+                    emit_key_click(ufd_kbd, KEY_SPACE);
+                    return;
+                }
+                if (space_cursor_mode) {
+                    space_release_grace_until_us = t + SPACE_RELEASE_GRACE_US;
+                    return;
+                }
+                return;
+            }
         }
 
         // Direct, zero-interception pass-through of ALL physical keys
@@ -1026,8 +1196,71 @@ public:
             }
         }
 
+        // --- Priority 0: Active Hold-SPACE 2D Cursor Trackpad (1-thumb & 2-thumb) ---
+        if (space_cursor_mode) {
+            if (!ime_active) {
+                end_space_cursor_mode();
+            } else if (active_cnt == 0) {
+                for (int i = 0; i < MAX_SLOTS; ++i) {
+                    prev_slot_tracked[i] = false;
+                }
+                if (!space_phys_held && t >= space_release_grace_until_us) {
+                    end_space_cursor_mode();
+                }
+                prev_active_count = 0;
+                return;
+            } else {
+                space_cursor_had_touch = true;
+                int sum_dx = 0;
+                int sum_dy = 0;
+                for (int i = 0; i < MAX_SLOTS; ++i) {
+                    if (slots[i].active) {
+                        if (prev_slot_tracked[i]) {
+                            int sdx = slots[i].x - prev_slot_x[i];
+                            int sdy = slots[i].y - prev_slot_y[i];
+                            if ((std::abs(sdx) + std::abs(sdy)) >= 3 &&
+                                std::abs(sdx) < 650 && std::abs(sdy) < 500) {
+                                sum_dx += sdx;
+                                sum_dy += sdy;
+                            }
+                        }
+                        prev_slot_tracked[i] = true;
+                        prev_slot_x[i] = slots[i].x;
+                        prev_slot_y[i] = slots[i].y;
+                    } else {
+                        prev_slot_tracked[i] = false;
+                    }
+                }
+                if (sum_dx != 0 || sum_dy != 0) {
+                    process_ime_cursor_2d(sum_dx, sum_dy, side_mod_held || is_phys_shift_held());
+                }
+                prev_active_count = active_cnt;
+                return;
+            }
+        }
+
+        // Early 1-thumb latch: thumb pressed SPACE (not a letter!) and started sliding >=165 units after 165ms
+        if (space_pending && space_phys_held && !space_cursor_mode && ime_active &&
+            active_cnt == 1 && prev_active_count == 1 && space_touch_valid &&
+            (t - space_down_us) >= SPACE_EARLY_SLIDE_US) {
+            float sdist = std::hypot(static_cast<float>(slots[s0].x - space_touch_start_x),
+                                     static_cast<float>(slots[s0].y - space_touch_start_y));
+            if (sdist >= 165.0f) {
+                int init_dx = slots[s0].x - last_x;
+                int init_dy = slots[s0].y - last_y;
+                latch_space_cursor_mode(t);
+                if (std::abs(init_dx) < 650 && std::abs(init_dy) < 500 && (init_dx != 0 || init_dy != 0)) {
+                    process_ime_cursor_2d(init_dx, init_dy, side_mod_held || is_phys_shift_held());
+                }
+                prev_active_count = active_cnt;
+                return;
+            }
+        }
+
         // --- Case 1: All fingers lifted ---
         if (active_cnt == 0) {
+            wdel_valid = false;
+            space_touch_valid = false;
             if (prev_active_count > 0) {
                 on_all_fingers_up(t);
             }
@@ -1040,6 +1273,8 @@ public:
             cancel_active_ime_gesture();
             stop_wheel_and_touches();
             flick_valid = false;
+            wdel_valid = false;
+            space_touch_valid = false;
             gesture = TG_MULTITOUCH_2F;
             two_thumb_cooldown_until_us = t + 280000LL;
             prev_active_count = active_cnt;
@@ -1058,6 +1293,7 @@ public:
             start_us = last_move_us = t;
             path_len = 0.0f;
             flick_valid = false;
+            wdel_valid = false;
             est_vx = est_vy = 0.0f;
             stroke_buf.clear();
             stroke_buf.push_back(StrokePt{x, y, 0});
@@ -1086,6 +1322,18 @@ public:
             flick_start_us = t;
             flick_path_len = 0.0f;
 
+            bool only_bksp_or_none = (phys_keys_down == 0 || (phys_keys_down == 1 && wdel_backspace_held));
+            bool in_bksp_zone = (x >= 2835 && y >= 285 && y <= 885) ||
+                                (!ime_glide_enabled && x >= 2400 && y >= 260 && y <= 885);
+            wdel_valid = (ime_active && only_bksp_or_none && !enter_fn_held && !side_mod_held &&
+                          t >= two_thumb_cooldown_until_us && in_bksp_zone);
+            wdel_start_x = x;
+            wdel_start_y = y;
+
+            space_touch_valid = (x >= 1120 && x <= 2110 && y >= 480);
+            space_touch_start_x = x;
+            space_touch_start_y = y;
+
             if (side_mod_held) {
                 side_mod_used = true;
                 gesture = ime_active ? TG_IME_CURSOR_2D : TG_NAV_POINTER;
@@ -1108,6 +1356,7 @@ public:
             start_y = last_y = min_y = max_y = y;
             path_len = 0.0f;
             flick_valid = false;
+            wdel_valid = false;
             est_vx = est_vy = 0.0f;
             stroke_buf.clear();
             stroke_buf.push_back(StrokePt{x, y, 0});
@@ -1149,8 +1398,32 @@ public:
             return;
         }
 
+        // Lockout-proof Backspace Swipe-Left Word Delete: responds immediately even right after typing a typo!
+        bool only_bksp_or_none = (phys_keys_down == 0 || (phys_keys_down == 1 && wdel_backspace_held));
+        if (!ime_active || !only_bksp_or_none || enter_fn_held || t < two_thumb_cooldown_until_us) {
+            wdel_valid = false;
+        }
+        if (gesture == TG_IME_WORD_DELETE) {
+            process_ime_word_delete(x - wdel_start_x);
+            prev_active_count = active_cnt;
+            return;
+        }
+        if (wdel_valid) {
+            int w_dx = x - wdel_start_x;
+            int w_dy = y - wdel_start_y;
+            if (w_dx > 55 || std::abs(w_dy) > 235) {
+                wdel_valid = false;
+            } else if (w_dx <= -145 && std::abs(w_dx) > static_cast<int>(1.40f * std::abs(w_dy))) {
+                gesture = TG_IME_WORD_DELETE;
+                flick_valid = false;
+                process_ime_word_delete(w_dx);
+                prev_active_count = active_cnt;
+                return;
+            }
+        }
+
         // During anti-brush lockout: zero scroll/wheel velocity & block nav/glide,
-        // while preserving flick_start_y so multi-step upward BB10 flicks still complete on finger lift!
+        // while preserving flick_start_y & wdel_start_x so Flick-Up and Backspace Swipe-Left work seamlessly!
         if (in_typing_lockout(t)) {
             stop_wheel_and_touches();
             start_x = min_x = max_x = x;
@@ -1192,7 +1465,7 @@ public:
                 break;
 
             case TG_IME_WORD_DELETE:
-                process_ime_word_delete(total_dx);
+                process_ime_word_delete(x - wdel_start_x);
                 break;
 
             case TG_IME_CURSOR_2D:
@@ -1346,9 +1619,11 @@ public:
         float dist = std::hypot(static_cast<float>(total_dx), static_cast<float>(total_dy));
         if (dist < 145.0f) return;
 
-        // 1. Swipe Left starting strictly on Backspace key (Row 2 right: x >= 2880, y in 260..650) -> Word Delete
-        if (start_x >= 2880 && start_y >= 260 && start_y <= 650 &&
-            total_dx < -155 && std::abs(total_dx) > static_cast<int>(1.5f * std::abs(total_dy))) {
+        // 1. Swipe Left starting on Backspace / right edge (x >= 2835, y in 285..885) -> Word Delete
+        if (start_x >= 2835 && start_y >= 285 && start_y <= 885 &&
+            total_dx <= -145 && std::abs(total_dx) > static_cast<int>(1.40f * std::abs(total_dy))) {
+            wdel_start_x = start_x;
+            wdel_start_y = start_y;
             gesture = TG_IME_WORD_DELETE;
             process_ime_word_delete(total_dx);
             return;
@@ -1368,8 +1643,8 @@ public:
 
     void process_ime_word_delete(int total_dx) {
         int target_steps = 0;
-        if (total_dx <= -170) {
-            target_steps = 1 + (-total_dx - 170) / 390;
+        if (total_dx <= -145) {
+            target_steps = 1 + (-total_dx - 145) / 345;
         }
         while (wdel_steps_emitted < target_steps) {
             ++wdel_steps_emitted;
@@ -1382,8 +1657,31 @@ public:
     }
 
     void process_ime_cursor_2d(int dx, int dy, bool select_text) {
+        if (std::abs(dx) > 2 * std::abs(dy)) {
+            accum_y = static_cast<int>(accum_y * 0.82f);
+        } else if (std::abs(dy) > 2 * std::abs(dx)) {
+            accum_x = static_cast<int>(accum_x * 0.88f);
+        }
         accum_x += dx;
         accum_y += dy;
+
+        int steps_x = 0;
+        int steps_y = 0;
+        while (accum_x >= 115)  { accum_x -= 115; ++steps_x; }
+        while (accum_x <= -115) { accum_x += 115; --steps_x; }
+        while (accum_y >= 210)  { accum_y -= 210; ++steps_y; }
+        while (accum_y <= -210) { accum_y += 210; --steps_y; }
+
+        if (steps_x == 0 && steps_y == 0) return;
+
+        if (has_authenticated_client()) {
+            char msg[64];
+            snprintf(msg, sizeof(msg), "CURSOR_STEP %d %d %d\n",
+                     steps_x, steps_y, select_text ? 1 : 0);
+            broadcast(msg);
+            return;
+        }
+
         auto send_arrow = [&](uint16_t key) {
             if (select_text) {
                 emit_ev(ufd_kbd, EV_KEY, KEY_LEFTSHIFT, 1);
@@ -1395,10 +1693,10 @@ public:
                 emit_syn(ufd_kbd);
             }
         };
-        while (accum_x >= 145)  { accum_x -= 145; send_arrow(KEY_RIGHT); }
-        while (accum_x <= -145) { accum_x += 145; send_arrow(KEY_LEFT); }
-        while (accum_y >= 245)  { accum_y -= 245; send_arrow(KEY_DOWN); }
-        while (accum_y <= -245) { accum_y += 245; send_arrow(KEY_UP); }
+        while (steps_x > 0) { --steps_x; send_arrow(KEY_RIGHT); }
+        while (steps_x < 0) { ++steps_x; send_arrow(KEY_LEFT); }
+        while (steps_y > 0) { --steps_y; send_arrow(KEY_DOWN); }
+        while (steps_y < 0) { ++steps_y; send_arrow(KEY_UP); }
     }
 
     void on_all_fingers_up(int64_t t) {
@@ -1456,6 +1754,7 @@ public:
         }
 
         flick_valid = false;
+        wdel_valid = false;
         release_virtual_touches();
         gesture = TG_NONE;
     }
@@ -1538,6 +1837,10 @@ public:
         int a = 0, b = 0, s = 0;
         if (sscanf(line.c_str(), "IME %d %d %d", &a, &b, &s) >= 1) {
             bool next_active = (a != 0);
+            if (!next_active) {
+                space_pending = false;
+                end_space_cursor_mode();
+            }
             if (next_active != ime_active) {
                 cancel_active_ime_gesture();
                 stop_wheel_and_touches();
@@ -1586,6 +1889,13 @@ public:
             }
             if ((tok = strstr(p, "speedkey=")) != nullptr) speedkey_hold_enabled = (atoi(tok + 9) != 0);
             if ((tok = strstr(p, "enter_fn=")) != nullptr) enter_fn_enabled = (atoi(tok + 9) != 0);
+            if ((tok = strstr(p, "space_cursor=")) != nullptr) {
+                space_cursor_enabled = (atoi(tok + 13) != 0);
+                if (!space_cursor_enabled) {
+                    space_pending = false;
+                    end_space_cursor_mode();
+                }
+            }
             if ((tok = strstr(p, "viz=")) != nullptr && client != nullptr) {
                 client->viz_subscribed = (atoi(tok + 4) != 0);
             }
@@ -1605,6 +1915,8 @@ public:
             if (cl.authenticated) { any_auth = true; break; }
         }
         if (!any_auth) {
+            space_pending = false;
+            end_space_cursor_mode();
             cancel_active_ime_gesture();
             stop_wheel_and_touches();
             ime_sensitive = false;
@@ -1645,11 +1957,24 @@ public:
     void run_loop() {
         int64_t next_physics_us = now_us() + 8333LL;
         while (g_running) {
+            int64_t loop_now = now_us();
             bool physics_active = (std::fabs(wheel_vx) >= 0.8f || std::fabs(wheel_vy) >= 0.8f);
             int timeout_ms = -1;
+            auto cap_deadline = [&](int64_t deadline_us) {
+                int64_t rem_us = deadline_us - loop_now;
+                int ms = (rem_us <= 0) ? 0 : static_cast<int>((rem_us + 999LL) / 1000LL);
+                if (timeout_ms < 0 || ms < timeout_ms) timeout_ms = ms;
+            };
             if (physics_active) {
-                int64_t rem_us = next_physics_us - now_us();
-                timeout_ms = (rem_us <= 0) ? 0 : static_cast<int>((rem_us + 999LL) / 1000LL);
+                cap_deadline(next_physics_us);
+            }
+            if (space_pending && !space_cursor_mode) {
+                cap_deadline(space_down_us + SPACE_CURSOR_HOLD_US);
+            }
+            if (space_cursor_mode && !space_phys_held &&
+                count_active_slots(nullptr, nullptr) == 0 &&
+                space_release_grace_until_us > 0) {
+                cap_deadline(space_release_grace_until_us);
             }
 
             std::vector<struct pollfd> pfds;
@@ -1706,6 +2031,7 @@ public:
             if (dropped) on_client_disconnected();
 
             int64_t t = now_us();
+            tick_timers(t);
             if (physics_active && t >= next_physics_us) {
                 step_inertia_120hz();
                 next_physics_us = t + 8333LL;

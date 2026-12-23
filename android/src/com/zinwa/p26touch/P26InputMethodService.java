@@ -20,6 +20,8 @@ import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.ExtractedText;
+import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
@@ -81,6 +83,7 @@ public final class P26InputMethodService extends InputMethodService
     private boolean isSensitiveField = false;
     private boolean isNumericOnly = false;
     private boolean isUriOrEmail = false;
+    private boolean isMultiLineField = false;
     private boolean predictionsAllowed = false;
     private boolean transformsAllowed = false;
     private boolean learningAllowed = false;
@@ -368,6 +371,8 @@ public final class P26InputMethodService extends InputMethodService
                 variation == InputType.TYPE_TEXT_VARIATION_URI
                 || variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
                 || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS));
+        isMultiLineField = (cls == InputType.TYPE_CLASS_TEXT
+                && (inputType & (InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE)) != 0);
 
         boolean incognito = (imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
 
@@ -407,6 +412,7 @@ public final class P26InputMethodService extends InputMethodService
             hudView.clearTrail();
             hudView.setPreviewDigitCol(-1);
             hudView.setFnHoldActive(false);
+            hudView.setCursorTrackpadActive(false);
             hudView.hideAccentCompass();
             if (isSensitiveField) {
                 hudView.setSymbolsMode(false);
@@ -475,6 +481,7 @@ public final class P26InputMethodService extends InputMethodService
             hudView.hideAccentCompass();
             hudView.setPreviewDigitCol(-1);
             hudView.setFnHoldActive(false);
+            hudView.setCursorTrackpadActive(false);
             hudView.setCandidates(Collections.emptyList());
         }
         super.onFinishInput();
@@ -838,6 +845,171 @@ public final class P26InputMethodService extends InputMethodService
         return super.onKeyUp(keyCode, event);
     }
 
+    // --- Hold-SPACE iPhone-Style 2D Cursor Trackpad ---
+
+    @Override
+    public void onCursorTrackpadMode(boolean active) {
+        if (!editorActive && active) return;
+        currentWord.setLength(0);
+        hangulComposer.reset();
+        deletedChunks.clear();
+        lastInsertWasAutoGlide = false;
+        if (hudView != null) {
+            hudView.setCursorTrackpadActive(active);
+        }
+        if (active) {
+            hapticClick();
+        } else if (editorActive && !isSensitiveField) {
+            updateAutoShiftFromCursor();
+            updateClipboardChip();
+            refreshPredictions();
+        }
+    }
+
+    private static int stepCodePointsClamped(CharSequence text, int offset, int cpDelta) {
+        int len = text.length();
+        int pos = Math.max(0, Math.min(len, offset));
+        if (cpDelta > 0) {
+            for (int k = 0; k < cpDelta && pos < len; k++) {
+                int cp = Character.codePointAt(text, pos);
+                pos = Math.min(len, pos + Character.charCount(cp));
+            }
+        } else if (cpDelta < 0) {
+            for (int k = 0; k < -cpDelta && pos > 0; k++) {
+                int cp = Character.codePointBefore(text, pos);
+                pos = Math.max(0, pos - Character.charCount(cp));
+            }
+        }
+        return pos;
+    }
+
+    private static int clampSurrogateSafe(CharSequence text, int pos, int minPos) {
+        int len = text.length();
+        int p = Math.max(minPos, Math.min(len, pos));
+        if (p > minPos && p < len && Character.isLowSurrogate(text.charAt(p))
+                && Character.isHighSurrogate(text.charAt(p - 1))) {
+            p--;
+        }
+        return p;
+    }
+
+    @Override
+    public void onCursorStep(int dxSteps, int dySteps, boolean select) {
+        if (!editorActive || (dxSteps == 0 && dySteps == 0)) return;
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+
+        currentWord.setLength(0);
+        hangulComposer.reset();
+        deletedChunks.clear();
+        lastInsertWasAutoGlide = false;
+
+        ExtractedText et = ic.getExtractedText(new ExtractedTextRequest(), 0);
+        if (et != null && et.text != null && et.selectionStart >= 0 && et.selectionEnd >= 0) {
+            CharSequence text = et.text;
+            int len = text.length();
+            int base = Math.max(0, et.startOffset);
+            int anchor = Math.max(0, Math.min(len, et.selectionStart));
+            int cursor = Math.max(0, Math.min(len, et.selectionEnd));
+
+            int remX = dxSteps;
+            if (!select && anchor != cursor && remX != 0) {
+                cursor = (remX < 0) ? Math.min(anchor, cursor) : Math.max(anchor, cursor);
+                anchor = cursor;
+                remX += (remX < 0) ? 1 : -1;
+            }
+            if (remX != 0) {
+                cursor = stepCodePointsClamped(text, cursor, remX);
+            }
+
+            if (dySteps != 0) {
+                if (!isMultiLineField) {
+                    cursor = (dySteps < 0) ? 0 : len;
+                } else {
+                    String s = text.toString();
+                    int steps = Math.abs(dySteps);
+                    int dir = (dySteps < 0) ? -1 : 1;
+                    for (int st = 0; st < steps; st++) {
+                        int lineStart = (cursor > 0) ? (s.lastIndexOf('\n', cursor - 1) + 1) : 0;
+                        int nlAfter = s.indexOf('\n', cursor);
+                        int lineEnd = (nlAfter >= 0) ? nlAfter : len;
+                        int colCp = Character.codePointCount(text, lineStart, cursor);
+                        if (dir < 0) {
+                            if (colCp >= 42) {
+                                cursor = stepCodePointsClamped(text, cursor, -40);
+                            } else if (lineStart > 0) {
+                                int prevEnd = lineStart - 1;
+                                int prevStart = (prevEnd > 0) ? (s.lastIndexOf('\n', prevEnd - 1) + 1) : 0;
+                                int target = stepCodePointsClamped(text, prevStart, colCp);
+                                cursor = clampSurrogateSafe(text, Math.min(target, prevEnd), prevStart);
+                            } else {
+                                cursor = 0;
+                            }
+                        } else {
+                            int remCp = Character.codePointCount(text, cursor, lineEnd);
+                            if (remCp >= 42) {
+                                cursor = stepCodePointsClamped(text, cursor, 40);
+                            } else if (lineEnd < len) {
+                                int nextStart = lineEnd + 1;
+                                int nextNl = s.indexOf('\n', nextStart);
+                                int nextEnd = (nextNl >= 0) ? nextNl : len;
+                                int target = stepCodePointsClamped(text, nextStart, colCp);
+                                cursor = clampSurrogateSafe(text, Math.min(target, nextEnd), nextStart);
+                            } else {
+                                cursor = len;
+                            }
+                        }
+                    }
+                }
+            }
+
+            int newStart = select ? (base + anchor) : (base + cursor);
+            int newEnd = base + cursor;
+            ic.setSelection(newStart, newEnd);
+            expectedSelEnd = select ? -1 : newEnd;
+            if (!isSensitiveField) {
+                updateAutoShiftFromCursor();
+                refreshPredictions();
+            }
+            return;
+        }
+
+        int meta = select ? KeyEvent.META_SHIFT_ON : 0;
+        while (dxSteps < 0) {
+            dxSteps++;
+            if (!select) {
+                CharSequence b = ic.getTextBeforeCursor(1, 0);
+                if (b != null && b.length() == 0) break;
+            }
+            sendGuardedDpadKey(ic, KeyEvent.KEYCODE_DPAD_LEFT, meta);
+        }
+        while (dxSteps > 0) {
+            dxSteps--;
+            if (!select) {
+                CharSequence a = ic.getTextAfterCursor(1, 0);
+                if (a != null && a.length() == 0) break;
+            }
+            sendGuardedDpadKey(ic, KeyEvent.KEYCODE_DPAD_RIGHT, meta);
+        }
+        if (isMultiLineField) {
+            while (dySteps < 0) {
+                dySteps++;
+                sendGuardedDpadKey(ic, KeyEvent.KEYCODE_DPAD_UP, meta);
+            }
+            while (dySteps > 0) {
+                dySteps--;
+                sendGuardedDpadKey(ic, KeyEvent.KEYCODE_DPAD_DOWN, meta);
+            }
+        }
+        expectedSelEnd = -1;
+    }
+
+    private void sendGuardedDpadKey(InputConnection ic, int keyCode, int metaState) {
+        long now = SystemClock.uptimeMillis();
+        ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, metaState));
+        ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, metaState));
+    }
+
     // --- Hold-Enter Mechanical Fn Layer ---
 
     @Override
@@ -1060,10 +1232,23 @@ public final class P26InputMethodService extends InputMethodService
             }
             if (i > 0) {
                 int firstCp = Character.codePointBefore(before, i);
-                if (Character.isLetterOrDigit(firstCp)) {
+                if (CjkEngine.isHanzi(firstCp) || CjkEngine.isKana(firstCp)) {
+                    // Unspaced Chinese/Japanese: delete up to 2 characters (~1 compound word) per step
+                    int cjkDeleted = 0;
+                    while (i > 0 && cjkDeleted < 2) {
+                        int cp = Character.codePointBefore(before, i);
+                        if (CjkEngine.isHanzi(cp) || CjkEngine.isKana(cp)) {
+                            i -= Character.charCount(cp);
+                            cjkDeleted++;
+                        } else {
+                            break;
+                        }
+                    }
+                } else if (Character.isLetterOrDigit(firstCp)) {
                     while (i > 0) {
                         int cp = Character.codePointBefore(before, i);
-                        if (Character.isLetterOrDigit(cp) || cp == '\'' || cp == '’') {
+                        if ((Character.isLetterOrDigit(cp) && !CjkEngine.isHanzi(cp) && !CjkEngine.isKana(cp))
+                                || cp == '\'' || cp == '’') {
                             i -= Character.charCount(cp);
                         } else {
                             break;
@@ -1359,6 +1544,15 @@ public final class P26InputMethodService extends InputMethodService
         } else {
             hudView.setCandidates(decoder.predictNextWords(
                     ctx.prev2, ctx.prev1, ctx.atSentenceStart));
+        }
+    }
+
+    private void hapticClick() {
+        if (vibrator == null || !vibrator.hasVibrator()) return;
+        try {
+            vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK));
+        } catch (Exception ignored) {
+            hapticTick(18);
         }
     }
 

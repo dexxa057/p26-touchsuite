@@ -243,6 +243,14 @@ public final class Prefs {
         sp(ctx).edit().putBoolean("enter_fn_digits", v).apply();
     }
 
+    public static boolean getSpaceCursorTrackpad(Context ctx) {
+        return sp(ctx).getBoolean("space_cursor_trackpad", true);
+    }
+
+    public static void setSpaceCursorTrackpad(Context ctx, boolean v) {
+        sp(ctx).edit().putBoolean("space_cursor_trackpad", v).apply();
+    }
+
     public static boolean getHideSysImeBar(Context ctx) {
         return sp(ctx).getBoolean("hide_sys_ime_bar", true);
     }
@@ -293,6 +301,7 @@ public final class Prefs {
                 getLockoutMs(ctx),
                 getSpeedKeyHold(ctx),
                 getEnterFnDigits(ctx),
+                getSpaceCursorTrackpad(ctx),
                 viz
         );
     }

@@ -93,6 +93,9 @@ constexpr int SCREEN_H = 1440;
 constexpr int DEFAULT_KBD_W = 3232;
 constexpr int DEFAULT_KBD_H = 906;
 constexpr int MAX_SLOTS = 5;
+constexpr int64_t SPACE_CURSOR_HOLD_US = 265000LL;
+constexpr int64_t SPACE_EARLY_SLIDE_US = 175000LL;
+constexpr int64_t SPACE_RELEASE_GRACE_US = 90000LL;
 
 struct input_event {{ int type, code, value; }};
 enum {{ {', '.join(defs)} }};
@@ -104,7 +107,13 @@ int64_t now_us() {{ return tick; }}
 
 void emit_ev(int, uint16_t type, uint16_t code, int32_t val) {{
     if (type == EV_KEY) {{
-        const char* name = (code == KEY_A) ? "A" : (code == KEY_ENTER ? "Enter" : (code == KEY_Y ? "Y" : (code == KEY_Z ? "Z" : "key")));
+        const char* name = (code == KEY_A) ? "A"
+            : (code == KEY_B ? "B"
+            : (code == KEY_SPACE ? "Space"
+            : (code == KEY_BACKSPACE ? "Bksp"
+            : (code == KEY_ENTER ? "Enter"
+            : (code == KEY_Y ? "Y"
+            : (code == KEY_Z ? "Z" : "key"))))));
         trace += std::string(name) + "=" + std::to_string(val) + " ";
     }} else if (type == EV_REL) {{
         trace += "rel=" + std::to_string(val) + " ";
@@ -308,6 +317,114 @@ int main() {{
         assert(client_tx[20].empty()); // ZERO VIZ_KEY leakage in password fields!
     }}
 
+    // 7a. v3.3.0 Lockout-proof Backspace Swipe-Left Word Delete (+ slide-right undo) IMMEDIATELY after typing!
+    {{
+        trace.clear(); client_tx.clear();
+        P26Daemon wd;
+        wd.ufd_kbd = 1;
+        wd.clients.push_back(make_authed_client(30));
+        wd.ime_active = true;
+        wd.last_mech_key_us = tick; // inside 360ms typing lockout!
+        touch(wd, 2860, 460);       // comfortable inner edge of Backspace
+        touch(wd, 2700, 465);       // dx = -160 -> 1st word deleted despite lockout!
+        touch(wd, 2340, 470);       // dx = -520 -> 2nd word deleted!
+        touch(wd, 2690, 465);       // slide back right -> 2nd word restored (WDEL 1)!
+        touch(wd, 2690, 465, false);
+        assert(client_tx[30] == "WDEL -1\\nWDEL -1\\nWDEL 1\\nWDEL_END\\n");
+    }}
+
+    // 7b. v3.3.0 Fast 2-thumb rollover: SPACE down -> +45ms B down -> SPACE up -> B up preserves exact " " + "b" order!
+    {{
+        trace.clear(); client_tx.clear();
+        P26Daemon ro;
+        ro.ufd_kbd = 1;
+        ro.clients.push_back(make_authed_client(31));
+        ro.ime_active = true;
+        ro.handle_phys_kbd_event({{EV_KEY, KEY_SPACE, 1}});
+        assert(trace.empty()); // buffered while checking tap vs hold
+        tick += 45000;
+        ro.handle_phys_kbd_event({{EV_KEY, KEY_B, 1}}); // flushes SPACE immediately BEFORE B!
+        tick += 25000;
+        ro.handle_phys_kbd_event({{EV_KEY, KEY_SPACE, 0}});
+        tick += 25000;
+        ro.handle_phys_kbd_event({{EV_KEY, KEY_B, 0}});
+        assert(trace == "Space=1 Space=0 B=1 B=0 ");
+        assert(client_tx[31].empty());
+    }}
+
+    // 7c. v3.3.0 1-Thumb iPhone Hold-SPACE + slide across keyboard AFTER mechanical SPACE releases!
+    {{
+        trace.clear(); client_tx.clear();
+        P26Daemon sc1;
+        sc1.ufd_kbd = 1;
+        sc1.clients.push_back(make_authed_client(32));
+        sc1.ime_active = true;
+        touch(sc1, 1600, 760); // thumb touches SPACEbar
+        sc1.handle_phys_kbd_event({{EV_KEY, KEY_SPACE, 1}});
+        tick += 270000;
+        sc1.tick_timers(tick); // latches at 265ms!
+        assert(sc1.space_cursor_mode);
+        assert(client_tx[32] == "CURSOR_MODE 1\\n");
+        assert(trace.empty()); // NO space typed!
+
+        // Thumb slides off SPACE onto upper rows -> mechanical KEY_SPACE releases (val=0), capacitive touch continues!
+        tick += 15000;
+        sc1.handle_phys_kbd_event({{EV_KEY, KEY_SPACE, 0}});
+        assert(sc1.space_cursor_mode);
+        assert(trace.empty()); // STILL no space typed!
+
+        touch(sc1, 1470, 755); // dx = -130 -> 1 step left
+        touch(sc1, 1340, 750); // dx = -130 -> 1 step left
+        touch(sc1, 1335, 520); // dy = -230 -> 1 step up
+        assert(client_tx[32].find("CURSOR_STEP -1 0 0\\n") != std::string::npos);
+        assert(client_tx[32].find("CURSOR_STEP 0 -1 0\\n") != std::string::npos);
+
+        // Advance past 90ms fret-hop grace while still sliding, then lift thumb -> ends immediately on finger lift!
+        tick += 100000;
+        touch(sc1, 1210, 520);
+        touch(sc1, 1210, 520, false);
+        assert(!sc1.space_cursor_mode);
+        assert(client_tx[32].rfind("CURSOR_MODE 0\\n") != std::string::npos);
+        assert(trace.empty());
+    }}
+
+    // 7d. v3.3.0 2-Thumb Hold-SPACE: Thumb 1 holds SPACE while Thumb 2 glides (bypasses 2-finger lockout cleanly!)
+    {{
+        trace.clear(); client_tx.clear();
+        P26Daemon sc2;
+        sc2.ufd_kbd = 1;
+        sc2.clients.push_back(make_authed_client(33));
+        sc2.ime_active = true;
+        sc2.slots[0] = {{true, 1550, 760, 6, 1}};
+        sc2.process_touch_frame();
+        sc2.handle_phys_kbd_event({{EV_KEY, KEY_SPACE, 1}});
+        tick += 270000;
+        sc2.tick_timers(tick);
+        assert(sc2.space_cursor_mode);
+
+        // Thumb 2 touches J (2050, 450) and glides right to (2420, 450) while Thumb 1 stays still on SPACE
+        tick += 9000;
+        sc2.slots[1] = {{true, 2050, 450, 6, 2}};
+        sc2.process_touch_frame();
+        tick += 9000;
+        sc2.slots[1].x = 2200;
+        sc2.process_touch_frame();
+        tick += 9000;
+        sc2.slots[1].x = 2420;
+        sc2.process_touch_frame();
+        assert(sc2.space_cursor_mode);
+        assert(client_tx[33].find("CURSOR_STEP ") != std::string::npos);
+
+        // Release both thumbs & SPACE
+        sc2.slots[1].active = false;
+        sc2.slots[0].active = false;
+        sc2.handle_phys_kbd_event({{EV_KEY, KEY_SPACE, 0}});
+        tick += 100000;
+        sc2.process_touch_frame();
+        assert(!sc2.space_cursor_mode);
+        assert(client_tx[33].rfind("CURSOR_MODE 0\\n") != std::string::npos);
+    }}
+
     printf("CPP_AUDIT_TESTS_OK\\n");
     return 0;
 }}
@@ -365,6 +482,7 @@ package android.os;
 public class SystemClock {
     public static long nowMs = 10_000L;
     public static long elapsedRealtime() { return nowMs; }
+    public static long uptimeMillis() { return nowMs; }
 }
 """, encoding="utf-8")
 
@@ -379,13 +497,37 @@ public class EditorInfo {
 }
 """, encoding="utf-8")
 
+    (work / "ExtractedText.java").write_text("""
+package android.view.inputmethod;
+public class ExtractedText {
+    public CharSequence text;
+    public int startOffset = 0;
+    public int selectionStart = -1;
+    public int selectionEnd = -1;
+}
+""", encoding="utf-8")
+
+    (work / "ExtractedTextRequest.java").write_text("""
+package android.view.inputmethod;
+public class ExtractedTextRequest {
+    public ExtractedTextRequest() {}
+}
+""", encoding="utf-8")
+
     (work / "KeyEvent.java").write_text("""
 package android.view;
 public class KeyEvent {
+    public static final int ACTION_DOWN = 0, ACTION_UP = 1;
+    public static final int META_SHIFT_ON = 1;
+    public static final int KEYCODE_DPAD_UP = 19, KEYCODE_DPAD_DOWN = 20, KEYCODE_DPAD_LEFT = 21, KEYCODE_DPAD_RIGHT = 22;
     public static final int KEYCODE_A = 29, KEYCODE_Z = 54, KEYCODE_DEL = 67, KEYCODE_ENTER = 66, KEYCODE_SPACE = 62;
     private final int scan, repeat;
     public KeyEvent(int s) { this(s, 0); }
     public KeyEvent(int s, int r) { this.scan = s; this.repeat = r; }
+    public KeyEvent(long downTime, long eventTime, int action, int code, int repeat, int metaState) {
+        this.scan = 0;
+        this.repeat = repeat;
+    }
     public int getScanCode() { return scan; }
     public int getKeyCode() { return 0; }
     public int getRepeatCount() { return repeat; }
@@ -407,7 +549,7 @@ public class KeyEvent {
     m_core = extract_lines_between(
         ROOT / "android/src/com/zinwa/p26touch/P26InputMethodService.java",
         "    /** Computes distinct permissions",
-        "    private void hapticTick(int ms) {",
+        "    private void hapticClick() {",
     )
 
     (work / "TestV3.java").write_text(f"""
@@ -419,6 +561,8 @@ import android.text.InputType;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.ExtractedText;
+import android.view.inputmethod.ExtractedTextRequest;
 import java.io.File;
 import java.lang.ref.WeakReference;
 import java.nio.file.Files;
@@ -496,21 +640,49 @@ class ClipboardManager {{
 
 class InputConnection {{
     StringBuilder buf = new StringBuilder();
+    int selStart = 0;
     int cursor = 0;
-    void reset(String text) {{ buf.setLength(0); buf.append(text); cursor = text.length(); }}
+    void reset(String text) {{ buf.setLength(0); buf.append(text); selStart = cursor = text.length(); }}
     CharSequence getTextBeforeCursor(int n, int f) {{
-        int s = Math.max(0, cursor - n);
-        return buf.substring(s, cursor);
+        int pos = Math.min(selStart, cursor);
+        int s = Math.max(0, pos - n);
+        return buf.substring(s, pos);
     }}
+    CharSequence getTextAfterCursor(int n, int f) {{
+        int pos = Math.max(selStart, cursor);
+        int e = Math.min(buf.length(), pos + n);
+        return buf.substring(pos, e);
+    }}
+    ExtractedText getExtractedText(ExtractedTextRequest req, int flags) {{
+        ExtractedText et = new ExtractedText();
+        et.text = buf.toString();
+        et.startOffset = 0;
+        et.selectionStart = selStart;
+        et.selectionEnd = cursor;
+        return et;
+    }}
+    boolean setSelection(int start, int end) {{
+        selStart = Math.max(0, Math.min(buf.length(), start));
+        cursor = Math.max(0, Math.min(buf.length(), end));
+        return true;
+    }}
+    boolean sendKeyEvent(KeyEvent event) {{ return true; }}
     void deleteSurroundingText(int before, int after) {{
         int s = Math.max(0, cursor - before);
         int e = Math.min(buf.length(), cursor + after);
         buf.delete(s, e);
-        cursor = s;
+        selStart = cursor = s;
     }}
     void commitText(CharSequence t, int pos) {{
+        if (selStart != cursor) {{
+            int a = Math.min(selStart, cursor);
+            int b = Math.max(selStart, cursor);
+            buf.delete(a, b);
+            cursor = a;
+        }}
         buf.insert(cursor, t);
         cursor += t.length();
+        selStart = cursor;
     }}
     void performContextMenuAction(int id) {{}}
     void beginBatchEdit() {{}}
@@ -543,6 +715,8 @@ class HudCandidateView {{
     void addTrailPoint(float x, float y) {{}}
     void setPreviewDigitCol(int i) {{}}
     void setFnHoldActive(boolean b) {{}}
+    boolean cursorTrackpad;
+    void setCursorTrackpadActive(boolean b) {{ cursorTrackpad = b; }}
     void hideAccentCompass() {{}}
     void showToastPill(String s, int ms) {{}}
     void setClipboardChip(String p, String f) {{ clipPrev = p; clipFull = f; }}
@@ -581,6 +755,8 @@ class IpcClient {{
         default void onSpeedKey(char key, boolean fromHold) {{}}
         default void onFnHoldChanged(boolean active) {{}}
         default void onFnKey(int linuxScanCode) {{}}
+        default void onCursorTrackpadMode(boolean active) {{}}
+        default void onCursorStep(int dxSteps, int dySteps, boolean select) {{}}
         default void onVizTouch(int slot, int x, int y, int major, boolean down) {{}}
         default void onVizKey(int linuxKeyCode, boolean down) {{}}
     }}
@@ -620,6 +796,7 @@ class P26InputMethodService extends BaseIme implements IpcClient.Listener, HudCa
     InputConnection conn = new InputConnection();
     InputConnection getCurrentInputConnection() {{ return conn; }}
     void refreshImeWindowChrome() {{}}
+    void hapticClick() {{}}
     void hapticTick(int ms) {{}}
 {ime_fields}
 {m_clip}
@@ -845,7 +1022,7 @@ public class TestV3 {{
         typeAsciiPhrase(s, "bon");
         assertEq(s.conn.buf.toString(), "Bon", "Normal auto-shift sentence start");
         // User manually moves cursor 1 character left (from 3 to 2: "Bo|n")
-        s.conn.cursor = 2;
+        s.conn.setSelection(2, 2);
         s.onUpdateSelection(3, 3, 2, 2, -1, -1);
         s.onPickPrediction(1, "jour");
         assertEq(s.conn.buf.toString(), "Bojour n", "No destructive prefix deletion after 1-char manual cursor move");
@@ -854,6 +1031,43 @@ public class TestV3 {{
         s.onStartInput(norm, false);
         s.onWordDeleteStep(-1);
         assertEq(s.conn.buf.toString(), "Salut ", "Atomic UTF-16 surrogate pair deletion for emoji");
+
+        // 5b. Unspaced Chinese/Japanese swipe-left word delete (2 Hanzi per step + slide-right undo!)
+        s.conn.reset("我今天很高兴");
+        s.onStartInput(norm, false);
+        s.onWordDeleteStep(-1);
+        assertEq(s.conn.buf.toString(), "我今天很", "CJK word delete step 1 deletes 2 Hanzi");
+        s.onWordDeleteStep(-1);
+        assertEq(s.conn.buf.toString(), "我今", "CJK word delete step 2 deletes 2 Hanzi");
+        s.onWordDeleteStep(1);
+        assertEq(s.conn.buf.toString(), "我今天很", "CJK word delete slide-right restores deleted chunk");
+        s.onWordDeleteEnd();
+
+        // 5c. v3.3.0 iPhone-style 2D Cursor Trackpad: multi-line + emoji code-point stepping + Shift selection!
+        EditorInfo multi = new EditorInfo();
+        multi.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE;
+        String mlText = "Ab 😀 cd\\nEf gh ij";
+        s.conn.reset(mlText);
+        multi.initialSelStart = mlText.length();
+        multi.initialSelEnd = mlText.length();
+        s.onStartInput(multi, false);
+        s.onCursorTrackpadMode(true);
+        assertEq(s.hudView.cursorTrackpad, true, "HUD cursor trackpad banner active");
+        // Cursor starts at end of line 2 ("Ef gh ij|", colCp = 8). Step left 4 code points -> "Ef g|h ij" (colCp = 4)
+        s.onCursorStep(-4, 0, false);
+        assertEq(s.conn.cursor, mlText.indexOf("h ij"), "Horizontal cursor step left on line 2");
+        // Step UP 1 line -> lands at colCp = 4 on line 1 ("Ab 😀| cd", right after 2-char emoji surrogate pair!)
+        s.onCursorStep(0, -1, false);
+        assertEq(s.conn.cursor, "Ab 😀".length(), "Vertical cursor step UP preserves code-point column across emoji");
+        // Step LEFT 1 code point -> steps cleanly over the entire 2-char UTF-16 emoji ("Ab |😀 cd")!
+        s.onCursorStep(-1, 0, false);
+        assertEq(s.conn.cursor, "Ab ".length(), "Cursor step left crosses surrogate pair atomically");
+        // Select 2 code points right ("😀 ") with select=true
+        s.onCursorStep(2, 0, true);
+        assertEq(s.conn.selStart, "Ab ".length(), "Selection anchor preserved");
+        assertEq(s.conn.cursor, "Ab 😀 ".length(), "Selection end extended across emoji + space");
+        s.onCursorTrackpadMode(false);
+        assertEq(s.hudView.cursorTrackpad, false, "HUD cursor trackpad banner dismissed");
 
         // 6. Clipboard: EXTRA_IS_SENSITIVE, image/empty clear, and 3-min monotonic expiry
         ClipData c1 = new ClipData();
@@ -903,7 +1117,8 @@ public class TestV3 {{
 
     run(
         [JAVAC, "--release", "11", "-encoding", "UTF-8", "-cp", ANDROID_JAR, "-d", "out",
-         "Context.java", "SystemClock.java", "EditorInfo.java", "KeyEvent.java", "PassportLayout.java", "CjkEngine.java", "GlideDecoder.java", "TestV3.java", "Perf.java"],
+         "Context.java", "SystemClock.java", "EditorInfo.java", "ExtractedText.java", "ExtractedTextRequest.java",
+         "KeyEvent.java", "PassportLayout.java", "CjkEngine.java", "GlideDecoder.java", "TestV3.java", "Perf.java"],
         cwd=work,
     )
 

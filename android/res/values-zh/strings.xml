@@ -9,10 +9,10 @@
     <string name="tile_pending_fmt">等待连接 (%1$s)</string>
     <string name="key_space">空格</string>
     <string name="dashboard_subtitle">BlackBerry Passport 纯净版 • 9 种语言与安全通信</string>
-    <string name="badge_connected_fmt">● p26-touchd v3.2.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
+    <string name="badge_connected_fmt">● p26-touchd v3.3.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• 上下文: 开启</string>
-    <string name="badge_waiting">○ 守护进程 p26-touchd v3.2.0 等待启动 — 支持 Root/Shizuku 自启或 deploy_adb.sh</string>
-    <string name="test_box_hint">测试区：双拇指打字、滑行输入、上滑选词 ↑ 或按住 ↵+Q..P 输入数字…</string>
+    <string name="badge_waiting">○ 守护进程 p26-touchd v3.3.0 等待启动 — 支持 Root/Shizuku 自启或 deploy_adb.sh</string>
+    <string name="test_box_hint">测试区：双拇指打字、滑行输入、长按空格=2D光标、⌫←删词 或 ↵+Q..P…</string>
     <string name="btn_my_words">📖 我的词库</string>
     <string name="btn_speedkeys">⚡ 快捷键</string>
     <string name="btn_app_profiles">📱 应用模式</string>
@@ -38,6 +38,7 @@
     <string name="prof_media">媒体与视频快进</string>
     <string name="toggle_hide_sys_bar">隐藏系统底部 ⌄ 与 🌐 导航栏（长按 ?!# 切换输入法）</string>
     <string name="toggle_enter_fn">机械数字层 1..0（按住 ↵ 回车 + Q..P 连续输入数字与符号）</string>
+    <string name="toggle_space_cursor">iPhone 式 2D 光标触控板（长按空格键 + 在键盘表面滑动移光标）</string>
     <string name="toggle_auto_contractions">法语/英语智能撇号（dont → don\'t, cest → c\'est）</string>
     <string name="toggle_learn_words_fmt">自动学习个人词汇与常用短语（已学 %1$d 词，%2$d 组搭配）</string>
     <string name="toggle_speedkeys">非输入状态快捷键 SpeedKeys（长按字母或 静音键+字母 启动应用）</string>
@@ -64,6 +65,7 @@
     <string name="btn_close">关闭</string>
     <string name="btn_back">返回</string>
     <string name="hud_paste_hint">↑ 粘贴</string>
+    <string name="hud_cursor_trackpad">2D 光标触控板 • 在按键上滑动定位</string>
     <string name="toast_copied">已复制到剪贴板 📋</string>
     <string name="toast_pasted">已粘贴 📋</string>
     <string name="toast_pasted_clip">已从剪贴板粘贴 📋</string>

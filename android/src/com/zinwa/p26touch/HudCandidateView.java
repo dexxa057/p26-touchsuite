@@ -77,9 +77,10 @@ public final class HudCandidateView extends View {
     private boolean cjkSwitchVisible = false;
     private int inputScriptMode = CjkEngine.SCRIPT_LATIN;
 
-    // Live Pull-Down Digit & Hold-Enter Fn visual feedback
+    // Live Pull-Down Digit, Hold-Enter Fn & Hold-Space 2D Cursor Trackpad visual feedback
     private int previewDigitCol = -1; // 0..9 during capacitive Pull-Down
     private boolean fnHoldActive = false;
+    private boolean cursorTrackpadActive = false;
 
     // Tactile 1..0 & ?!# long-press tracking
     private int pressedDigitCol = -1;
@@ -172,6 +173,7 @@ public final class HudCandidateView extends View {
         digitLongFired = false;
         symBtnDown = false;
         symLongFired = false;
+        cursorTrackpadActive = false;
         clipPreview = null;
         clipFullText = null;
         WeakReference<HudCandidateView> ref = activeRef;
@@ -212,6 +214,17 @@ public final class HudCandidateView extends View {
     public void setFnHoldActive(boolean active) {
         if (this.fnHoldActive != active) {
             this.fnHoldActive = active;
+            invalidate();
+        }
+    }
+
+    public void setCursorTrackpadActive(boolean active) {
+        if (this.cursorTrackpadActive != active) {
+            this.cursorTrackpadActive = active;
+            if (active) {
+                this.gliding = false;
+                this.trailCount = 0;
+            }
             invalidate();
         }
     }
@@ -374,6 +387,16 @@ public final class HudCandidateView extends View {
             return;
         }
 
+        if (cursorTrackpadActive) {
+            int dStripH = symbolsMode ? 0 : digitStripHeightPx();
+            int predH = Math.max(1, contentH - dStripH);
+            drawCursorTrackpadOverlay(canvas, w, predH);
+            if (dStripH > 0) {
+                drawAlignedDigitStrip(canvas, w, predH, contentH, digitBarMode == Prefs.DIGIT_BAR_TACTILE);
+            }
+            return;
+        }
+
         // Dynamic full-bar overlay when Pull-Down Digit or Hold-Enter Fn is active in Hidden mode!
         if (!symbolsMode && digitBarMode == Prefs.DIGIT_BAR_HIDDEN && (previewDigitCol >= 0 || fnHoldActive)) {
             drawLiveDigitOverlay(canvas, w, contentH);
@@ -461,6 +484,28 @@ public final class HudCandidateView extends View {
             textPaint.setTextSize((sel ? 19f : 15.5f) * dp);
             canvas.drawText(DIGITS_10[i], tmpRect.centerX(), h * 0.62f, textPaint);
         }
+    }
+
+    /** Sleek cyan-emerald HUD banner displayed while Hold-SPACE 2D Cursor Trackpad is active. */
+    private void drawCursorTrackpadOverlay(Canvas canvas, int w, int h) {
+        float padX = 6f * dp;
+        float padY = 3.5f * dp;
+        tmpRect.set(padX, padY, w - padX, h - padY);
+        pillPaint.setColor(0xFF083344);
+        canvas.drawRoundRect(tmpRect, 9f * dp, 9f * dp, pillPaint);
+
+        int oldBorderColor = borderPaint.getColor();
+        Paint.Style oldStyle = borderPaint.getStyle();
+        borderPaint.setColor(0xFF06B6D4);
+        borderPaint.setStyle(Paint.Style.STROKE);
+        canvas.drawRoundRect(tmpRect, 9f * dp, 9f * dp, borderPaint);
+        borderPaint.setColor(oldBorderColor);
+        borderPaint.setStyle(oldStyle);
+
+        textPaint.setColor(0xFF67E8F9);
+        textPaint.setTextSize(13.5f * dp);
+        String label = "◄  ▲   " + getContext().getString(R.string.hud_cursor_trackpad) + "   ▼  ►";
+        canvas.drawText(label, tmpRect.centerX(), tmpRect.centerY() + 4.8f * dp, textPaint);
     }
 
     private void drawAccentCompass(Canvas canvas, int w, int h) {

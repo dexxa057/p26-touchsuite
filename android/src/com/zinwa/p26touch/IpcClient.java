@@ -35,6 +35,8 @@ public final class IpcClient {
         default void onSpeedKey(char key, boolean fromHold) {}
         default void onFnHoldChanged(boolean active) {}
         default void onFnKey(int linuxScanCode) {}
+        default void onCursorTrackpadMode(boolean active) {}
+        default void onCursorStep(int dxSteps, int dySteps, boolean select) {}
         default void onVizTouch(int slot, int x, int y, int major, boolean down) {}
         default void onVizKey(int linuxKeyCode, boolean down) {}
     }
@@ -133,11 +135,17 @@ public final class IpcClient {
 
     public void sendConfig(boolean swapYzFlag, float scrollGain, int lockoutMs,
                            boolean speedKeyHold, boolean enterFn, boolean viz) {
+        sendConfig(swapYzFlag, scrollGain, lockoutMs, speedKeyHold, enterFn, true, viz);
+    }
+
+    public void sendConfig(boolean swapYzFlag, float scrollGain, int lockoutMs,
+                           boolean speedKeyHold, boolean enterFn, boolean spaceCursor, boolean viz) {
         String cmd = "CFG swap_yz=" + (swapYzFlag ? 1 : 0)
                 + " scroll_gain=" + scrollGain
                 + " lockout_ms=" + lockoutMs
                 + " speedkey=" + (speedKeyHold ? 1 : 0)
                 + " enter_fn=" + (enterFn ? 1 : 0)
+                + " space_cursor=" + (spaceCursor ? 1 : 0)
                 + " viz=" + (viz ? 1 : 0) + "\n";
         lastCfgCmd = cmd;
         if (connected) txQueue.offer(cmd);
@@ -370,6 +378,20 @@ public final class IpcClient {
                         if (p.length >= 2) {
                             int sc = Integer.parseInt(p[1]);
                             for (Listener l : listeners) l.onFnKey(sc);
+                        }
+                        break;
+                    case "CURSOR_MODE":
+                        if (p.length >= 2) {
+                            boolean act = Integer.parseInt(p[1]) != 0;
+                            for (Listener l : listeners) l.onCursorTrackpadMode(act);
+                        }
+                        break;
+                    case "CURSOR_STEP":
+                        if (p.length >= 4) {
+                            int sx = Integer.parseInt(p[1]);
+                            int sy = Integer.parseInt(p[2]);
+                            boolean sel = Integer.parseInt(p[3]) != 0;
+                            for (Listener l : listeners) l.onCursorStep(sx, sy, sel);
                         }
                         break;
                     case "VIZ":
