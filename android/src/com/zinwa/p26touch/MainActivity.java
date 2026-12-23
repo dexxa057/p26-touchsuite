@@ -44,7 +44,9 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
     private final Button[] digitStyleBtns = new Button[3];
     private final Button[] modeBtns = new Button[5];
     private Button enterFnBtn;
+    private Button pullDigitBtn;
     private Button spaceCursorBtn;
+    private Button wordDeleteBtn;
     private Button hideSysImeBtn;
     private Button speedKeyBtn;
     private Button learnWordsBtn;
@@ -105,7 +107,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(this);
-        title.setText("P26 TouchSuite v3.3.0");
+        title.setText("P26 TouchSuite v3.4.0");
         title.setTextColor(0xFFF8FAFC);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
@@ -291,10 +293,22 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
                     Prefs.setEnterFnDigits(this, val);
                     Prefs.pushToDaemon(this, true);
                 });
+        pullDigitBtn = addTogglePill(card, getString(R.string.toggle_pull_digits),
+                () -> Prefs.getPullDownDigits(this), val -> {
+                    clearTestFocus(root);
+                    Prefs.setPullDownDigits(this, val);
+                    Prefs.pushToDaemon(this, true);
+                });
         spaceCursorBtn = addTogglePill(card, getString(R.string.toggle_space_cursor),
                 () -> Prefs.getSpaceCursorTrackpad(this), val -> {
                     clearTestFocus(root);
                     Prefs.setSpaceCursorTrackpad(this, val);
+                    Prefs.pushToDaemon(this, true);
+                });
+        wordDeleteBtn = addTogglePill(card, getString(R.string.toggle_word_delete),
+                () -> Prefs.getSwipeWordDelete(this), val -> {
+                    clearTestFocus(root);
+                    Prefs.setSwipeWordDelete(this, val);
                     Prefs.pushToDaemon(this, true);
                 });
         autoContractBtn = addTogglePill(card, getString(R.string.toggle_auto_contractions),
@@ -752,7 +766,10 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
     }
 
     private void refreshToggleButtons() {
-        Button[] btns = {hideSysImeBtn, enterFnBtn, spaceCursorBtn, autoContractBtn, learnWordsBtn, speedKeyBtn, swapYzBtn};
+        Button[] btns = {
+            hideSysImeBtn, enterFnBtn, pullDigitBtn, spaceCursorBtn,
+            wordDeleteBtn, autoContractBtn, learnWordsBtn, speedKeyBtn, swapYzBtn
+        };
         for (Button b : btns) {
             if (b == null || !(b.getTag() instanceof Object[])) continue;
             Object[] tag = (Object[]) b.getTag();

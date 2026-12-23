@@ -9,9 +9,9 @@
     <string name="tile_pending_fmt">대기 중 (%1$s)</string>
     <string name="key_space">공백</string>
     <string name="dashboard_subtitle">BlackBerry Passport 에디션 • 9개 언어 및 보안 IPC</string>
-    <string name="badge_connected_fmt">● p26-touchd v3.3.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
+    <string name="badge_connected_fmt">● p26-touchd v3.4.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• 컨텍스트: 켜짐</string>
-    <string name="badge_waiting">○ p26-touchd v3.3.0 대기 중 — Root/Shizuku 자동 실행 또는 deploy_adb.sh</string>
+    <string name="badge_waiting">○ p26-touchd v3.4.0 대기 중 — Root/Shizuku 자동 실행 또는 deploy_adb.sh</string>
     <string name="test_box_hint">테스트창: 양손 타이핑, 스와이프, 스페이스 길게=커서, ⌫← 단어삭제, ↵+Q..P…</string>
     <string name="btn_my_words">📖 내 단어</string>
     <string name="btn_speedkeys">⚡ 단축키</string>
@@ -38,7 +38,9 @@
     <string name="prof_media">미디어 / 비디오 탐색</string>
     <string name="toggle_hide_sys_bar">안드로이드 하단 ⌄ 및 🌐 바 숨기기 (?!# 길게 눌러 키보드 전환)</string>
     <string name="toggle_enter_fn">기계식 1..0 숫자 입력 (↵ 엔터 길게 누르기 + Q..P = 연속 숫자)</string>
+    <string name="toggle_pull_digits">첫째 줄(Q..P)에서 아래로 ↓ 쓸어내려 숫자 1..0 입력</string>
     <string name="toggle_space_cursor">iPhone 스타일 2D 커서 트랙패드 (스페이스 길게 누르기 + 키 위에서 슬라이드)</string>
+    <string name="toggle_word_delete">⌫ 백스페이스에서 왼쪽 ← 슬라이드로 단어 단위 삭제 (→ 복구)</string>
     <string name="toggle_auto_contractions">프랑스어/영어 자동 아포스트로피 (dont → don\'t, cest → c\'est)</string>
     <string name="toggle_learn_words_fmt">개인 단어 및 문구 자동 학습 (단어 %1$d개, 이어짐 %2$d개)</string>
     <string name="toggle_speedkeys">입력창 외부 BlackBerry SpeedKeys (글자 길게 누르기 또는 음소거+글자)</string>

@@ -37,6 +37,8 @@ public final class IpcClient {
         default void onFnKey(int linuxScanCode) {}
         default void onCursorTrackpadMode(boolean active) {}
         default void onCursorStep(int dxSteps, int dySteps, boolean select) {}
+        default void onPullDigitPreview(int col) {}
+        default void onPullDigitCommit(int col) {}
         default void onVizTouch(int slot, int x, int y, int major, boolean down) {}
         default void onVizKey(int linuxKeyCode, boolean down) {}
     }
@@ -140,12 +142,20 @@ public final class IpcClient {
 
     public void sendConfig(boolean swapYzFlag, float scrollGain, int lockoutMs,
                            boolean speedKeyHold, boolean enterFn, boolean spaceCursor, boolean viz) {
+        sendConfig(swapYzFlag, scrollGain, lockoutMs, speedKeyHold, enterFn, spaceCursor, true, true, viz);
+    }
+
+    public void sendConfig(boolean swapYzFlag, float scrollGain, int lockoutMs,
+                           boolean speedKeyHold, boolean enterFn, boolean spaceCursor,
+                           boolean pullDigit, boolean wordDelete, boolean viz) {
         String cmd = "CFG swap_yz=" + (swapYzFlag ? 1 : 0)
                 + " scroll_gain=" + scrollGain
                 + " lockout_ms=" + lockoutMs
                 + " speedkey=" + (speedKeyHold ? 1 : 0)
                 + " enter_fn=" + (enterFn ? 1 : 0)
                 + " space_cursor=" + (spaceCursor ? 1 : 0)
+                + " pull_digit=" + (pullDigit ? 1 : 0)
+                + " word_delete=" + (wordDelete ? 1 : 0)
                 + " viz=" + (viz ? 1 : 0) + "\n";
         lastCfgCmd = cmd;
         if (connected) txQueue.offer(cmd);
@@ -392,6 +402,18 @@ public final class IpcClient {
                             int sy = Integer.parseInt(p[2]);
                             boolean sel = Integer.parseInt(p[3]) != 0;
                             for (Listener l : listeners) l.onCursorStep(sx, sy, sel);
+                        }
+                        break;
+                    case "PULL_PREVIEW":
+                        if (p.length >= 2) {
+                            int col = Integer.parseInt(p[1]);
+                            for (Listener l : listeners) l.onPullDigitPreview(col);
+                        }
+                        break;
+                    case "PULL_DIGIT":
+                        if (p.length >= 2) {
+                            int col = Integer.parseInt(p[1]);
+                            for (Listener l : listeners) l.onPullDigitCommit(col);
                         }
                         break;
                     case "VIZ":

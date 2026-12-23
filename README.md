@@ -1,4 +1,4 @@
-# P26 TouchSuite v3.3.0 — Physical Keyboard & Capacitive Touchpad Suite for Zinwa P26
+# P26 TouchSuite v3.4.0 — Physical Keyboard & Capacitive Touchpad Suite for Zinwa P26
 
 **P26 TouchSuite** unlocks the full BlackBerry Passport experience on the **Zinwa P26** (LineageOS 24 / Android 17): combining its **29-key physical matrix (`QWERTZ` / `QWERTY` / `AZERTY`)** and its **`3232 × 906` capacitive Synaptics touch surface** into a fast, zero-ghost-touch daily keyboard and system-wide 120 Hz trackpad.
 
@@ -6,7 +6,7 @@
 
 ---
 
-## 🇫🇷 Fonctionnalités principales (v3.3.0)
+## 🇫🇷 Fonctionnalités principales (v3.4.0)
 
 1. **9 Langues cumulables + Interface & Auto-Détection traduites en 9 langues** :
    - Toute l'application, la barre HUD, les dialogues et la tuile Quick Settings s'adaptent automatiquement à la langue système du téléphone (`English` par défaut international + `Français`, `Türkçe`, `Deutsch`, `Español`, `Italiano`, `简体中文`, `한국어`, `日本語`), et pré-activent automatiquement le bon dictionnaire et mode CJK au premier lancement.
@@ -21,10 +21,9 @@
    - **Immunité 2 pouces posés** + **verrouillage anti-effleurement réglable (`360 ms`)** + coupure automatique des modes `Scroll` / `Souris` / `D-Pad` dès qu'une zone de texte est active.
 3. **Chiffres `1..0` & Gestes BlackBerry Passport** :
    - **3 modes HUD au choix** : `Ruban Tactile 1..0` (appui court = chiffre, appui long = symbole), `Micro-Frise 1..0`, ou `Masqué` (suppression propre de la barre système `⌄` / `🌐` d'Android 15+ ; appui long sur `?!#` = sélecteur de clavier).
-   - **Pavé mécanique `Maintenir ↵ Entrée + Q..P = 1..0`** en rafale.
-   - **Flick `↑` vers le haut** (gauche / centre / droite) pour insérer une prédiction ou coller le presse-papiers `📋`.
-   - **Curseur Trackpad 2D façon iPhone (`Maintenir ESPACE + glisser`)** : maintenez la barre `ESPACE` physique ~0,26 s pour transformer les 29 touches capacitives en trackpad de curseur 2D fluide (fonctionne aussi bien **à 1 seul pouce** en continuant de glisser sur tout le clavier qu'**à 2 pouces**, avec maintien de `Mute` ou `Shift` pour sélectionner du texte, sans jamais quitter la zone de saisie ni gêner la frappe rapide).
-   - **Glisser `←` depuis `⌫`** (actif instantanément même juste après avoir frappé un mot, avec glissement `→` pour restaurer un mot effacé par erreur) et **`Mute + C/V/X/A/Z/Y`** = raccourcis `Ctrl`.
+   - **Pavé mécanique `Maintenir ↵ Entrée + Q..P = 1..0`** en rafale + **Glisser `↓` depuis la 1ʳᵉ ligne (`Q..P`) = Chiffres `1..0`** avec prévisualisation HUD en direct et bascule automatique en Swipe de mot dès que le doigt bifurque horizontalement (chacun avec son option On/Off).
+   - **Curseur Trackpad 2D façon iPhone (`Maintenir ESPACE + glisser`, option On/Off)** : maintenez la barre `ESPACE` physique ~0,26 s pour transformer les 29 touches capacitives en trackpad de curseur 2D fluide (fonctionne aussi bien **à 1 seul pouce** en continuant de glisser sur tout le clavier qu'**à 2 pouces**, avec maintien de `Mute` ou `Shift` pour sélectionner du texte, sans jamais quitter la zone de saisie ni gêner la frappe rapide).
+   - **Glisser `←` depuis `⌫` (option On/Off)** : suppression mot par mot active instantanément même juste après avoir frappé un mot, avec glissement `→` pour restaurer un mot effacé par erreur, et **`Mute + C/V/X/A/Z/Y`** = raccourcis `Ctrl`.
    - **Hors zone de texte** : défilement tactile 120 Hz, molette inertielle, souris, D-Pad terminal, contrôle média et **SpeedKeys (`A–Z`)** par application.
 4. **Sécurité & Confidentialité auditées** :
    - **Isolation stricte des mots de passe** (`PASSWORD`, `VISIBLE_PASSWORD`, `WEB_PASSWORD`, `NUMBER_VARIATION_PASSWORD`) et du mode privé (`IME_FLAG_NO_PERSONALIZED_LEARNING`) : zéro apprentissage, zéro prédiction, zéro majuscule auto et coupure du flux radar.
@@ -33,13 +32,13 @@
 
 ---
 
-## 🇬🇧 Key Features (v3.3.0)
+## 🇬🇧 Key Features (v3.4.0)
 
 - **Full 9-Language UI Localization & First-Launch Auto-Detection**: The entire dashboard, dialogs, HUD toasts, and Quick Settings tile automatically translate to your phone's system language (`EN` universal default + `FR`, `TR`, `DE`, `ES`, `IT`, `ZH`, `KO`, `JA`), and automatically enable your device language's dictionary & CJK input mode on first launch.
 
 - **9 Simultaneously Active Languages**: `FR`, `EN`, `TR`, `DE`, `ES`, `IT`, plus native physical-keyboard **`ZH` (Pinyin → Hanzi)**, **`KO` (Real-time 2-Bulsik `두벌식` Hangul composition + Romanization)**, and **`JA` (Hepburn/Kunrei Romaji → Kanji/Hiragana/Katakana)** — switch scripts anytime with **`Shift + Space`** or the HUD badge (`ABC / 拼 / 한 / あ`).
 - **2-Thumb Ghost-Free Typing**: Unified 29-key `QWERTZ / QWERTY / AZERTY` hardware mapping, adjustable `360 ms` anti-brush lockout, 2-thumb resting immunity, and automatic trackpad disabling inside text editors.
-- **Classic BlackBerry & iPhone Trackpad Gestures**: **iPhone-style Long-Press `SPACE` 2D Cursor Trackpad** (works seamlessly 1-handed with a single thumb sliding off `SPACE` across all 29 keys or 2-handed, with `Mute`/`Shift` text selection and zero rollover lag), lockout-proof **`⌫ ←` word-by-word swipe delete** (slide back `→` to undo), 3-column `Flick ↑` predictions, `Hold ↵ Enter + Q..P` mechanical `1..0` burst digits, 3 HUD digit styles (`Tactile Ribbon`, `Micro-Strip`, `Hidden`), `Mute` side-key `Ctrl` shortcuts, and 120 Hz system-wide scrolling + SpeedKeys outside text fields.
+- **Classic BlackBerry & iPhone Trackpad Gestures (Individually Toggleable On/Off)**: **iPhone-style Long-Press `SPACE` 2D Cursor Trackpad**, **Top-Row (`Q..P`) Vertical Pull-Down `↓` for `1..0` Digits** (with live HUD preview & automatic promotion to Swipe-to-Type if your finger turns horizontally), lockout-proof **`⌫ ←` word-by-word swipe delete** (slide back `→` to undo), 3-column `Flick ↑` predictions, `Hold ↵ Enter + Q..P` mechanical `1..0` burst digits, 3 HUD digit styles (`Tactile Ribbon`, `Micro-Strip`, `Hidden`), `Mute` side-key `Ctrl` shortcuts, and 120 Hz system-wide scrolling + SpeedKeys outside text fields.
 - **Audited Security**: Mutual 256-bit SHA-256 + kernel-UID loopback IPC authentication, strict isolation on all password & incognito fields, monotonic 3-minute clipboard expiry honoring `EXTRA_IS_SENSITIVE`, and Direct-Boot awareness.
 
 ---

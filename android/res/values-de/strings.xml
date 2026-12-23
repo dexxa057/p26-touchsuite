@@ -9,9 +9,9 @@
     <string name="tile_pending_fmt">Wartend (%1$s)</string>
     <string name="key_space">LEER</string>
     <string name="dashboard_subtitle">BlackBerry Passport Edition • 9 Sprachen &amp; Sicheres IPC</string>
-    <string name="badge_connected_fmt">● p26-touchd v3.3.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
+    <string name="badge_connected_fmt">● p26-touchd v3.4.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• Kontext: AN</string>
-    <string name="badge_waiting">○ Daemon p26-touchd v3.3.0 wartet — Autostart über Root/Shizuku oder deploy_adb.sh</string>
+    <string name="badge_waiting">○ Daemon p26-touchd v3.4.0 wartet — Autostart über Root/Shizuku oder deploy_adb.sh</string>
     <string name="test_box_hint">Testfeld: 2-Daumen-Tippen, Swipe, Leertaste halten=Cursor, ⌫← oder ↵+Q..P…</string>
     <string name="btn_my_words">📖 Meine Wörter</string>
     <string name="btn_speedkeys">⚡ SpeedKeys</string>
@@ -38,7 +38,9 @@
     <string name="prof_media">Medien / Video-Scrubbing</string>
     <string name="toggle_hide_sys_bar">Android-Leiste (⌄ &amp; 🌐) ausblenden — ?!# gedrückt halten = Tastaturwahl</string>
     <string name="toggle_enter_fn">Mechanischer Ziffernblock 1..0 (↵ Enter halten + Q..P = Ziffern)</string>
+    <string name="toggle_pull_digits">Auf 1. Reihe (Q..P) nach unten ↓ streichen für Ziffern 1..0</string>
     <string name="toggle_space_cursor">2D-Cursor-Trackpad wie beim iPhone (Leertaste halten + über Tasten gleiten)</string>
+    <string name="toggle_word_delete">Von ⌫ Rücktaste nach links ← streichen zum Wort-Löschen (→ Rückgängig)</string>
     <string name="toggle_auto_contractions">Automatische Apostrophe (FR/EN: cest → c\'est, dont → don\'t)</string>
     <string name="toggle_learn_words_fmt">Persönliche Wörter &amp; Wortfolgen lernen (%1$d Wörter, %2$d Folgen)</string>
     <string name="toggle_speedkeys">BlackBerry SpeedKeys außerhalb von Text (Buchstabe halten oder Mute+Taste)</string>

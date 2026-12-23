@@ -411,7 +411,7 @@ public final class HudCandidateView extends View {
         int dStripH = digitStripHeightPx();
         int predH = contentH - dStripH;
 
-        if (fnHoldActive && digitBarMode != Prefs.DIGIT_BAR_TACTILE) {
+        if ((fnHoldActive || previewDigitCol >= 0) && digitBarMode != Prefs.DIGIT_BAR_TACTILE) {
             drawLiveDigitOverlay(canvas, w, predH);
         } else {
             drawPredictionBar(canvas, w, predH);

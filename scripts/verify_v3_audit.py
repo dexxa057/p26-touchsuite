@@ -425,6 +425,73 @@ int main() {{
         assert(client_tx[33].rfind("CURSOR_MODE 0\\n") != std::string::npos);
     }}
 
+    // 8a. v3.4.0 Top-Row (Q..P) single-column vertical Pull-Down -> PULL_PREVIEW + PULL_DIGIT (and blocked during typing lockout!)
+    {{
+        trace.clear(); client_tx.clear();
+        P26Daemon pd;
+        pd.clients.push_back(make_authed_client(34));
+        pd.ime_active = true;
+        tick += 500000; // outside typing lockout
+        touch(pd, 1450, 120); // col 4 ('5' on T)
+        touch(pd, 1455, 310); // dy = +190 -> PULL_PREVIEW 4
+        assert(client_tx[34] == "PULL_PREVIEW 4\\n");
+        touch(pd, 1460, 480); // dy = +360
+        touch(pd, 1460, 480, false);
+        assert(client_tx[34] == "PULL_PREVIEW 4\\nPULL_PREVIEW -1\\nPULL_DIGIT 4\\n");
+
+        // Blocked during 360ms typing lockout (zero phantom digits when thumb brushes down after pressing a key!)
+        client_tx[34].clear();
+        pd.last_mech_key_us = tick;
+        touch(pd, 1450, 120);
+        touch(pd, 1455, 320);
+        touch(pd, 1460, 500);
+        touch(pd, 1460, 500, false);
+        assert(client_tx[34].empty());
+    }}
+
+    // 8b. v3.4.0 Pull-Down turning horizontally into a word swipe (I -> N -> F -> O) cancels digit & promotes full trace from t=0!
+    {{
+        trace.clear(); client_tx.clear();
+        P26Daemon pg;
+        pg.clients.push_back(make_authed_client(35));
+        pg.ime_active = true;
+        pg.ime_glide_enabled = true;
+        tick += 500000;
+        touch(pg, 2420, 120); // I (col 7)
+        for (int k = 1; k <= 5; ++k) touch(pg, 2420, 120 + k * 80); // vertical I -> N -> previews col 7 ('8')
+        assert(client_tx[35] == "PULL_PREVIEW 7\\n");
+        // Now finger turns horizontally toward F (1130, 450) and O (2745, 130) across >=90ms
+        for (int k = 1; k <= 6; ++k) touch(pg, 2420 - k * 215, 500 - k * 8);
+        for (int k = 1; k <= 6; ++k) touch(pg, 1130 + k * 265, 452 - k * 52);
+        touch(pg, 2720, 140, false);
+        assert(client_tx[35].find("PULL_PREVIEW -1\\nG_START 2420 120\\n") != std::string::npos);
+        assert(client_tx[35].find("PULL_DIGIT") == std::string::npos);
+        assert(client_tx[35].rfind("G_END 2720 140\\n") != std::string::npos);
+    }}
+
+    // 8c. v3.4.0 On/Off toggles: CFG pull_digit=0 and CFG word_delete=0 cleanly disable both gestures!
+    {{
+        trace.clear(); client_tx.clear();
+        P26Daemon tg;
+        tg.clients.push_back(make_authed_client(36));
+        tg.ime_active = true;
+        tg.handle_client_line("CFG pull_digit=0 word_delete=0", &tg.clients[0]);
+        assert(!tg.pull_digit_enabled && !tg.word_delete_enabled);
+
+        tick += 500000;
+        touch(tg, 160, 110);
+        touch(tg, 165, 340);
+        touch(tg, 165, 520);
+        touch(tg, 165, 520, false);
+        assert(client_tx[36].empty()); // pull-digit disabled!
+
+        touch(tg, 3000, 450);
+        touch(tg, 2750, 450);
+        touch(tg, 2400, 450);
+        touch(tg, 2400, 450, false);
+        assert(client_tx[36].find("WDEL") == std::string::npos); // word-delete disabled!
+    }}
+
     printf("CPP_AUDIT_TESTS_OK\\n");
     return 0;
 }}
@@ -713,7 +780,8 @@ class HudCandidateView {{
     void clearTrail() {{}}
     void beginTrail(float x, float y) {{}}
     void addTrailPoint(float x, float y) {{}}
-    void setPreviewDigitCol(int i) {{}}
+    int previewCol = -1;
+    void setPreviewDigitCol(int i) {{ previewCol = i; }}
     void setFnHoldActive(boolean b) {{}}
     boolean cursorTrackpad;
     void setCursorTrackpadActive(boolean b) {{ cursorTrackpad = b; }}
@@ -757,6 +825,8 @@ class IpcClient {{
         default void onFnKey(int linuxScanCode) {{}}
         default void onCursorTrackpadMode(boolean active) {{}}
         default void onCursorStep(int dxSteps, int dySteps, boolean select) {{}}
+        default void onPullDigitPreview(int col) {{}}
+        default void onPullDigitCommit(int col) {{}}
         default void onVizTouch(int slot, int x, int y, int major, boolean down) {{}}
         default void onVizKey(int linuxKeyCode, boolean down) {{}}
     }}
@@ -1068,6 +1138,26 @@ public class TestV3 {{
         assertEq(s.conn.cursor, "Ab 😀 ".length(), "Selection end extended across emoji + space");
         s.onCursorTrackpadMode(false);
         assertEq(s.hudView.cursorTrackpad, false, "HUD cursor trackpad banner dismissed");
+
+        // 5d. v3.4.0 Top-row Pull-Down 1..0 preview + commit (and password highlight suppression!)
+        s.conn.reset("");
+        s.onStartInput(norm, false);
+        s.onPullDigitPreview(0);
+        assertEq(s.hudView.previewCol, 0, "HUD previews col 0 ('1') in normal text field");
+        s.onPullDigitCommit(0);
+        assertEq(s.hudView.previewCol, -1, "HUD clears preview on commit");
+        s.onPullDigitCommit(9);
+        assertEq(s.conn.buf.toString(), "10", "Pull-down col 0 + col 9 types '10'");
+
+        EditorInfo pwField = new EditorInfo();
+        pwField.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD;
+        s.conn.reset("");
+        s.onStartInput(pwField, false);
+        s.onPullDigitPreview(4);
+        assertEq(s.hudView.previewCol, -1, "Zero visual column highlight leakage on password field");
+        s.onPullDigitCommit(4);
+        assertEq(s.conn.buf.toString(), "5", "Pull-down digit still commits '5' cleanly in password field");
+        s.onStartInput(norm, false);
 
         // 6. Clipboard: EXTRA_IS_SENSITIVE, image/empty clear, and 3-min monotonic expiry
         ClipData c1 = new ClipData();

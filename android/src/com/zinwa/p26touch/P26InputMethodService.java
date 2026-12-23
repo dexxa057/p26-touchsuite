@@ -1010,6 +1010,40 @@ public final class P26InputMethodService extends InputMethodService
         ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, metaState));
     }
 
+    // --- Capacitive Top-Row (Q..P) Pull-Down 1..0 Digits ---
+
+    @Override
+    public void onPullDigitPreview(int col) {
+        if (hudView == null) return;
+        if (!editorActive || isSensitiveField || col < 0 || col > 9) {
+            hudView.setPreviewDigitCol(-1);
+        } else {
+            hudView.setPreviewDigitCol(col);
+        }
+    }
+
+    @Override
+    public void onPullDigitCommit(int col) {
+        if (hudView != null) {
+            hudView.setPreviewDigitCol(-1);
+        }
+        if (!editorActive || col < 0 || col > 9) return;
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+
+        deletedChunks.clear();
+        hangulComposer.reset();
+        String digit = (col == 9) ? "0" : String.valueOf(col + 1);
+        if (lastInsertWasAutoGlide) {
+            commitTextTracked(ic, " ");
+            lastInsertWasAutoGlide = false;
+        }
+        commitTextTracked(ic, digit);
+        currentWord.setLength(0);
+        hapticTick(10);
+        refreshPredictions();
+    }
+
     // --- Hold-Enter Mechanical Fn Layer ---
 
     @Override

@@ -1,5 +1,5 @@
 // p26_touchd.cpp — Low-level capacitive keyboard & touchpad daemon for Zinwa P26 (LineageOS 24)
-// Version: 3.3.0
+// Version: 3.4.0
 // Hardware:
 //   - Capacitive 2D 5-finger grid: "touch_kbd" (synaptics_dsx_kbd, 3232x906 @ ~112 Hz)
 //   - Mechanical 29-key matrix:    "P26-keyboard" (aw95016-key)
@@ -37,7 +37,7 @@
 
 namespace {
 
-constexpr const char* DAEMON_VERSION = "3.3.0";
+constexpr const char* DAEMON_VERSION = "3.4.0";
 constexpr int IPC_PORT = 26026;
 constexpr int64_t SPACE_CURSOR_HOLD_US = 265000LL;
 constexpr int64_t SPACE_EARLY_SLIDE_US = 175000LL;
@@ -171,6 +171,7 @@ enum TouchGestureKind : int {
     TG_NAV_PAGE,
     TG_NAV_MEDIA,
     TG_IME_CLASSIFYING,
+    TG_IME_PULL_DIGIT,
     TG_IME_WORD_DELETE,
     TG_IME_CURSOR_2D,
     TG_IME_GLIDE,
@@ -280,6 +281,8 @@ public:
     bool speedkey_hold_enabled = true;
     bool enter_fn_enabled = true;
     bool space_cursor_enabled = true;
+    bool pull_digit_enabled = true;
+    bool word_delete_enabled = true;
 
     // Enter-hold = mechanical Fn layer (Q..P -> 1..0 & rows 2-3 -> symbols)
     bool enter_fn_held = false;
@@ -341,6 +344,11 @@ public:
     bool wdel_backspace_held = false;
     int wdel_start_x = 0;
     int wdel_start_y = 0;
+
+    // Top-Row (Q..P) single-column vertical Pull-Down 1..0 digits (auto-promotes to glide on horizontal turn!)
+    bool pull_digit_candidate = false;
+    bool pull_digit_preview_sent = false;
+    int pull_digit_col = -1;
 
     // Media double-tap Play/Pause detection
     int64_t last_tap_up_us = 0;
@@ -836,6 +844,15 @@ public:
         release_virtual_touches();
     }
 
+    void clear_pull_digit_preview() {
+        pull_digit_candidate = false;
+        pull_digit_col = -1;
+        if (pull_digit_preview_sent) {
+            pull_digit_preview_sent = false;
+            broadcast("PULL_PREVIEW -1\n");
+        }
+    }
+
     void cancel_active_ime_gesture() {
         if (gesture == TG_IME_GLIDE) {
             broadcast("G_CANCEL\n");
@@ -844,6 +861,7 @@ public:
             wdel_steps_emitted = 0;
             broadcast("WDEL_END\n");
         }
+        clear_pull_digit_preview();
         wdel_valid = false;
         gesture = TG_NONE;
     }
@@ -861,6 +879,7 @@ public:
         if (space_cursor_mode) return;
         cancel_active_ime_gesture();
         stop_wheel_and_touches();
+        clear_pull_digit_preview();
         flick_valid = false;
         wdel_valid = false;
         space_cursor_mode = true;
@@ -947,7 +966,7 @@ public:
             if (code == KEY_BACKSPACE) {
                 wdel_backspace_held = true;
                 int s0 = -1;
-                if (ime_active && !enter_fn_held && !side_mod_held && !space_cursor_mode &&
+                if (ime_active && word_delete_enabled && !enter_fn_held && !side_mod_held && !space_cursor_mode &&
                     count_active_slots(&s0, nullptr) == 1 &&
                     slots[s0].x >= 2720 && slots[s0].y >= 240) {
                     wdel_valid = true;
@@ -958,7 +977,7 @@ public:
             }
         } else if (val == 0 && code == KEY_BACKSPACE) {
             int s0 = -1;
-            if (ime_active && gesture != TG_IME_WORD_DELETE && !space_cursor_mode &&
+            if (ime_active && word_delete_enabled && gesture != TG_IME_WORD_DELETE && !space_cursor_mode &&
                 count_active_slots(&s0, nullptr) == 1 &&
                 slots[s0].x >= 2720 && slots[s0].y >= 240) {
                 wdel_valid = true;
@@ -1263,6 +1282,8 @@ public:
             space_touch_valid = false;
             if (prev_active_count > 0) {
                 on_all_fingers_up(t);
+            } else {
+                clear_pull_digit_preview();
             }
             prev_active_count = 0;
             return;
@@ -1325,10 +1346,18 @@ public:
             bool only_bksp_or_none = (phys_keys_down == 0 || (phys_keys_down == 1 && wdel_backspace_held));
             bool in_bksp_zone = (x >= 2835 && y >= 285 && y <= 885) ||
                                 (!ime_glide_enabled && x >= 2400 && y >= 260 && y <= 885);
-            wdel_valid = (ime_active && only_bksp_or_none && !enter_fn_held && !side_mod_held &&
+            wdel_valid = (ime_active && word_delete_enabled && only_bksp_or_none &&
+                          !enter_fn_held && !side_mod_held &&
                           t >= two_thumb_cooldown_until_us && in_bksp_zone);
             wdel_start_x = x;
             wdel_start_y = y;
+
+            pull_digit_col = -1;
+            pull_digit_preview_sent = false;
+            pull_digit_candidate = (ime_active && pull_digit_enabled &&
+                                    phys_keys_down == 0 && !enter_fn_held && !side_mod_held &&
+                                    !in_typing_lockout(t) &&
+                                    y >= 0 && y <= 265);
 
             space_touch_valid = (x >= 1120 && x <= 2110 && y >= 480);
             space_touch_start_x = x;
@@ -1357,6 +1386,7 @@ public:
             path_len = 0.0f;
             flick_valid = false;
             wdel_valid = false;
+            clear_pull_digit_preview();
             est_vx = est_vy = 0.0f;
             stroke_buf.clear();
             stroke_buf.push_back(StrokePt{x, y, 0});
@@ -1400,11 +1430,16 @@ public:
 
         // Lockout-proof Backspace Swipe-Left Word Delete: responds immediately even right after typing a typo!
         bool only_bksp_or_none = (phys_keys_down == 0 || (phys_keys_down == 1 && wdel_backspace_held));
-        if (!ime_active || !only_bksp_or_none || enter_fn_held || t < two_thumb_cooldown_until_us) {
+        if (!ime_active || !word_delete_enabled || !only_bksp_or_none ||
+            enter_fn_held || t < two_thumb_cooldown_until_us) {
             wdel_valid = false;
         }
         if (gesture == TG_IME_WORD_DELETE) {
-            process_ime_word_delete(x - wdel_start_x);
+            if (!word_delete_enabled) {
+                cancel_active_ime_gesture();
+            } else {
+                process_ime_word_delete(x - wdel_start_x);
+            }
             prev_active_count = active_cnt;
             return;
         }
@@ -1414,6 +1449,7 @@ public:
             if (w_dx > 55 || std::abs(w_dy) > 235) {
                 wdel_valid = false;
             } else if (w_dx <= -145 && std::abs(w_dx) > static_cast<int>(1.40f * std::abs(w_dy))) {
+                clear_pull_digit_preview();
                 gesture = TG_IME_WORD_DELETE;
                 flick_valid = false;
                 process_ime_word_delete(w_dx);
@@ -1422,9 +1458,10 @@ public:
             }
         }
 
-        // During anti-brush lockout: zero scroll/wheel velocity & block nav/glide,
+        // During anti-brush lockout: zero scroll/wheel velocity & block nav/glide/pull-digit,
         // while preserving flick_start_y & wdel_start_x so Flick-Up and Backspace Swipe-Left work seamlessly!
         if (in_typing_lockout(t)) {
+            clear_pull_digit_preview();
             stop_wheel_and_touches();
             start_x = min_x = max_x = x;
             start_y = min_y = max_y = y;
@@ -1463,6 +1500,21 @@ public:
             case TG_IME_CLASSIFYING:
                 process_ime_classify_move(x, y, total_dx, total_dy, dt_ms, dur_ms);
                 break;
+
+            case TG_IME_PULL_DIGIT: {
+                int horiz_span = max_x - min_x;
+                // If finger turns horizontally into a word swipe (e.g. I->N->F->O) or reverses back upward,
+                // cancel digit preview immediately and promote the full trace from t=0 to Swipe-to-Type!
+                if (!pull_digit_enabled || std::abs(total_dx) > 145 || horiz_span > 165 || y < max_y - 95) {
+                    clear_pull_digit_preview();
+                    if (ime_glide_enabled && !ime_sensitive && horiz_span >= 145) {
+                        promote_to_ime_glide();
+                    } else {
+                        gesture = TG_IME_CLASSIFYING;
+                    }
+                }
+                break;
+            }
 
             case TG_IME_WORD_DELETE:
                 process_ime_word_delete(x - wdel_start_x);
@@ -1615,13 +1667,30 @@ public:
     }
 
     void process_ime_classify_move(int x, int y, int total_dx, int total_dy, int dt_ms, int64_t dur_ms) {
-        (void)x; (void)y; (void)dt_ms; (void)dur_ms;
+        (void)x; (void)dt_ms; (void)dur_ms;
+
+        // 0. Top-row (Q..P) strict single-column vertical Pull-Down -> live 1..0 preview & digit input!
+        if (pull_digit_candidate) {
+            if (!pull_digit_enabled || std::abs(total_dx) > 135 || (max_x - min_x) > 155 || y < start_y - 45) {
+                pull_digit_candidate = false;
+            } else if (total_dy >= 165) {
+                gesture = TG_IME_PULL_DIGIT;
+                pull_digit_col = std::max(0, std::min(9, (start_x * 10) / std::max(1, kbd_w)));
+                pull_digit_preview_sent = true;
+                char msg[32];
+                snprintf(msg, sizeof(msg), "PULL_PREVIEW %d\n", pull_digit_col);
+                broadcast(msg);
+                return;
+            }
+        }
+
         float dist = std::hypot(static_cast<float>(total_dx), static_cast<float>(total_dy));
         if (dist < 145.0f) return;
 
         // 1. Swipe Left starting on Backspace / right edge (x >= 2835, y in 285..885) -> Word Delete
-        if (start_x >= 2835 && start_y >= 285 && start_y <= 885 &&
+        if (word_delete_enabled && start_x >= 2835 && start_y >= 285 && start_y <= 885 &&
             total_dx <= -145 && std::abs(total_dx) > static_cast<int>(1.40f * std::abs(total_dy))) {
+            clear_pull_digit_preview();
             wdel_start_x = start_x;
             wdel_start_y = start_y;
             gesture = TG_IME_WORD_DELETE;
@@ -1720,6 +1789,19 @@ public:
                 wheel_vy = (est_vy / 120.0f) * 0.65f * scroll_gain;
                 wheel_vx = (-est_vx / 120.0f) * 0.35f * scroll_gain;
             }
+        } else if (gesture == TG_IME_PULL_DIGIT) {
+            int p_dx = last_x - start_x;
+            int p_dy = last_y - start_y;
+            int col = pull_digit_col;
+            bool valid_commit = (pull_digit_enabled && ime_active && col >= 0 && col <= 9 &&
+                                 p_dy >= 220 && std::abs(p_dx) <= 145 &&
+                                 (max_x - min_x) <= 165 && dur_ms <= 750);
+            clear_pull_digit_preview();
+            if (valid_commit) {
+                char msg[32];
+                snprintf(msg, sizeof(msg), "PULL_DIGIT %d\n", col);
+                broadcast(msg);
+            }
         } else if (gesture == TG_IME_WORD_DELETE || wdel_steps_emitted > 0) {
             wdel_steps_emitted = 0;
             broadcast("WDEL_END\n");
@@ -1753,6 +1835,7 @@ public:
             }
         }
 
+        clear_pull_digit_preview();
         flick_valid = false;
         wdel_valid = false;
         release_virtual_touches();
@@ -1894,6 +1977,24 @@ public:
                 if (!space_cursor_enabled) {
                     space_pending = false;
                     end_space_cursor_mode();
+                }
+            }
+            if ((tok = strstr(p, "pull_digit=")) != nullptr) {
+                pull_digit_enabled = (atoi(tok + 11) != 0);
+                if (!pull_digit_enabled) {
+                    clear_pull_digit_preview();
+                    if (gesture == TG_IME_PULL_DIGIT) gesture = TG_NONE;
+                }
+            }
+            if ((tok = strstr(p, "word_delete=")) != nullptr) {
+                word_delete_enabled = (atoi(tok + 12) != 0);
+                if (!word_delete_enabled) {
+                    wdel_valid = false;
+                    if (gesture == TG_IME_WORD_DELETE || wdel_steps_emitted > 0) {
+                        wdel_steps_emitted = 0;
+                        gesture = TG_NONE;
+                        broadcast("WDEL_END\n");
+                    }
                 }
             }
             if ((tok = strstr(p, "viz=")) != nullptr && client != nullptr) {

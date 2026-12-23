@@ -251,6 +251,22 @@ public final class Prefs {
         sp(ctx).edit().putBoolean("space_cursor_trackpad", v).apply();
     }
 
+    public static boolean getPullDownDigits(Context ctx) {
+        return sp(ctx).getBoolean("pull_down_digits", true);
+    }
+
+    public static void setPullDownDigits(Context ctx, boolean v) {
+        sp(ctx).edit().putBoolean("pull_down_digits", v).apply();
+    }
+
+    public static boolean getSwipeWordDelete(Context ctx) {
+        return sp(ctx).getBoolean("swipe_word_delete", true);
+    }
+
+    public static void setSwipeWordDelete(Context ctx, boolean v) {
+        sp(ctx).edit().putBoolean("swipe_word_delete", v).apply();
+    }
+
     public static boolean getHideSysImeBar(Context ctx) {
         return sp(ctx).getBoolean("hide_sys_ime_bar", true);
     }
@@ -302,6 +318,8 @@ public final class Prefs {
                 getSpeedKeyHold(ctx),
                 getEnterFnDigits(ctx),
                 getSpaceCursorTrackpad(ctx),
+                getPullDownDigits(ctx),
+                getSwipeWordDelete(ctx),
                 viz
         );
     }

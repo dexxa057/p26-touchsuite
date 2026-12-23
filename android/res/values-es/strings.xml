@@ -9,9 +9,9 @@
     <string name="tile_pending_fmt">En espera (%1$s)</string>
     <string name="key_space">ESPACIO</string>
     <string name="dashboard_subtitle">Edición BlackBerry Passport • 9 Idiomas y Seguridad IPC</string>
-    <string name="badge_connected_fmt">● p26-touchd v3.3.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
+    <string name="badge_connected_fmt">● p26-touchd v3.4.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• Contexto: ON</string>
-    <string name="badge_waiting">○ Daemon p26-touchd v3.3.0 en espera — inicio auto Root/Shizuku o deploy_adb.sh</string>
+    <string name="badge_waiting">○ Daemon p26-touchd v3.4.0 en espera — inicio auto Root/Shizuku o deploy_adb.sh</string>
     <string name="test_box_hint">Zona prueba: 2 pulgares, Swipe, Mantén Espacio=Cursor, ⌫← borrar o ↵+Q..P…</string>
     <string name="btn_my_words">📖 Mis Palabras</string>
     <string name="btn_speedkeys">⚡ SpeedKeys</string>
@@ -38,7 +38,9 @@
     <string name="prof_media">Multimedia / Vídeo</string>
     <string name="toggle_hide_sys_bar">Ocultar barra Android ⌄ y 🌐 — mantener ?!# = cambiar teclado</string>
     <string name="toggle_enter_fn">Teclado numérico mecánico 1..0 (Mantener ↵ Intro + Q..P = cifras)</string>
+    <string name="toggle_pull_digits">Deslizar ↓ desde la 1.ª fila (Q..P) para insertar cifras 1..0</string>
     <string name="toggle_space_cursor">Cursor Trackpad 2D estilo iPhone (Mantener Espacio + deslizar sobre teclas)</string>
+    <string name="toggle_word_delete">Deslizar ← desde ⌫ Borrar para eliminar palabra por palabra (→ deshacer)</string>
     <string name="toggle_auto_contractions">Apóstrofos automáticos (FR/EN: cest → c\'est, dont → don\'t)</string>
     <string name="toggle_learn_words_fmt">Aprendizaje automático de palabras y frases (%1$d palabras, %2$d frases)</string>
     <string name="toggle_speedkeys">SpeedKeys BlackBerry fuera de texto (Mantener letra o Mute+Letra)</string>
