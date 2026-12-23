@@ -563,7 +563,7 @@ public final class P26InputMethodService extends InputMethodService
         updateAutoShiftFromCursor();
         refreshPredictions();
         if (hudView != null) {
-            hudView.showToastPill(CjkEngine.scriptToastLabel(next), 1100);
+            hudView.showToastPill(CjkEngine.scriptToastLabel(this, next), 1100);
         }
         hapticTick(14);
     }
@@ -875,14 +875,14 @@ public final class P26InputMethodService extends InputMethodService
         if (ic == null) return;
 
         int actionId = 0;
-        String toast = null;
+        int toastRes = 0;
         switch (key) {
-            case 'c': actionId = android.R.id.copy;      toast = "Copié dans le presse-papiers 📋"; break;
-            case 'v': actionId = android.R.id.paste;     toast = "Collé 📋"; break;
-            case 'x': actionId = android.R.id.cut;       toast = "Coupé ✂"; break;
-            case 'a': actionId = android.R.id.selectAll; toast = "Tout sélectionné"; break;
-            case 'z': actionId = android.R.id.undo;      toast = "Annulé ↶"; break;
-            case 'y': actionId = android.R.id.redo;      toast = "Rétabli ↷"; break;
+            case 'c': actionId = android.R.id.copy;      toastRes = R.string.toast_copied; break;
+            case 'v': actionId = android.R.id.paste;     toastRes = R.string.toast_pasted; break;
+            case 'x': actionId = android.R.id.cut;       toastRes = R.string.toast_cut; break;
+            case 'a': actionId = android.R.id.selectAll; toastRes = R.string.toast_select_all; break;
+            case 'z': actionId = android.R.id.undo;      toastRes = R.string.toast_undo; break;
+            case 'y': actionId = android.R.id.redo;      toastRes = R.string.toast_redo; break;
         }
         if (actionId != 0) {
             ic.performContextMenuAction(actionId);
@@ -891,8 +891,8 @@ public final class P26InputMethodService extends InputMethodService
             expectedSelEnd = -1;
             lastInsertWasAutoGlide = false;
             hapticTick(14);
-            if (hudView != null && toast != null) {
-                hudView.showToastPill(toast, 1000);
+            if (hudView != null && toastRes != 0) {
+                hudView.showToastPill(getString(toastRes), 1000);
             }
         }
     }
@@ -1029,7 +1029,7 @@ public final class P26InputMethodService extends InputMethodService
         deletedChunks.clear();
         lastInsertWasAutoGlide = false;
         if (hudView != null) {
-            hudView.showToastPill("Collé depuis le presse-papiers 📋", 900);
+            hudView.showToastPill(getString(R.string.toast_pasted_clip), 900);
         }
         hapticTick(14);
         refreshPredictions();
@@ -1106,14 +1106,15 @@ public final class P26InputMethodService extends InputMethodService
     public void onModeChanged(int overrideMode, int profile) {
         P26TileService.requestTileSync(this);
         if (hudView != null) {
-            String[] names = {
-                "Mode: Auto Contextuel",
-                "Mode: Scroll Tactile 120Hz",
-                "Mode: Souris",
-                "Mode: Pavé Fléché D-Pad",
-                "Mode: Média / Scrubbing Vidéo"
+            int[] resIds = {
+                R.string.toast_mode_auto,
+                R.string.toast_mode_scroll,
+                R.string.toast_mode_mouse,
+                R.string.toast_mode_dpad,
+                R.string.toast_mode_media
             };
-            String label = (overrideMode >= 0 && overrideMode < names.length) ? names[overrideMode] : "Mode mis à jour";
+            String label = getString((overrideMode >= 0 && overrideMode < resIds.length)
+                    ? resIds[overrideMode] : R.string.toast_mode_updated);
             hudView.showToastPill(label, 1400);
         }
     }

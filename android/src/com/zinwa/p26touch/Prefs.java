@@ -136,14 +136,38 @@ public final class Prefs {
         sp(ctx).edit().putBoolean("learn_words", v).apply();
     }
 
+    /** Detects the user's phone language on first install (falls back to English internationally). */
+    public static int defaultLangMaskForDevice() {
+        String lang = java.util.Locale.getDefault().getLanguage();
+        if (lang == null) return LANG_EN;
+        switch (lang.toLowerCase(java.util.Locale.ROOT)) {
+            case "fr": return LANG_FR;
+            case "en": return LANG_EN;
+            case "tr": return LANG_TR;
+            case "de": return LANG_DE;
+            case "es": return LANG_ES;
+            case "it": return LANG_IT;
+            case "zh": return LANG_ZH;
+            case "ko": return LANG_KO;
+            case "ja": return LANG_JA;
+            default:   return LANG_EN;
+        }
+    }
+
     public static int getEnabledLangsMask(Context ctx) {
-        int m = sp(ctx).getInt("enabled_langs_mask", LANG_FR) & LANG_ALL_MASK;
-        return (m == 0) ? LANG_FR : m;
+        SharedPreferences p = sp(ctx);
+        int def = defaultLangMaskForDevice();
+        if (!p.contains("enabled_langs_mask")) {
+            p.edit().putInt("enabled_langs_mask", def).apply();
+            return def;
+        }
+        int m = p.getInt("enabled_langs_mask", def) & LANG_ALL_MASK;
+        return (m == 0) ? def : m;
     }
 
     public static void setEnabledLangsMask(Context ctx, int mask) {
         int clean = mask & LANG_ALL_MASK;
-        if (clean == 0) clean = LANG_FR;
+        if (clean == 0) clean = defaultLangMaskForDevice();
         sp(ctx).edit().putInt("enabled_langs_mask", clean).apply();
         // Keep active input script valid for the newly selected set of languages
         int curScript = getInputScriptMode(ctx);

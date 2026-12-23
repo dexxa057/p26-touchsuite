@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">P26 TouchSuite</string>
+    <string name="ime_name">P26 Touch Teclado (Multilingüe + Swipe)</string>
+    <string name="ime_subtype_label">Multilingüe (P26 Físico + Swipe)</string>
+    <string name="acc_service_name">P26 Perfiles Auto y SpeedKeys</string>
+    <string name="acc_service_desc">Activa en el Zinwa P26 el cambio automático de perfil táctil por aplicación (Scroll 120Hz, Rueda, D-Pad, Ratón, Multimedia) y los atajos físicos SpeedKeys fuera de campos de texto.</string>
+    <string name="tile_name">P26 Touchpad</string>
+    <string name="tile_pending_fmt">En espera (%1$s)</string>
+    <string name="key_space">ESPACIO</string>
+    <string name="dashboard_subtitle">Edición BlackBerry Passport • 9 Idiomas y Seguridad IPC</string>
+    <string name="badge_connected_fmt">● p26-touchd v3.2.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
+    <string name="badge_ctx_on">• Contexto: ON</string>
+    <string name="badge_waiting">○ Daemon p26-touchd v3.2.0 en espera — inicio auto Root/Shizuku o deploy_adb.sh</string>
+    <string name="test_box_hint">Zona de prueba: Escribe a 2 pulgares, desliza una palabra, Flick ↑ o mantén ↵+Q..P…</string>
+    <string name="btn_my_words">📖 Mis Palabras</string>
+    <string name="btn_speedkeys">⚡ SpeedKeys</string>
+    <string name="btn_app_profiles">📱 Perfiles App</string>
+    <string name="btn_pick_ime">Elegir Teclado</string>
+    <string name="btn_auto_service">Servicio Auto</string>
+    <string name="btn_touch_mode">Modo Táctil</string>
+    <string name="sec_layout">Distribución física de las 29 teclas</string>
+    <string name="sec_languages">Idiomas activos (Shift+Espacio o botón HUD = ABC / 拼 / 한 / あ)</string>
+    <string name="sec_digits">Barra de números 1..0 sobre Q..P (en campos de texto)</string>
+    <string name="digit_tactile">Cinta Táctil</string>
+    <string name="digit_micro">Micro-Barra</string>
+    <string name="digit_hidden">Oculto</string>
+    <string name="sec_touchpad_modes">Modo del Touchpad FUERA de texto (se desactiva al escribir)</string>
+    <string name="mode_auto">Auto</string>
+    <string name="mode_scroll">Scroll</string>
+    <string name="mode_mouse">Ratón</string>
+    <string name="mode_dpad">D-Pad</string>
+    <string name="mode_media">Media</string>
+    <string name="prof_scroll_120">Scroll Táctil 120Hz</string>
+    <string name="prof_wheel">Rueda Inercial</string>
+    <string name="prof_dpad">D-Pad Terminal</string>
+    <string name="prof_pages">Páginas Lector</string>
+    <string name="prof_media">Multimedia / Vídeo</string>
+    <string name="toggle_hide_sys_bar">Ocultar barra Android ⌄ y 🌐 — mantener ?!# = cambiar teclado</string>
+    <string name="toggle_enter_fn">Teclado numérico mecánico 1..0 (Mantener ↵ Intro + Q..P = cifras)</string>
+    <string name="toggle_auto_contractions">Apóstrofos automáticos (FR/EN: cest → c\'est, dont → don\'t)</string>
+    <string name="toggle_learn_words_fmt">Aprendizaje automático de palabras y frases (%1$d palabras, %2$d frases)</string>
+    <string name="toggle_speedkeys">SpeedKeys BlackBerry fuera de texto (Mantener letra o Mute+Letra)</string>
+    <string name="toggle_swap_yz">Intercambio físico Y ↔ Z (QWERTZ)</string>
+    <string name="seek_lockout_fmt">Protección contra roces al escribir: %1$d ms</string>
+    <string name="seek_scroll_gain_fmt">Velocidad Scroll 120Hz (fuera de texto): %1$.2fx  •  Mute+C/V/X/Z=Ctrl</string>
+    <string name="dlg_speedkeys_title">⚡ SpeedKeys BlackBerry (Mute+Letra o Pulsación larga)</string>
+    <string name="speedkey_row_fmt">Tecla  %1$s   →   %2$s</string>
+    <string name="speedkey_none">— (Ninguno)</string>
+    <string name="speedkey_none_opt">❌ Sin atajo</string>
+    <string name="speedkey_torch">🔦 Linterna (On/Off)</string>
+    <string name="speedkey_browser">🌐 Navegador Web</string>
+    <string name="speedkey_camera">📷 Cámara</string>
+    <string name="dlg_speedkey_pick_fmt">Acción para la tecla %1$s</string>
+    <string name="dlg_profiles_title">📱 Perfil Táctil por Aplicación</string>
+    <string name="my_words_hint">Nueva palabra (o 宝贝:baobei)…</string>
+    <string name="my_words_empty">Aún no hay palabras guardadas.\nAñade una arriba o escríbela 2 veces.</string>
+    <string name="btn_add_word">+ Añadir</string>
+    <string name="btn_clear_learning">🗑 Borrar todo el aprendizaje (palabras y frases)</string>
+    <string name="dlg_clear_title">¿Borrar todo el aprendizaje?</string>
+    <string name="dlg_clear_msg">Todas tus palabras personales y frases aprendidas se eliminarán permanentemente. Los diccionarios base se conservan.</string>
+    <string name="btn_clear_confirm">Borrar todo</string>
+    <string name="btn_cancel">Cancelar</string>
+    <string name="btn_close">Cerrar</string>
+    <string name="btn_back">Atrás</string>
+    <string name="hud_paste_hint">↑ pegar</string>
+    <string name="toast_copied">Copiado al portapapeles 📋</string>
+    <string name="toast_pasted">Pegado 📋</string>
+    <string name="toast_pasted_clip">Pegado desde el portapapeles 📋</string>
+    <string name="toast_cut">Cortado ✂</string>
+    <string name="toast_select_all">Todo seleccionado</string>
+    <string name="toast_undo">Deshacer ↶</string>
+    <string name="toast_redo">Rehacer ↷</string>
+    <string name="toast_mode_auto">Modo: Auto Contextual</string>
+    <string name="toast_mode_scroll">Modo: Scroll Táctil 120Hz</string>
+    <string name="toast_mode_mouse">Modo: Ratón</string>
+    <string name="toast_mode_dpad">Modo: Cruceta D-Pad</string>
+    <string name="toast_mode_media">Modo: Multimedia / Vídeo</string>
+    <string name="toast_mode_updated">Modo actualizado</string>
+    <string name="toast_script_latin">Entrada: ABC Multilingüe</string>
+    <string name="toast_script_zh">Entrada: 🇨🇳 Pinyin (中文)</string>
+    <string name="toast_script_ko">Entrada: 🇰🇷 Hangul 2-Bulsik (한국어)</string>
+    <string name="toast_script_ja">Entrada: 🇯🇵 Romaji → Kana/Kanji (日本語)</string>
+    <string name="toast_torch_on">🔦 Linterna encendida</string>
+    <string name="toast_torch_off">🔦 Linterna apagada</string>
+</resources>

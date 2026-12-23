@@ -1007,6 +1007,18 @@ public final class GlideDecoder {
         }
     }
 
+    private static final String[][] LANG_DEFAULTS = {
+        {"je", "c'est", "merci"},
+        {"I", "the", "thanks"},
+        {"ben", "merhaba", "teşekkürler"},
+        {"ich", "hallo", "danke"},
+        {"hola", "yo", "gracias"},
+        {"ciao", "io", "grazie"},
+        {"你好", "我", "谢谢"},
+        {"안녕하세요", "오늘", "감사합니다"},
+        {"こんにちは", "私", "ありがとう"}
+    };
+
     public List<String> predictNextWords(String prev2, String prev1, boolean atSentenceStart) {
         final DictSnapshot snap = this.snapshot;
         int langIdx = detectContextLangIdx(snap, prev2, prev1);
@@ -1035,8 +1047,9 @@ public final class GlideDecoder {
             if (list.size() >= 3) break;
             list.add(w);
         }
+        String[] def = (langIdx >= 0 && langIdx < LANG_DEFAULTS.length)
+                ? LANG_DEFAULTS[langIdx] : LANG_DEFAULTS[1];
         while (list.size() < 3) {
-            String[] def = {"je", "c'est", "merci"};
             list.add(def[list.size()]);
         }
         return Arrays.asList(list.get(1), list.get(0), list.get(2));

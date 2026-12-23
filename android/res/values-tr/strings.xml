@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">P26 TouchSuite</string>
+    <string name="ime_name">P26 Touch Klavye (Çok Dilli + Kaydırma)</string>
+    <string name="ime_subtype_label">Çok Dilli (P26 Fiziksel + Kaydırma)</string>
+    <string name="acc_service_name">P26 Otomatik Profiller ve SpeedKeys</string>
+    <string name="acc_service_desc">Zinwa P26 üzerinde uygulama başına otomatik dokunmatik yüzey profili seçimini (120Hz Kaydırma, Tekerlek, D-Pad, Fare, Medya) ve metin alanları dışında fiziksel SpeedKeys kısayollarını etkinleştirir.</string>
+    <string name="tile_name">P26 Dokunmatik</string>
+    <string name="tile_pending_fmt">Beklemede (%1$s)</string>
+    <string name="key_space">BOŞLUK</string>
+    <string name="dashboard_subtitle">BlackBerry Passport Sürümü • 9 Dil ve Güvenli IPC</string>
+    <string name="badge_connected_fmt">● p26-touchd v3.2.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
+    <string name="badge_ctx_on">• Bağlam: AÇIK</string>
+    <string name="badge_waiting">○ p26-touchd v3.2.0 bekleniyor — Root/Shizuku veya deploy_adb.sh ile otomatik başlar</string>
+    <string name="test_box_hint">Test alanı: Çift başparmak yazma, Kaydırarak yazma, Yukarı Flick ↑ veya ↵+Q..P…</string>
+    <string name="btn_my_words">📖 Kelimelerim</string>
+    <string name="btn_speedkeys">⚡ SpeedKeys</string>
+    <string name="btn_app_profiles">📱 Uygulama Modu</string>
+    <string name="btn_pick_ime">Klavye Seç</string>
+    <string name="btn_auto_service">Oto Servis</string>
+    <string name="btn_touch_mode">Dokunma Modu</string>
+    <string name="sec_layout">29 tuşlu fiziksel klavye düzeni</string>
+    <string name="sec_languages">Etkin diller (Shift+Boşluk veya HUD düğmesi = ABC / 拼 / 한 / あ)</string>
+    <string name="sec_digits">Q..P üzerinde 1..0 Rakam çubuğu (metin alanlarında)</string>
+    <string name="digit_tactile">Dokunmatik Şerit</string>
+    <string name="digit_micro">İnce Şerit</string>
+    <string name="digit_hidden">Gizli</string>
+    <string name="sec_touchpad_modes">Metin alanı DIŞINDA dokunmatik yüzey modu (yazarken otomatik kapanır)</string>
+    <string name="mode_auto">Oto</string>
+    <string name="mode_scroll">Kaydırma</string>
+    <string name="mode_mouse">Fare</string>
+    <string name="mode_dpad">Yön Tuşu</string>
+    <string name="mode_media">Medya</string>
+    <string name="prof_scroll_120">120Hz Dokunmatik Kaydırma</string>
+    <string name="prof_wheel">Ataletli Tekerlek</string>
+    <string name="prof_dpad">Terminal Yön Tuşları</string>
+    <string name="prof_pages">E-Kitap Sayfa</string>
+    <string name="prof_media">Medya / Video Sarma</string>
+    <string name="toggle_hide_sys_bar">Android ⌄ ve 🌐 alt çubuğunu gizle — ?!# uzun basış = klavye seç</string>
+    <string name="toggle_enter_fn">Mekanik 1..0 Rakamlar (↵ Enter basılı tut + Q..P = hızlı rakam)</string>
+    <string name="toggle_auto_contractions">Akıllı kesme işaretleri (FR/EN: cest → c\'est, dont → don\'t)</string>
+    <string name="toggle_learn_words_fmt">Kişisel kelime ve ifadeleri otomatik öğren (%1$d kelime, %2$d ifade)</string>
+    <string name="toggle_speedkeys">Metin dışında BlackBerry SpeedKeys (Harfe uzun bas veya Mute+Harf)</string>
+    <string name="toggle_swap_yz">Donanımsal Y ↔ Z değişimi (QWERTZ)</string>
+    <string name="seek_lockout_fmt">Yazarken dokunmatik yüzey koruma süresi: %1$d ms</string>
+    <string name="seek_scroll_gain_fmt">120Hz Kaydırma hızı (metin dışı): %1$.2fx  •  Yan Mute+C/V/X/Z=Ctrl</string>
+    <string name="dlg_speedkeys_title">⚡ BlackBerry SpeedKeys (Mute+Harf veya Uzun basış)</string>
+    <string name="speedkey_row_fmt">Tuş  %1$s   →   %2$s</string>
+    <string name="speedkey_none">— (Yok)</string>
+    <string name="speedkey_none_opt">❌ Kısayol yok</string>
+    <string name="speedkey_torch">🔦 El Feneri (Aç/Kapat)</string>
+    <string name="speedkey_browser">🌐 Web Tarayıcı</string>
+    <string name="speedkey_camera">📷 Kamera</string>
+    <string name="dlg_speedkey_pick_fmt">%1$s tuşu için işlem</string>
+    <string name="dlg_profiles_title">📱 Uygulamaya Göre Dokunmatik Profili</string>
+    <string name="my_words_hint">Yeni kelime (veya 宝贝:baobei)…</string>
+    <string name="my_words_empty">Henüz kayıtlı kişisel kelime yok.\nYukarıdan ekleyin veya klavyede 2 kez yazın.</string>
+    <string name="btn_add_word">+ Ekle</string>
+    <string name="btn_clear_learning">🗑 Öğrenilen tüm kelime ve ifadeleri sil</string>
+    <string name="dlg_clear_title">Tüm öğrenilen veriler silinsin mi?</string>
+    <string name="dlg_clear_msg">Tüm kişisel kelimeleriniz ve öğrenilen ifadeler kalıcı olarak silinecek. Yerleşik sözlükler korunur.</string>
+    <string name="btn_clear_confirm">Tümünü sil</string>
+    <string name="btn_cancel">İptal</string>
+    <string name="btn_close">Kapat</string>
+    <string name="btn_back">Geri</string>
+    <string name="hud_paste_hint">↑ yapıştır</string>
+    <string name="toast_copied">Panoya kopyalandı 📋</string>
+    <string name="toast_pasted">Yapıştırıldı 📋</string>
+    <string name="toast_pasted_clip">Panodan yapıştırıldı 📋</string>
+    <string name="toast_cut">Kesildi ✂</string>
+    <string name="toast_select_all">Tümü seçildi</string>
+    <string name="toast_undo">Geri alındı ↶</string>
+    <string name="toast_redo">Yinelendi ↷</string>
+    <string name="toast_mode_auto">Mod: Bağlamsal Otomatik</string>
+    <string name="toast_mode_scroll">Mod: 120Hz Dokunmatik Kaydırma</string>
+    <string name="toast_mode_mouse">Mod: Fare İmleci</string>
+    <string name="toast_mode_dpad">Mod: Yön Tuşları (D-Pad)</string>
+    <string name="toast_mode_media">Mod: Medya / Video Sarma</string>
+    <string name="toast_mode_updated">Mod güncellendi</string>
+    <string name="toast_script_latin">Giriş: ABC Çok Dilli</string>
+    <string name="toast_script_zh">Giriş: 🇨🇳 Pinyin (中文)</string>
+    <string name="toast_script_ko">Giriş: 🇰🇷 Hangul 2-Bulsik (한국어)</string>
+    <string name="toast_script_ja">Giriş: 🇯🇵 Romaji → Kana/Kanji (日本語)</string>
+    <string name="toast_torch_on">🔦 El feneri açıldı</string>
+    <string name="toast_torch_off">🔦 El feneri kapandı</string>
+</resources>

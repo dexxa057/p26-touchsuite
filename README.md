@@ -1,4 +1,4 @@
-# P26 TouchSuite v3.1.0 — Physical Keyboard & Capacitive Touchpad Suite for Zinwa P26
+# P26 TouchSuite v3.2.0 — Physical Keyboard & Capacitive Touchpad Suite for Zinwa P26
 
 **P26 TouchSuite** unlocks the full BlackBerry Passport experience on the **Zinwa P26** (LineageOS 24 / Android 17): combining its **29-key physical matrix (`QWERTZ` / `QWERTY` / `AZERTY`)** and its **`3232 × 906` capacitive Synaptics touch surface** into a fast, zero-ghost-touch daily keyboard and system-wide 120 Hz trackpad.
 
@@ -6,9 +6,10 @@
 
 ---
 
-## 🇫🇷 Fonctionnalités principales (v3.1.0)
+## 🇫🇷 Fonctionnalités principales (v3.2.0)
 
-1. **9 Langues cumulables (Européennes + CJK natif)** :
+1. **9 Langues cumulables + Interface & Auto-Détection traduites en 9 langues** :
+   - Toute l'application, la barre HUD, les dialogues et la tuile Quick Settings s'adaptent automatiquement à la langue système du téléphone (`English` par défaut international + `Français`, `Türkçe`, `Deutsch`, `Español`, `Italiano`, `简体中文`, `한국어`, `日本語`), et pré-activent automatiquement le bon dictionnaire et mode CJK au premier lancement.
    - **Européennes & Turc** : `🇫🇷 Français` (34 000 mots), `🇬🇧 English`, `🇹🇷 Türkçe`, `🇩🇪 Deutsch`, `🇪🇸 Español`, `🇮🇹 Italiano` (26 000 mots chacune).
    - **Asiatiques (CJK)** :
      - `🇨🇳 中文` (**Pinyin → Hanzi**, 22 000 entrées + validation directe par `Espace` en mode `拼`).
@@ -31,7 +32,9 @@
 
 ---
 
-## 🇬🇧 Key Features (v3.1.0)
+## 🇬🇧 Key Features (v3.2.0)
+
+- **Full 9-Language UI Localization & First-Launch Auto-Detection**: The entire dashboard, dialogs, HUD toasts, and Quick Settings tile automatically translate to your phone's system language (`EN` universal default + `FR`, `TR`, `DE`, `ES`, `IT`, `ZH`, `KO`, `JA`), and automatically enable your device language's dictionary & CJK input mode on first launch.
 
 - **9 Simultaneously Active Languages**: `FR`, `EN`, `TR`, `DE`, `ES`, `IT`, plus native physical-keyboard **`ZH` (Pinyin → Hanzi)**, **`KO` (Real-time 2-Bulsik `두벌식` Hangul composition + Romanization)**, and **`JA` (Hepburn/Kunrei Romaji → Kanji/Hiragana/Katakana)** — switch scripts anytime with **`Shift + Space`** or the HUD badge (`ABC / 拼 / 한 / あ`).
 - **2-Thumb Ghost-Free Typing**: Unified 29-key `QWERTZ / QWERTY / AZERTY` hardware mapping, adjustable `360 ms` anti-brush lockout, 2-thumb resting immunity, and automatic trackpad disabling inside text editors.

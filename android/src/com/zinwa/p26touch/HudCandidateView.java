@@ -532,7 +532,7 @@ public final class HudCandidateView extends View {
                 textPaint.setColor(0xFF6EE7B7);
                 textPaint.setTextSize(12.8f * dp);
                 canvas.drawText("📋 " + ellipsize(clipPreview, 10), tmpRect.centerX(), h * 0.60f, textPaint);
-                canvas.drawText("↑ coller", tmpRect.centerX(), 10.5f * dp, subTextPaint);
+                canvas.drawText(getContext().getString(R.string.hud_paste_hint), tmpRect.centerX(), 10.5f * dp, subTextPaint);
                 continue;
             }
 

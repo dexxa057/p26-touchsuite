@@ -104,14 +104,14 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(this);
-        title.setText("P26 TouchSuite v3.1.0");
+        title.setText("P26 TouchSuite v3.2.0");
         title.setTextColor(0xFFF8FAFC);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         titleCol.addView(title);
 
         TextView subTitle = new TextView(this);
-        subTitle.setText("Édition BlackBerry Passport • 9 Langues (Latin + CJK) & Sécurisée");
+        subTitle.setText(getString(R.string.dashboard_subtitle));
         subTitle.setTextColor(0xFF94A3B8);
         subTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         titleCol.addView(subTitle);
@@ -136,7 +136,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
 
         // Quick Test Input Box
         testBox = new EditText(this);
-        testBox.setHint("Zone test : Frappe à 2 pouces, Swipe un mot FR, Flick ↑ ou Maintiens ↵+Q..P…");
+        testBox.setHint(getString(R.string.test_box_hint));
         testBox.setHintTextColor(0xFF64748B);
         testBox.setTextColor(0xFFF1F5F9);
         testBox.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
@@ -150,15 +150,15 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
 
         // Setup & Customizers Row 1
         LinearLayout setupRow1 = horizRow(dpInt(8));
-        setupRow1.addView(actionButton("📖 Mes Mots", 0xFF064E3B, 0xFF10B981, v -> {
+        setupRow1.addView(actionButton(getString(R.string.btn_my_words), 0xFF064E3B, 0xFF10B981, v -> {
             clearTestFocus(root);
             showMyWordsDialog();
         }), weightLp(1, 0));
-        setupRow1.addView(actionButton("⚡ SpeedKeys", 0xFF0F3452, 0xFF0284C7, v -> {
+        setupRow1.addView(actionButton(getString(R.string.btn_speedkeys), 0xFF0F3452, 0xFF0284C7, v -> {
             clearTestFocus(root);
             showSpeedKeysDialog();
         }), weightLp(1, dpInt(6)));
-        setupRow1.addView(actionButton("📱 Profils App", 0xFF0F3452, 0xFF0284C7, v -> {
+        setupRow1.addView(actionButton(getString(R.string.btn_app_profiles), 0xFF0F3452, 0xFF0284C7, v -> {
             clearTestFocus(root);
             showPerAppProfilesDialog();
         }), weightLp(1, dpInt(6)));
@@ -166,13 +166,13 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
 
         // Setup Row 2 (System permissions & picker)
         LinearLayout setupRow2 = horizRow(dpInt(6));
-        setupRow2.addView(actionButton("Choisir Clavier", 0xFF172554, 0xFF1D4ED8, v -> {
+        setupRow2.addView(actionButton(getString(R.string.btn_pick_ime), 0xFF172554, 0xFF1D4ED8, v -> {
             InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
             if (imm != null) imm.showInputMethodPicker();
         }), weightLp(1, 0));
-        setupRow2.addView(actionButton("Service Auto", 0xFF172554, 0xFF1D4ED8, v ->
+        setupRow2.addView(actionButton(getString(R.string.btn_auto_service), 0xFF172554, 0xFF1D4ED8, v ->
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))), weightLp(1, dpInt(6)));
-        setupRow2.addView(actionButton("Mode Tactile", 0xFF172554, 0xFF1D4ED8, v -> {
+        setupRow2.addView(actionButton(getString(R.string.btn_touch_mode), 0xFF172554, 0xFF1D4ED8, v -> {
             try {
                 startActivity(new Intent("org.lineageos.settings.device.ADVANCED_KEYBOARD_SETTINGS"));
             } catch (Exception ignored) {}
@@ -180,7 +180,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
         root.addView(setupRow2);
 
         // Section: Layout (QWERTZ / QWERTY / AZERTY)
-        root.addView(sectionLabel("Disposition physique des 29 touches"));
+        root.addView(sectionLabel(getString(R.string.sec_layout)));
         LinearLayout layoutRow = horizRow(dpInt(3));
         String[] layoutNames = {"QWERTZ (P26)", "QWERTY", "AZERTY"};
         for (int i = 0; i < 3; i++) {
@@ -202,7 +202,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
         refreshLayoutButtons();
 
         // Section: Multilingual Prediction & CJK Input (9 languages across 2 clean rows!)
-        root.addView(sectionLabel("Langues cumulables (Shift+Espace ou bouton HUD = ABC / 拼 / 한 / あ)"));
+        root.addView(sectionLabel(getString(R.string.sec_languages)));
         LinearLayout langRow1 = horizRow(dpInt(3));
         LinearLayout langRow2 = horizRow(dpInt(4));
         for (int i = 0; i < Prefs.LANG_COUNT; i++) {
@@ -230,9 +230,13 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
         refreshLangButtons();
 
         // Section: 3 User-Selectable Digit Display Modes (1..0)
-        root.addView(sectionLabel("Affichage des Chiffres 1..0 au-dessus de Q..P (en zone de texte)"));
+        root.addView(sectionLabel(getString(R.string.sec_digits)));
         LinearLayout digitRow = horizRow(dpInt(3));
-        String[] digitStyleNames = {"Ruban Tactile", "Micro-Frise", "Masqué"};
+        String[] digitStyleNames = {
+            getString(R.string.digit_tactile),
+            getString(R.string.digit_micro),
+            getString(R.string.digit_hidden)
+        };
         for (int i = 0; i < 3; i++) {
             final int dMode = i;
             digitStyleBtns[i] = pillButton(digitStyleNames[i], v -> {
@@ -246,9 +250,15 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
         refreshDigitStyleButtons();
 
         // Section: 5 Touchpad Modes (strictly outside text fields!)
-        root.addView(sectionLabel("Mode du Touchpad HORS zone de texte (désactivé automatiquement quand tu écris)"));
+        root.addView(sectionLabel(getString(R.string.sec_touchpad_modes)));
         LinearLayout modeRow = horizRow(dpInt(3));
-        String[] modeNames = {"Auto", "Scroll", "Souris", "D-Pad", "Média"};
+        String[] modeNames = {
+            getString(R.string.mode_auto),
+            getString(R.string.mode_scroll),
+            getString(R.string.mode_mouse),
+            getString(R.string.mode_dpad),
+            getString(R.string.mode_media)
+        };
         for (int i = 0; i < 5; i++) {
             final int mid = i;
             modeBtns[i] = pillButton(modeNames[i], v -> {
@@ -269,36 +279,35 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         cardLp.topMargin = dpInt(10);
 
-        hideSysImeBtn = addTogglePill(card, "Masquer ⌄ (fermer) et 🌐 (clavier) d'Android — appui long ?!# = clavier",
+        hideSysImeBtn = addTogglePill(card, getString(R.string.toggle_hide_sys_bar),
                 () -> Prefs.getHideSysImeBar(this), val -> {
                     Prefs.setHideSysImeBar(this, val);
                     P26InputMethodService.notifyUiPrefsChanged(this);
                 });
-        enterFnBtn = addTogglePill(card, "Pavé Mécanique 1..0 (Maintenir ↵ Entrée + Q..P = chiffres en rafale)",
+        enterFnBtn = addTogglePill(card, getString(R.string.toggle_enter_fn),
                 () -> Prefs.getEnterFnDigits(this), val -> {
                     clearTestFocus(root);
                     Prefs.setEnterFnDigits(this, val);
                     Prefs.pushToDaemon(this, true);
                 });
-        autoContractBtn = addTogglePill(card, "Apostrophes auto FR (cest → c'est, jai → j'ai)",
+        autoContractBtn = addTogglePill(card, getString(R.string.toggle_auto_contractions),
                 () -> Prefs.getAutoContractions(this), val -> {
                     clearTestFocus(root);
                     Prefs.setAutoContractions(this, val);
                 });
-        learnWordsBtn = addTogglePill(card, "Apprentissage auto des mots & suites de phrases ("
-                + GlideDecoder.get(this).getLearnedCount() + " mots, "
-                + GlideDecoder.get(this).getLearnedBigramCount() + " suites)",
+        learnWordsBtn = addTogglePill(card, getString(R.string.toggle_learn_words_fmt,
+                GlideDecoder.get(this).getLearnedCount(), GlideDecoder.get(this).getLearnedBigramCount()),
                 () -> Prefs.getLearnWords(this), val -> {
                     clearTestFocus(root);
                     Prefs.setLearnWords(this, val);
                 });
-        speedKeyBtn = addTogglePill(card, "SpeedKeys BlackBerry hors saisie (Appui long lettre ou Mute+Lettre)",
+        speedKeyBtn = addTogglePill(card, getString(R.string.toggle_speedkeys),
                 () -> Prefs.getSpeedKeyHold(this), val -> {
                     clearTestFocus(root);
                     Prefs.setSpeedKeyHold(this, val);
                     Prefs.pushToDaemon(this, true);
                 });
-        swapYzBtn = addTogglePill(card, "Inversion matérielle Y ↔ Z (QWERTZ)",
+        swapYzBtn = addTogglePill(card, getString(R.string.toggle_swap_yz),
                 () -> Prefs.getSwapYz(this), val -> {
                     clearTestFocus(root);
                     Prefs.setSwapYz(this, val);
@@ -311,7 +320,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
         lockoutLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         lockoutLabel.setPadding(0, dpInt(6), 0, dpInt(2));
         int initLockout = Prefs.getLockoutMs(this);
-        lockoutLabel.setText("Protection anti-effleurement pendant la frappe : " + initLockout + " ms");
+        lockoutLabel.setText(getString(R.string.seek_lockout_fmt, initLockout));
         card.addView(lockoutLabel);
 
         SeekBar lockoutSeek = new SeekBar(this);
@@ -321,7 +330,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
             @Override
             public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
                 int ms = 150 + progress;
-                lockoutLabel.setText("Protection anti-effleurement pendant la frappe : " + ms + " ms");
+                lockoutLabel.setText(getString(R.string.seek_lockout_fmt, ms));
                 if (fromUser) {
                     Prefs.setLockoutMs(MainActivity.this, ms);
                     Prefs.pushToDaemon(MainActivity.this, true);
@@ -337,7 +346,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
         gainLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         gainLabel.setPadding(0, dpInt(6), 0, dpInt(2));
         float initGain = Prefs.getScrollGain(this);
-        gainLabel.setText(String.format("Vitesse du Scroll 120 Hz (hors texte) : %.2fx  •  Tranche Mute+C/V/X/Z=Ctrl", initGain));
+        gainLabel.setText(getString(R.string.seek_scroll_gain_fmt, initGain));
         card.addView(gainLabel);
 
         SeekBar seek = new SeekBar(this);
@@ -347,7 +356,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
             @Override
             public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
                 float g = 0.5f + (progress / 100f);
-                gainLabel.setText(String.format("Vitesse du Scroll 120 Hz (hors texte) : %.2fx  •  Tranche Mute+C/V/X/Z=Ctrl", g));
+                gainLabel.setText(getString(R.string.seek_scroll_gain_fmt, g));
                 if (fromUser) {
                     Prefs.setScrollGain(MainActivity.this, g);
                     Prefs.pushToDaemon(MainActivity.this, true);
@@ -384,10 +393,10 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
     }
 
     private String describeSpeedTarget(String target, List<AppItem> apps) {
-        if (target == null || target.isEmpty()) return "— (Aucun)";
-        if (Prefs.ACTION_TORCH.equals(target)) return "🔦 Lampe torche";
-        if (Prefs.ACTION_BROWSER.equals(target)) return "🌐 Navigateur Web";
-        if (Prefs.ACTION_CAMERA.equals(target)) return "📷 Appareil photo";
+        if (target == null || target.isEmpty()) return getString(R.string.speedkey_none);
+        if (Prefs.ACTION_TORCH.equals(target)) return getString(R.string.speedkey_torch);
+        if (Prefs.ACTION_BROWSER.equals(target)) return getString(R.string.speedkey_browser);
+        if (Prefs.ACTION_CAMERA.equals(target)) return getString(R.string.speedkey_camera);
         for (AppItem a : apps) {
             if (a.pkg.equals(target)) return a.label;
         }
@@ -400,50 +409,57 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
         for (int i = 0; i < 26; i++) {
             char letter = (char) ('a' + i);
             String target = Prefs.getSpeedKeyTarget(this, letter);
-            rows[i] = "Touche  " + Character.toUpperCase(letter) + "   →   " + describeSpeedTarget(target, apps);
+            rows[i] = getString(R.string.speedkey_row_fmt,
+                    String.valueOf(Character.toUpperCase(letter)), describeSpeedTarget(target, apps));
         }
         new AlertDialog.Builder(this)
-                .setTitle("⚡ SpeedKeys BlackBerry (Mute+Lettre ou Appui long)")
+                .setTitle(getString(R.string.dlg_speedkeys_title))
                 .setItems(rows, (d, which) -> showSpeedKeyTargetPicker((char) ('a' + which), apps))
-                .setNegativeButton("Fermer", null)
+                .setNegativeButton(getString(R.string.btn_close), null)
                 .show();
     }
 
     private void showSpeedKeyTargetPicker(final char letter, final List<AppItem> apps) {
         final List<String> labels = new ArrayList<>();
         final List<String> values = new ArrayList<>();
-        labels.add("❌ Aucun raccourci");         values.add("");
-        labels.add("🔦 Lampe torche (On/Off)");   values.add(Prefs.ACTION_TORCH);
-        labels.add("🌐 Navigateur Web");          values.add(Prefs.ACTION_BROWSER);
-        labels.add("📷 Appareil photo");          values.add(Prefs.ACTION_CAMERA);
+        labels.add(getString(R.string.speedkey_none_opt)); values.add("");
+        labels.add(getString(R.string.speedkey_torch));    values.add(Prefs.ACTION_TORCH);
+        labels.add(getString(R.string.speedkey_browser));  values.add(Prefs.ACTION_BROWSER);
+        labels.add(getString(R.string.speedkey_camera));   values.add(Prefs.ACTION_CAMERA);
         for (AppItem a : apps) {
             labels.add("📱 " + a.label);
             values.add(a.pkg);
         }
         new AlertDialog.Builder(this)
-                .setTitle("Action pour la touche " + Character.toUpperCase(letter))
+                .setTitle(getString(R.string.dlg_speedkey_pick_fmt, String.valueOf(Character.toUpperCase(letter))))
                 .setItems(labels.toArray(new String[0]), (d, idx) -> {
                     Prefs.setSpeedKeyTarget(this, letter, values.get(idx));
                     showSpeedKeysDialog();
                 })
-                .setNegativeButton("Retour", (d, w) -> showSpeedKeysDialog())
+                .setNegativeButton(getString(R.string.btn_back), (d, w) -> showSpeedKeysDialog())
                 .show();
     }
 
     private void showPerAppProfilesDialog() {
         final List<AppItem> apps = loadInstalledApps();
         final String[] profLabels = {
-            "Auto", "Scroll Tactile 120Hz", "Molette Inertielle", "D-Pad Terminal", "Souris", "Pages Liseuse", "Média / Scrubbing Vidéo"
+            getString(R.string.mode_auto),
+            getString(R.string.prof_scroll_120),
+            getString(R.string.prof_wheel),
+            getString(R.string.prof_dpad),
+            getString(R.string.mode_mouse),
+            getString(R.string.prof_pages),
+            getString(R.string.prof_media)
         };
         final String[] rows = new String[apps.size()];
         for (int i = 0; i < apps.size(); i++) {
             AppItem a = apps.get(i);
             int ovr = Prefs.getAppProfileOverride(this, a.pkg);
-            String pName = (ovr < 0) ? "Auto" : profLabels[Math.min(profLabels.length - 1, ovr + 1)];
+            String pName = (ovr < 0) ? profLabels[0] : profLabels[Math.min(profLabels.length - 1, ovr + 1)];
             rows[i] = a.label + "   •   [" + pName + "]";
         }
         new AlertDialog.Builder(this)
-                .setTitle("📱 Profil Touchpad par Application")
+                .setTitle(getString(R.string.dlg_profiles_title))
                 .setItems(rows, (d, which) -> {
                     final AppItem picked = apps.get(which);
                     new AlertDialog.Builder(this)
@@ -454,16 +470,16 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
                             })
                             .show();
                 })
-                .setNegativeButton("Fermer", null)
+                .setNegativeButton(getString(R.string.btn_close), null)
                 .show();
     }
 
     private void updateLearnedButtonLabel() {
         if (learnWordsBtn != null) {
             learnWordsBtn.setTag(new Object[]{
-                "Apprentissage auto des mots & suites de phrases ("
-                        + GlideDecoder.get(this).getLearnedCount() + " mots, "
-                        + GlideDecoder.get(this).getLearnedBigramCount() + " suites)",
+                getString(R.string.toggle_learn_words_fmt,
+                        GlideDecoder.get(this).getLearnedCount(),
+                        GlideDecoder.get(this).getLearnedBigramCount()),
                 (BoolSupplier) () -> Prefs.getLearnWords(this)
             });
             refreshToggleButtons();
@@ -483,7 +499,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
         addRow.setGravity(Gravity.CENTER_VERTICAL);
 
         final EditText input = new EditText(this);
-        input.setHint("Nouveau mot (ou 宝贝:baobei)…");
+        input.setHint(getString(R.string.my_words_hint));
         input.setHintTextColor(0xFF64748B);
         input.setTextColor(0xFFF8FAFC);
         input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
@@ -502,7 +518,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
                 List<String> words = dec.getPersonalWords();
                 if (words.isEmpty()) {
                     TextView empty = new TextView(MainActivity.this);
-                    empty.setText("Aucun mot enregistré pour l'instant.\nAjoute-en un ci-dessus ou écris-le 2 fois au clavier.");
+                    empty.setText(getString(R.string.my_words_empty));
                     empty.setTextColor(0xFF94A3B8);
                     empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
                     empty.setPadding(dpInt(4), dpInt(12), dpInt(4), dpInt(12));
@@ -538,7 +554,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
             }
         };
 
-        Button addBtn = actionButton("+ Ajouter", 0xFF065F46, 0xFF10B981, v -> {
+        Button addBtn = actionButton(getString(R.string.btn_add_word), 0xFF065F46, 0xFF10B981, v -> {
             String raw = input.getText().toString().trim();
             if (!raw.isEmpty()) {
                 String[] tokens = raw.split("[,\\s]+");
@@ -567,16 +583,16 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
         listScroll.addView(listContainer);
         box.addView(listScroll, scLp);
 
-        Button clearAllBtn = actionButton("🗑 Effacer tout l'apprentissage (mots & suites)", 0xFF3F1D28, 0xFFBE123C, v -> {
+        Button clearAllBtn = actionButton(getString(R.string.btn_clear_learning), 0xFF3F1D28, 0xFFBE123C, v -> {
             new AlertDialog.Builder(this)
-                    .setTitle("Effacer tout l'apprentissage ?")
-                    .setMessage("Tous vos mots personnels et suites de phrases apprises seront supprimés définitivement. Le dictionnaire de base est conservé.")
-                    .setPositiveButton("Tout effacer", (d2, w2) -> {
+                    .setTitle(getString(R.string.dlg_clear_title))
+                    .setMessage(getString(R.string.dlg_clear_msg))
+                    .setPositiveButton(getString(R.string.btn_clear_confirm), (d2, w2) -> {
                         dec.clearAllLearning(this);
                         updateLearnedButtonLabel();
                         rebuildList.run();
                     })
-                    .setNegativeButton("Annuler", null)
+                    .setNegativeButton(getString(R.string.btn_cancel), null)
                     .show();
         });
         LinearLayout.LayoutParams caLp = new LinearLayout.LayoutParams(
@@ -587,9 +603,9 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
         rebuildList.run();
 
         new AlertDialog.Builder(this)
-                .setTitle("📖 Mes Mots")
+                .setTitle(getString(R.string.btn_my_words))
                 .setView(box)
-                .setNegativeButton("Fermer", null)
+                .setNegativeButton(getString(R.string.btn_close), null)
                 .show();
     }
 
@@ -633,19 +649,25 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
     }
 
     private void updateBadge(boolean connected, int w, int h, int ovr, int prof, boolean daemonSwapYz) {
-        String[] profNames = {"Scroll 120Hz", "Molette", "D-Pad", "Souris", "Pages", "Média/Vidéo"};
-        String pName = (prof >= 0 && prof < profNames.length) ? profNames[prof] : "Scroll";
+        String[] profNames = {
+            getString(R.string.prof_scroll_120),
+            getString(R.string.prof_wheel),
+            getString(R.string.mode_dpad),
+            getString(R.string.mode_mouse),
+            getString(R.string.prof_pages),
+            getString(R.string.mode_media)
+        };
+        String pName = (prof >= 0 && prof < profNames.length) ? profNames[prof] : getString(R.string.mode_scroll);
         String[] layoutNames = {"QWERTZ", "QWERTY", "AZERTY"};
         int lid = Prefs.getLayout(this);
         String layoutTag = (lid >= 0 && lid < layoutNames.length) ? layoutNames[lid] : (daemonSwapYz ? "QWERTZ" : "QWERTY");
-        boolean accOn = P26AccessibilityService.isRunning();
+        String accTag = P26AccessibilityService.isRunning() ? getString(R.string.badge_ctx_on) : "";
         if (connected) {
-            statusBadge.setText("● p26-touchd v3.1.0 (" + w + "×" + h + ") • " + layoutTag
-                    + " • " + pName + (accOn ? " • Contexte: ON" : ""));
+            statusBadge.setText(getString(R.string.badge_connected_fmt, w, h, layoutTag, pName, accTag));
             statusBadge.setTextColor(0xFF4ADE80);
             statusBadge.setBackground(roundRect(0xFF0D2818, 0xFF166534, 8));
         } else {
-            statusBadge.setText("○ Daemon p26-touchd v3.1.0 en attente — démarrage auto Root/Shizuku ou deploy_adb.sh");
+            statusBadge.setText(getString(R.string.badge_waiting));
             statusBadge.setTextColor(0xFFFBBF24);
             statusBadge.setBackground(roundRect(0xFF2B1F0E, 0xFF854D0E, 8));
         }
@@ -815,7 +837,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
         RadarView(Activity ctx) {
             super(ctx);
             dp = ctx.getResources().getDisplayMetrics().density;
-            keys = PassportLayout.buildKeys(Prefs.getLayout(ctx));
+            keys = PassportLayout.buildKeys(Prefs.getLayout(ctx), ctx.getString(R.string.key_space));
             keyBorder.setStyle(Paint.Style.STROKE);
             keyBorder.setStrokeWidth(1.1f * dp);
             keyBorder.setColor(0xFF2D3B4E);
@@ -828,7 +850,10 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
             symPaint.setTextSize(8.5f * dp);
         }
 
-        void setLayoutId(int id) { keys = PassportLayout.buildKeys(id); invalidate(); }
+        void setLayoutId(int id) {
+            keys = PassportLayout.buildKeys(id, getContext().getString(R.string.key_space));
+            invalidate();
+        }
         void setMaxDims(int w, int h) { if (w > 100 && h > 100) { maxW = w; maxH = h; } }
 
         void updateTouch(int slot, int x, int y, int maj, boolean down) {

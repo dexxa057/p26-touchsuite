@@ -356,6 +356,7 @@ public class Context {
     public InputStream open(String a) throws IOException { return new FileInputStream("android/assets/" + a); }
     public File getFilesDir() { File f = new File("files"); f.mkdirs(); return f; }
     public File getNoBackupFilesDir() { File f = new File("nobackup"); f.mkdirs(); return f; }
+    public String getString(int resId) { return "res_" + resId; }
 }
 """, encoding="utf-8")
 
@@ -422,6 +423,15 @@ import java.io.File;
 import java.lang.ref.WeakReference;
 import java.nio.file.Files;
 import java.util.*;
+
+class R {{
+    static final class string {{
+        static final int toast_copied = 1, toast_pasted = 2, toast_cut = 3, toast_select_all = 4, toast_undo = 5, toast_redo = 6;
+        static final int toast_pasted_clip = 7, toast_mode_auto = 8, toast_mode_scroll = 9, toast_mode_mouse = 10;
+        static final int toast_mode_dpad = 11, toast_mode_media = 12, toast_mode_updated = 13;
+        static final int toast_script_latin = 14, toast_script_zh = 15, toast_script_ko = 16, toast_script_ja = 17;
+    }}
+}}
 
 class Prefs {{
     static final int LANG_FR = 1, LANG_EN = 2, LANG_TR = 4, LANG_DE = 8, LANG_ES = 16, LANG_IT = 32;

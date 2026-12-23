@@ -43,6 +43,10 @@ public final class PassportLayout {
     }
 
     public static KeySpec[] buildKeys(int layoutId) {
+        return buildKeys(layoutId, "SPACE");
+    }
+
+    public static KeySpec[] buildKeys(int layoutId, String spaceLabel) {
         String r0, r1, r2Left, r2Right;
         if (layoutId == LAYOUT_AZERTY) {
             r0 = "azertyuiop";
@@ -86,7 +90,7 @@ public final class PassportLayout {
             keys[idx] = new KeySpec(idx, ch, sym2L.charAt(c), String.valueOf(Character.toUpperCase(ch)), c, c + 1, 2);
             idx++;
         }
-        keys[idx] = new KeySpec(idx, ' ', ' ', "ESPACE", 4, 6, 2);
+        keys[idx] = new KeySpec(idx, ' ', ' ', (spaceLabel != null && !spaceLabel.isEmpty()) ? spaceLabel : "SPACE", 4, 6, 2);
         idx++;
         for (int c = 0; c < 3; c++) {
             char ch = r2Right.charAt(c);

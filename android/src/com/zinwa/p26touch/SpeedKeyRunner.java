@@ -74,7 +74,7 @@ public final class SpeedKeyRunner {
                     boolean next = !torchOn;
                     cm.setTorchMode(id, next);
                     torchOn = next;
-                    Toast.makeText(ctx, next ? "🔦 Lampe torche activée" : "🔦 Lampe torche éteinte",
+                    Toast.makeText(ctx, ctx.getString(next ? R.string.toast_torch_on : R.string.toast_torch_off),
                             Toast.LENGTH_SHORT).show();
                     return;
                 }

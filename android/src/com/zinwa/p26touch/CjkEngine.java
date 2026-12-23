@@ -28,6 +28,18 @@ public final class CjkEngine {
         }
     }
 
+    public static String scriptToastLabel(android.content.Context ctx, int scriptMode) {
+        if (ctx != null) {
+            switch (scriptMode) {
+                case SCRIPT_ZH: return ctx.getString(R.string.toast_script_zh);
+                case SCRIPT_KO: return ctx.getString(R.string.toast_script_ko);
+                case SCRIPT_JA: return ctx.getString(R.string.toast_script_ja);
+                default:        return ctx.getString(R.string.toast_script_latin);
+            }
+        }
+        return scriptToastLabel(scriptMode);
+    }
+
     public static String scriptToastLabel(int scriptMode) {
         switch (scriptMode) {
             case SCRIPT_ZH: return "Saisie : 🇨🇳 Pinyin (中文)";

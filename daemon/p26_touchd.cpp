@@ -37,7 +37,7 @@
 
 namespace {
 
-constexpr const char* DAEMON_VERSION = "3.1.0";
+constexpr const char* DAEMON_VERSION = "3.2.0";
 constexpr int IPC_PORT = 26026;
 constexpr int SCREEN_W = 1440;
 constexpr int SCREEN_H = 1440;
