@@ -15,6 +15,10 @@ final class ContextDecision {
             "nice", "happy", "easy", "hard", "important", "difficult", "different", "fast", "slow");
     private static final Set<String> CLAUSE_START = Set.of("and", "but", "because", "that", "think",
             "know", "guess", "sure", "maybe", "if", "when", "yes", "no", "hope", "said", "say");
+    // A following verb may also name a right ("vote", "choose"). Keep those
+    // readings literal and offer the contraction on the HUD at the third word.
+    private static final Set<String> RIGHT_TO_PREDICATES = Set.of("ask", "think", "suspect",
+            "wonder", "worry", "doubt", "assume", "point", "question", "say", "notice", "hesitate");
     private static final int MARGIN = 4;
     final String raw, alternative, left;
     final int position;
@@ -39,6 +43,9 @@ final class ContextDecision {
     }
 
     boolean canExtend(String next) {
+        if (!extended && head.equals("your") && predicate.equals("right") && next.equalsIgnoreCase("to")) {
+            return true;
+        }
         return !extended && (head.equals("du") || head.equals("ou"))
                 && MODIFIERS.contains(next.toLowerCase(Locale.ROOT));
     }
@@ -69,8 +76,9 @@ final class ContextDecision {
         } else {
             // Possessives inside a noun phrase are much more likely after verbs/prepositions.
             if (!left.isEmpty() && !CLAUSE_START.contains(left.toLowerCase(Locale.ROOT))) literal += 6;
-            if (end && !DEGREE.contains(predicate) && !predicate.equals("only")) proposed += 6;
-            if (predicate.equals("right") && Set.of("about", "to", "that").contains(n)) proposed += 7;
+            if (end && !extended && !DEGREE.contains(predicate) && !predicate.equals("only")) proposed += 6;
+            if (predicate.equals("right") && (extended ? RIGHT_TO_PREDICATES.contains(n)
+                    : n.equals("about") || n.equals("that"))) proposed += 7;
             if (predicate.equals("welcome") && Set.of("my", "to", "back", "here").contains(n)) proposed += 7;
             if (predicate.endsWith("ing")) {
                 if (PREDICATE_TAIL.contains(n)) proposed += 6;

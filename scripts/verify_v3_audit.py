@@ -559,6 +559,10 @@ package android.view.inputmethod;
 public class EditorInfo {
     public static final int IME_FLAG_NO_PERSONALIZED_LEARNING = 0x01000000;
     public int inputType = 0;
+    public static final int IME_MASK_ACTION = 255, IME_FLAG_NO_ENTER_ACTION = 0x40000000;
+    public static final int IME_ACTION_NONE = 1, IME_ACTION_SEND = 4, IME_ACTION_SEARCH = 3;
+    public CharSequence actionLabel;
+    public int actionId;
     public int imeOptions = 0;
     public int initialSelStart = -1;
     public int initialSelEnd = -1;
@@ -596,6 +600,7 @@ public class KeyEvent {
         this.scan = 0;
         this.repeat = repeat;
     }
+    public static KeyEvent changeAction(KeyEvent e, int action) { return e; }
     public int getScanCode() { return scan; }
     public int getKeyCode() { return 0; }
     public int getRepeatCount() { return repeat; }
@@ -753,6 +758,11 @@ class InputConnection {{
         selStart = Math.max(0, Math.min(buf.length(), start));
         cursor = Math.max(0, Math.min(buf.length(), end));
         return true;
+    }}
+    int actions, lastAction;
+    String submitted;
+    boolean performEditorAction(int action) {{
+        actions++; lastAction = action; submitted = buf.toString(); return true;
     }}
     boolean sendKeyEvent(KeyEvent event) {{ return true; }}
     boolean deleteSurroundingText(int before, int after) {{

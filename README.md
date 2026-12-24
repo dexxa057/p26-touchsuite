@@ -1,8 +1,16 @@
-# P26 TouchSuite v3.6.1 — Physical Keyboard & Capacitive Touchpad Suite for Zinwa P26
+# P26 TouchSuite v3.6.2 — Physical Keyboard & Capacitive Touchpad Suite for Zinwa P26
 
 **P26 TouchSuite** unlocks the full BlackBerry Passport experience on the **Zinwa P26** (LineageOS 24 / Android 17): combining its **29-key physical matrix (`QWERTZ` / `QWERTY` / `AZERTY`)** and its **`3232 × 906` capacitive Synaptics touch surface** into a fast, zero-ghost-touch daily keyboard and system-wide 120 Hz trackpad.
 
 > 📥 **Download / Téléchargement :** Grab **`P26TouchSuite.apk`** (and optional **`P26-TouchSuite-Magisk.zip`** for root auto-boot) from the [**Latest GitHub Release**](https://github.com/dexxa057/p26-touchsuite/releases/latest).
+
+### v3.6.2
+
+Entrée valide le mot corrigé et le saut de ligne ensemble dans un champ multiligne. Le clavier attend le mot après « your right to » et préserve « your right to vote ». Six modèles de prédiction hors ligne complètent les règles existantes. Le Swipe filtre les candidats par touches de départ et d’arrivée et par longueur du tracé.
+
+Enter commits a corrected word and its newline together in multiline fields. The keyboard waits for more context after “your right to”, keeping “your right to vote” intact. Six offline prediction models complement the existing rules. Swipe now indexes candidates by start key, end key and path length.
+
+[Mesures et protocole v3.6.2](tests/validation-v362.md) · [Device tests](tests/device/README.md)
 
 ### v3.6.1
 
@@ -14,18 +22,18 @@ The keyboard now waits for context before changing ambiguous words. It preserves
 
 ---
 
-## 🇫🇷 Fonctionnalités principales (v3.6.1)
+## 🇫🇷 Fonctionnalités principales (v3.6.2)
 
 1. **9 Langues cumulables + Interface & Auto-Détection traduites en 9 langues** :
    - Toute l'application, la barre HUD, les dialogues et la tuile Quick Settings s'adaptent automatiquement à la langue système du téléphone (`English` par défaut international + `Français`, `Türkçe`, `Deutsch`, `Español`, `Italiano`, `简体中文`, `한국어`, `日本語`), et pré-activent automatiquement le bon dictionnaire et mode CJK au premier lancement.
-   - **Européennes & Turc (Dictionnaires étendus + Modèle de Langue Contextuel v3.6 — ~910 000 formes + 101 081 transitions N-grammes)** : `🇫🇷 Français` (155 946 mots), `🇬🇧 English` (131 882 mots US+UK), `🇹🇷 Türkçe` (145 000 mots), `🇩🇪 Deutsch` (165 000 mots), `🇪🇸 Español` (165 000 mots), `🇮🇹 Italiano` (150 000 mots) + **correcteur orthographique multilingue simultané intégré (`P26SpellCheckerService`)** éliminant les faux soulignements rouges Android.
+   - **Européennes & Turc (Dictionnaires étendus + Modèle de Langue Contextuel v3.6 — ~910 000 formes + 101 081 transitions de base et 293 392 transitions de corpus)** : `🇫🇷 Français` (155 946 mots), `🇬🇧 English` (131 882 mots US+UK), `🇹🇷 Türkçe` (145 000 mots), `🇩🇪 Deutsch` (165 000 mots), `🇪🇸 Español` (165 000 mots), `🇮🇹 Italiano` (150 000 mots) + **correcteur orthographique multilingue simultané intégré (`P26SpellCheckerService`)** éliminant les faux soulignements rouges Android.
    - **Asiatiques (CJK)** :
      - `🇨🇳 中文` (**Pinyin → Hanzi**, 22 000 entrées + validation directe par `Espace` en mode `拼`).
      - `🇰🇷 한국어` (**Hangul 2-Bulsik `두벌식` temps réel** avec composition syllabique `ㅎ+ㅏ+ㄴ → 한`, retour arrière Jamo par Jamo + romanisation, 21 818 entrées en mode `한`).
      - `🇯🇵 日本語` (**Romaji → Kanji / Hiragana / Katakana** déterministe + dictionnaire 21 958 entrées en mode `あ`).
    - Bascule instantanée entre `ABC`, `拼`, `한` et `あ` via **`Shift + Espace`** ou le bouton dédié sur la barre HUD.
 2. **Frappe mécanique à 2 pouces 100 % pure & sans gestes parasites** :
-   - **Moteur Contextuel Hybride v3.6 (N-grammes 101k + Accords Morpho-Syntaxiques + Décisions différées, actif par défaut, bouton On/Off)** :
+   - **Moteur Contextuel Hybride v3.6 (N-grammes de base et de corpus + Accords Morpho-Syntaxiques + Décisions différées, actif par défaut, bouton On/Off)** :
      - **Accords grammaticaux & morpho-syntaxiques vérifiés par paradigmes** : distinction automatique infinitif `-er` / participe passé `-é/-ée/-és/-ées` / `vous -ez` / imparfait & conditionnel `-ais` vs `-ait` / pluriels nominaux (`je vais mangé → je vais manger`, `il aurais du le corrigé → il aurait dû le corriger`, `j'ai manger → j'ai mangé`, `elle est arrivé → elle est arrivée`, `des probleme → des problèmes`), tout en préservant les formes justes (`j'ai envie`, `je suis arrivée`, `je veux le livre`).
      - **Correction contextuelle et révision de groupes de mots** : corrige `this us → this is`, `tu est → tu es`, `bien sur! → bien sûr!`, `tu es ou → tu es où`, ainsi que `a cote → à côté`, `A demain → À demain`, `des que → dès que`, `la bas → là-bas`, `peut etre → peut-être`, `c est → c'est`, `a apple / a hour → an apple / an hour`, `its working well → it's working well`, `your welcome! → you're welcome!`, `their going home → they're going home`.
      - **Prise en compte du dictionnaire** de mots modernes (`texting`, `chargers`, `wallpapers`), protection du slang/tech (`idk`, `tbh`, `apk`, `adb`, `rtk`, `mdr`, `tkt`), séparation des espaces oubliés & des `V`/`B` voisins de `SPACE` (`thisis → this is`, `thevbest → the best`), complétion tolérante aux fautes (`keyvo → keyboard`), et **annulation atomique immédiate via un seul `⌫`**.
@@ -43,12 +51,12 @@ The keyboard now waits for context before changing ambiguous words. It preserves
 
 ---
 
-## 🇬🇧 Key Features (v3.6.1)
+## 🇬🇧 Key Features (v3.6.2)
 
 - **Full 9-Language UI Localization & First-Launch Auto-Detection**: The entire dashboard, dialogs, HUD toasts, and Quick Settings tile automatically translate to your phone's system language (`EN` universal default + `FR`, `TR`, `DE`, `ES`, `IT`, `ZH`, `KO`, `JA`), and automatically enable your device language's dictionary & CJK input mode on first launch.
 
-- **9 Simultaneously Active Languages (~980,000 Indexed Lexicon Entries + 101,081 Binary N-gram Transitions + Built-in Multilingual `P26SpellCheckerService`)**: Expanded `131k–165k`-word inflected dictionaries for **`EN` (131,882 US+UK words)**, **`FR` (155,946)**, **`TR` (145,000)**, **`DE` (165,000)**, **`ES` (165,000)**, and **`IT` (150,000)** with zero false red spellcheck underlines, plus native physical-keyboard **`ZH` (Pinyin → Hanzi)**, **`KO` (Real-time 2-Bulsik `두벌식` Hangul composition + Romanization)**, and **`JA` (Hepburn/Kunrei Romaji → Kanji/Hiragana/Katakana)** — switch scripts anytime with **`Shift + Space`** or the HUD badge (`ABC / 拼 / 한 / あ`).
-- **Hybrid Contextual Language Model, Morpho-Syntactic Agreement & Deferred Correction Engine v3.6.1 (ON by default, 1-tap On/Off toggle)**:
+- **9 Simultaneously Active Languages (~980,000 Indexed Lexicon Entries + 101,081 Base + 293,392 Corpus Transitions + Built-in Multilingual `P26SpellCheckerService`)**: Expanded `131k–165k`-word inflected dictionaries for **`EN` (131,882 US+UK words)**, **`FR` (155,946)**, **`TR` (145,000)**, **`DE` (165,000)**, **`ES` (165,000)**, and **`IT` (150,000)** with zero false red spellcheck underlines, plus native physical-keyboard **`ZH` (Pinyin → Hanzi)**, **`KO` (Real-time 2-Bulsik `두벌식` Hangul composition + Romanization)**, and **`JA` (Hepburn/Kunrei Romaji → Kanji/Hiragana/Katakana)** — switch scripts anytime with **`Shift + Space`** or the HUD badge (`ABC / 拼 / 한 / あ`).
+- **Hybrid Contextual Language Model, Morpho-Syntactic Agreement & Deferred Correction Engine v3.6.2 (ON by default, 1-tap On/Off toggle)**:
   - **101,081-Transition Quantized Binary N-gram LM + Number-Agreed Next-Word Predictions** (`ngrams_v36.bin`; e.g. `keyboard → is` vs `keyboards → are`, `maison → est` vs `maisons → sont`).
   - **Contextual Real-Word Error Decoding & Deferred Corrections**: Fixes `this us → this is`, `a apple / a hour → an apple / an hour` (preserving `a user`), `its working well → it's working well` (preserving `its battery`), `your welcome! → you're welcome!` (preserving `your phone`), `their going home → they're going home` (preserving `their house`), `don t → don't`, plus full French paradigm-verified agreement (`je vais mangé → je vais manger`, `il aurais du le corrigé → il aurait dû le corriger`, `elle est arrivé → elle est arrivée`, `des probleme → des problèmes`, `a cote → à côté`, `des que → dès que`, `peut etre → peut-être`).
   - **Dictionary checks** for existing words (`texting`, `chargers`, `keyboards`, `wallpapers`) + **Protected Slang & Tech Set** (`idk`, `tbh`, `ngl`, `apk`, `adb`, `rtk`, `pkb`, `zinwa`).
@@ -94,4 +102,6 @@ Outputs are generated in `dist/`:
 
 ## 📄 License
 
-Released under the [MIT License](LICENSE).
+The code is released under the [MIT License](LICENSE).
+
+The six `lm_*.bin` models contain aggregated, quantized statistics derived from [Tatoeba](https://en.wiki.tatoeba.org/articles/show/using-the-tatoeba-corpus) sentences. See [contributors, changes and source checksums](android/assets/TATOEBA.txt) and the [CC BY 2.0 FR license](https://creativecommons.org/licenses/by/2.0/fr/).

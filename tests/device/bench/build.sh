@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Package the release's actual DEX and language assets under an isolated test UID.
+set -euo pipefail
+src="$(cd "$(dirname "$0")" && pwd)"
+root="$(cd "$src/../../.." && pwd)"
+apk="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+out="${2:?Temporary output directory required}"
+export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home}"
+export PATH="$JAVA_HOME/bin:$PATH"
+sdk="${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}"
+bt="$sdk/build-tools/35.0.0"
+lib="$sdk/platforms/android-35/android.jar"
+mkdir -p "$out"
+cd "$out"
+tmp="$(mktemp -d "$PWD/bench.XXXXXXXX")"
+if ! test -f signing.jks; then
+    keytool -genkeypair -keystore signing.jks -storepass testonly -keypass testonly -alias validation \
+        -keyalg RSA -keysize 2048 -validity 2 -dname CN=P26Test >/dev/null 2>&1
+fi
+cd "$tmp"
+mkdir gen classes
+"$bt/apksigner" verify "$apk"
+unzip -q "$apk" 'assets/*' -x 'assets/p26-touchd'
+"$bt/aapt2" compile --dir "$root/android/res" -o res.zip
+"$bt/aapt2" link -I "$lib" --manifest "$root/android/AndroidManifest.xml" --java gen -o api.apk res.zip
+# Compile against the current Java signatures. Only Measure goes into the benchmark DEX.
+javac --release 11 -encoding UTF-8 -cp "$lib" -d classes "$src/Measure.java" \
+    "$root"/android/src/com/zinwa/p26touch/*.java gen/com/zinwa/p26touch/R.java
+"$bt/d8" --min-api 33 --lib "$lib" --classpath classes --output . classes/local/p26/benchmark/Measure.class
+"$bt/aapt2" link -I "$lib" --manifest "$src/AndroidManifest.xml" -A assets -o tmp.apk
+unzip -p "$apk" classes.dex > classes2.dex
+zip -q tmp.apk classes.dex classes2.dex
+"$bt/zipalign" -f -p 4 tmp.apk aligned.apk
+"$bt/apksigner" sign --ks ../signing.jks --ks-pass pass:testonly --out ../benchmark.apk aligned.apk
+unzip -p ../benchmark.apk classes2.dex | cmp - classes2.dex
+"$bt/aapt2" dump permissions ../benchmark.apk

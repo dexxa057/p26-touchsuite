@@ -39,7 +39,9 @@ public class Editing {
             start("your right about ");
             expect("Your right about ");
             start("your right to ");
-            expect("You're right to ");
+            expect("Your right to ");
+            type("ask ");
+            expect("You're right to ask ");
             start("your right about");
             center("You're right about", false);
             ime.onPickPrediction(1, ime.hudView.getCandidateAt(1));
@@ -66,6 +68,41 @@ public class Editing {
         }
         Prefs.layout = PassportLayout.LAYOUT_QWERTZ;
         Prefs.swapYz = true;
+        start("your right to ");
+        expect("Your right to ");
+        center("You're right to", false);
+        type("vote matters ");
+        expect("Your right to vote matters ");
+        start("your right to privacy matters ");
+        expect("Your right to privacy matters ");
+        start("your right to choose is protected ");
+        expect("Your right to choose is protected ");
+        start("your right to ask ");
+        expect("You're right to ask ");
+        back();
+        expect("Your right to ask");
+        info.inputType |= InputType.TYPE_TEXT_FLAG_MULTI_LINE;
+        info.imeOptions = EditorInfo.IME_FLAG_NO_ENTER_ACTION | EditorInfo.IME_ACTION_SEND;
+        for (String[] row : new String[][]{{"tu es la","Tu es là"},{"tu es la ","Tu es là"},
+                {"your right","You're right"},{"bonjout","Bonjour"},{"bien sur","Bien sûr"}}) {
+            start(row[0]);
+            check(ime.onKeyDown(KeyEvent.KEYCODE_ENTER, new KeyEvent(28)), "Enter must be consumed");
+            check(ime.onKeyUp(KeyEvent.KEYCODE_ENTER, new KeyEvent(28)), "Enter up leaked");
+            expect(row[1]+"\n");
+            check(ime.conn.actions==0, "unexpected send");
+        }
+        info.inputType = InputType.TYPE_CLASS_TEXT;
+        for (int action : new int[]{EditorInfo.IME_ACTION_SEND, EditorInfo.IME_ACTION_SEARCH}) {
+            info.imeOptions = action;
+            start("bonjout");
+            int count = ime.conn.actions;
+            ime.onKeyDown(KeyEvent.KEYCODE_ENTER, new KeyEvent(28));
+            ime.onKeyUp(KeyEvent.KEYCODE_ENTER, new KeyEvent(28));
+            expect("Bonjour");
+            check(ime.conn.actions==count+1 && ime.conn.lastAction==action
+                    && "Bonjour".equals(ime.conn.submitted), "incorrect editor action");
+        }
+        info.imeOptions = 0;
         start("your right");
         center("You're right", false);
         type(" ");

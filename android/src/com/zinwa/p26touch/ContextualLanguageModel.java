@@ -57,8 +57,12 @@ public final class ContextualLanguageModel {
     }
 
     public static ContextualLanguageModel load(Context ctx) {
+        return load(ctx, ASSET_FILE);
+    }
+
+    static ContextualLanguageModel load(Context ctx, String asset) {
         if (ctx == null) return EMPTY;
-        try (InputStream raw = ctx.getAssets().open(ASSET_FILE);
+        try (InputStream raw = ctx.getAssets().open(asset);
              DataInputStream in = new DataInputStream(new BufferedInputStream(raw, 32768))) {
             byte[] hdr = new byte[8];
             in.readFully(hdr);

@@ -90,6 +90,9 @@ public final class P26InputMethodService extends InputMethodService
     private boolean isNumericOnly = false;
     private boolean isUriOrEmail = false;
     private boolean isMultiLineField = false;
+    private boolean consumedEnter;
+    private int enterAction;
+    private boolean enterInsertsLine;
     private boolean predictionsAllowed = false;
     private boolean transformsAllowed = false;
     private boolean learningAllowed = false;
@@ -390,6 +393,13 @@ public final class P26InputMethodService extends InputMethodService
         isMultiLineField = (cls == InputType.TYPE_CLASS_TEXT
                 && (inputType & (InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE)) != 0);
 
+        boolean noAction = (imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0;
+        int action = imeOptions & EditorInfo.IME_MASK_ACTION;
+        enterAction = noAction || action == EditorInfo.IME_ACTION_NONE ? 0 : action;
+        if (!noAction && attribute != null && attribute.actionLabel != null && attribute.actionId != 0) {
+            enterAction = attribute.actionId;
+        }
+        enterInsertsLine = (inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0 && enterAction == 0;
         boolean incognito = (imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
 
         predictionsAllowed = editorActive && !isSensitiveField && !isNumericOnly;
@@ -925,18 +935,40 @@ public final class P26InputMethodService extends InputMethodService
         }
 
         if (keyCode == KeyEvent.KEYCODE_ENTER) {
-            if (currentWord.length() == 0) finishPendingClause(ic, "");
-            if (predictionsAllowed && !isSensitiveField && currentWord.length() >= 1) {
+            if (event.getRepeatCount() > 0 && consumedEnter) return true;
+            consumedEnter = false;
+            // Do not race an editor-dispatched Enter against asynchronous delete/commit
+            // calls. A corrected word and its newline go in the same commitText.
+            boolean edited = false;
+            String delimiter = enterInsertsLine ? "\n" : "";
+            if (currentWord.length() == 0) {
+                edited = finishPendingClause(ic, delimiter);
+            } else if (predictionsAllowed && !isSensitiveField) {
                 SentenceCtx ctx = readSentenceContext();
                 String typed = currentWord.toString();
-                if (!commitAutoCorrectedBoundary(ic, ctx, typed, "")) {
-                    recordLearningIfAllowed(ctx, typed);
-                }
+                edited = commitAutoCorrectedBoundary(ic, ctx, typed, delimiter);
+                if (!edited) recordLearningIfAllowed(ctx, typed);
             }
             currentWord.setLength(0);
-            expectedSelEnd = -1;
             lastInsertWasAutoGlide = false;
+            cancelRevision();
             setOneShotShift();
+            if (edited) {
+                consumedEnter = true;
+                if (!enterInsertsLine) {
+                    expectedSelEnd = -1;
+                    // Submit on the same connection, after the corrected text. Preserve
+                    // the physical key for editors without a declared action.
+                    if (enterAction == 0 || !ic.performEditorAction(enterAction)) {
+                        ic.sendKeyEvent(event);
+                        ic.sendKeyEvent(KeyEvent.changeAction(event, KeyEvent.ACTION_UP));
+                    }
+                } else {
+                    refreshPredictions();
+                }
+                return true;
+            }
+            expectedSelEnd = -1;
         }
 
         cancelRevision();
@@ -945,6 +977,10 @@ public final class P26InputMethodService extends InputMethodService
 
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_ENTER && consumedEnter) {
+            consumedEnter = false;
+            return true;
+        }
         int lpId = event.getScanCode() != 0 ? event.getScanCode() : keyCode;
         if (lpId == longPressCapitalizedKeyCode) {
             longPressCapitalizedKeyCode = -1;

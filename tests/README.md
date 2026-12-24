@@ -1,4 +1,8 @@
-# Validation de P26 TouchSuite v3.6.1
+# Validation de P26 TouchSuite
+
+[Résultats et protocole de la v3.6.2](validation-v362.md) · [Banc de frappe sur appareil](device/README.md)
+
+## Historique de la v3.6.1
 
 Le banc rejoue des frappes physiques avec le décodeur Java, les méthodes de saisie extraites du service et des doublures Android. Les scénarios utilisent un éditeur vide, un espace final et une comparaison exacte après retrait des espaces de fin. Les tests de qualité utilisent QWERTZ et désactivent l’apprentissage. La suite d’édition vérifie aussi QWERTY et AZERTY.
 

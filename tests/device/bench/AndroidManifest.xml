@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.p26.benchmark">
+    <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
+    <application android:testOnly="true" android:allowBackup="false" android:label="P26 • Benchmark"/>
+    <instrumentation android:name=".Measure" android:targetPackage="local.p26.benchmark"/>
+</manifest>

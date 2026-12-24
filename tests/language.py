@@ -88,7 +88,8 @@ def check(work):
         f.writelines("holdout-" + line + "\n" for line in holdout)
     for size in ([101081] if "--holdout-only" in sys.argv else [0, 101081]):
         if size:
-            (assets/"ngrams_v36.bin").symlink_to(source/"ngrams_v36.bin")
+            for model in source.glob("*.bin"):
+                (assets/model.name).symlink_to(model)
         for mask, lang in [(1,"fr"), (2,"en"), (3,"fr,en"), (4,"tr"), (7,"mix,tech")]:
             if "--holdout-only" in sys.argv and mask not in (1,2):
                 continue
