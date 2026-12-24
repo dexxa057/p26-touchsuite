@@ -871,6 +871,7 @@ class P26InputMethodService extends BaseIme implements IpcClient.Listener, HudCa
     InputConnection conn = new InputConnection();
     InputConnection getCurrentInputConnection() {{ return conn; }}
     void refreshImeWindowChrome() {{}}
+    void syncImeSubtypeIfIdle() {{}}
     void hapticClick() {{}}
     void hapticTick(int ms) {{}}
 {ime_fields}
@@ -1327,7 +1328,41 @@ public class TestV3 {{
         typeAsciiPhrase(s, "bonjout ");
         assertEq(s.conn.buf.toString(), "bonjout ", "Zero auto-correction inside password fields");
 
-        // 5f. v3.5.1 French 2-letter neighbor slips ("cq" -> "ça", "jw" -> "je", "tz" -> "tu"), Whitelist, Elisions, Hyphens, Enter-AutoCorrect & Slang
+        // 5f. v3.5.2 French "Je suis a la maison mais tou" -> "Je suis à la maison mais toi", verb "a" preservation, 2-letter slips & SpellChecker
+        s.conn.reset("");
+        s.onStartInput(norm, false);
+        typeAsciiPhrase(s, "je suis a la maison mais tou ");
+        assertEq(s.conn.buf.toString(), "Je suis à la maison mais toi ",
+                "Exact user phrase: 'Je suis a la maison mais tou' -> 'Je suis à la maison mais toi'");
+
+        // Verify verb avoir ("Il a faim", "Elle a dit", "Il y a", "Il nous a vu") is NEVER corrupted into "à", while "Il est a" / "Je vais a" become "à"!
+        s.conn.reset("");
+        s.onStartInput(norm, false);
+        typeAsciiPhrase(s, "il a faim et il y a du pain ");
+        assertEq(s.conn.buf.toString(), "Il a faim et il y a du pain ",
+                "Verb 'avoir' ('il a', 'il y a') preserved untouched");
+
+        s.conn.reset("");
+        s.onStartInput(norm, false);
+        typeAsciiPhrase(s, "il nous a dit ");
+        assertEq(s.conn.buf.toString(), "Il nous a dit ",
+                "Object pronoun + verb 'avoir' ('il nous a dit') preserved untouched");
+
+        s.conn.reset("");
+        s.onStartInput(norm, false);
+        typeAsciiPhrase(s, "je vais a paris ");
+        assertEq(s.conn.buf.toString(), "Je vais à Paris ",
+                "Movement verb 'je vais a paris' -> 'Je vais à Paris'");
+
+        // Multilingual SpellChecker validation: zero false red underlines on French, elisions, hyphens, slang & Mes Mots!
+        for (String validTok : new String[]{{"Je", "suis", "à", "la", "maison", "mais", "toi", "l'école", "aujourd'hui", "peut-être", "mdr", "tkt", "zaztest"}}) {{
+            assertEq(d.isSpellCheckValidWord(validTok), true, "SpellChecker valid token: " + validTok);
+        }}
+        assertEq(d.isSpellCheckValidWord("bonjout"), false, "SpellChecker flags genuine typo 'bonjout'");
+        if (d.suggestSpellCheck("bonjout", 3).length == 0 || !"bonjour".equals(d.suggestSpellCheck("bonjout", 3)[0])) {{
+            throw new AssertionError("SpellChecker expected top suggestion 'bonjour' for 'bonjout'");
+        }}
+
         s.conn.reset("");
         s.onStartInput(norm, false);
         typeAsciiPhrase(s, "cq va jw tz palce ok cc cv ");

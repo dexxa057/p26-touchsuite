@@ -23,7 +23,9 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.ExtractedText;
 import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.view.inputmethod.InputMethodSubtype;
 import android.widget.FrameLayout;
 import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;
@@ -54,6 +56,7 @@ public final class P26InputMethodService extends InputMethodService
         if (svc != null && svc.hudView != null) {
             svc.hudView.post(() -> {
                 svc.syncScriptState();
+                svc.syncImeSubtypeIfIdle();
                 svc.refreshImeWindowChrome();
                 svc.refreshPredictions();
             });
@@ -410,6 +413,7 @@ public final class P26InputMethodService extends InputMethodService
 
         applyInputPolicy(attribute);
         syncScriptState();
+        syncImeSubtypeIfIdle();
         IpcClient.get().sendImeState(editorActive, glideAllowed, isSensitiveField);
 
         if (hudView != null) {
@@ -875,6 +879,7 @@ public final class P26InputMethodService extends InputMethodService
                     currentWord.setLength(0);
                     lastSpaceKeyUpMs = now;
                     lastInsertWasAutoGlide = false;
+                    syncImeSubtypeIfIdle();
                     refreshPredictions();
                     return true;
                 }
@@ -884,6 +889,7 @@ public final class P26InputMethodService extends InputMethodService
             currentWord.setLength(0);
             lastSpaceKeyUpMs = transformsAllowed ? now : 0;
             lastInsertWasAutoGlide = false;
+            syncImeSubtypeIfIdle();
             refreshPredictions();
             return true;
         }
@@ -1738,6 +1744,58 @@ public final class P26InputMethodService extends InputMethodService
         } catch (Exception ignored) {
             hapticTick(18);
         }
+    }
+
+    /**
+     * Keeps Android's active InputMethodSubtype locale synced with the user's active P26 TouchSuite
+     * language (e.g. fr_FR when typing French, en_US when typing English) so Android's system spellchecker
+     * never underlines valid words in the wrong language.
+     */
+    void syncImeSubtypeIfIdle() {
+        if (!editorActive || isSensitiveField || currentWord.length() > 0 || decoder == null) return;
+        try {
+            int langIdx = decoder.getPreferredSpellLangIdx(this);
+            if (langIdx < 0 || langIdx >= Prefs.LANG_CODES.length) return;
+            String targetLang = Prefs.LANG_CODES[langIdx];
+
+            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm == null) return;
+            InputMethodSubtype cur = imm.getCurrentInputMethodSubtype();
+            if (cur != null && subtypeMatchesLang(cur, targetLang)) {
+                return;
+            }
+            String myPkg = getPackageName();
+            for (InputMethodInfo imi : imm.getEnabledInputMethodList()) {
+                if (myPkg.equals(imi.getPackageName())) {
+                    for (int i = 0, n = imi.getSubtypeCount(); i < n; i++) {
+                        InputMethodSubtype sub = imi.getSubtypeAt(i);
+                        if (subtypeMatchesLang(sub, targetLang)) {
+                            switchInputMethod(imi.getId(), sub);
+                            return;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static boolean subtypeMatchesLang(InputMethodSubtype sub, String langCode) {
+        if (sub == null || langCode == null) return false;
+        String tag = sub.getLanguageTag();
+        if (tag != null && !tag.isEmpty()) {
+            String low = tag.toLowerCase(java.util.Locale.ROOT);
+            if (low.equals(langCode) || low.startsWith(langCode + "-") || low.startsWith(langCode + "_")) {
+                return true;
+            }
+        }
+        @SuppressWarnings("deprecation")
+        String loc = sub.getLocale();
+        if (loc != null && !loc.isEmpty()) {
+            String low = loc.toLowerCase(java.util.Locale.ROOT);
+            return low.equals(langCode) || low.startsWith(langCode + "_");
+        }
+        return false;
     }
 
     private void hapticTick(int ms) {

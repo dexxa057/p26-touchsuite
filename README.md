@@ -1,4 +1,4 @@
-# P26 TouchSuite v3.5.1 — Physical Keyboard & Capacitive Touchpad Suite for Zinwa P26
+# P26 TouchSuite v3.5.2 — Physical Keyboard & Capacitive Touchpad Suite for Zinwa P26
 
 **P26 TouchSuite** unlocks the full BlackBerry Passport experience on the **Zinwa P26** (LineageOS 24 / Android 17): combining its **29-key physical matrix (`QWERTZ` / `QWERTY` / `AZERTY`)** and its **`3232 × 906` capacitive Synaptics touch surface** into a fast, zero-ghost-touch daily keyboard and system-wide 120 Hz trackpad.
 
@@ -6,7 +6,7 @@
 
 ---
 
-## 🇫🇷 Fonctionnalités principales (v3.5.1)
+## 🇫🇷 Fonctionnalités principales (v3.5.2)
 
 1. **9 Langues cumulables + Interface & Auto-Détection traduites en 9 langues** :
    - Toute l'application, la barre HUD, les dialogues et la tuile Quick Settings s'adaptent automatiquement à la langue système du téléphone (`English` par défaut international + `Français`, `Türkçe`, `Deutsch`, `Español`, `Italiano`, `简体中文`, `한국어`, `日本語`), et pré-activent automatiquement le bon dictionnaire et mode CJK au premier lancement.
@@ -32,7 +32,7 @@
 
 ---
 
-## 🇬🇧 Key Features (v3.5.1)
+## 🇬🇧 Key Features (v3.5.2)
 
 - **Full 9-Language UI Localization & First-Launch Auto-Detection**: The entire dashboard, dialogs, HUD toasts, and Quick Settings tile automatically translate to your phone's system language (`EN` universal default + `FR`, `TR`, `DE`, `ES`, `IT`, `ZH`, `KO`, `JA`), and automatically enable your device language's dictionary & CJK input mode on first launch.
 

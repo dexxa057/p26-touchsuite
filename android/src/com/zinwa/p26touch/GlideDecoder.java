@@ -88,6 +88,44 @@ public final class GlideDecoder {
         "dell'", "nell'", "all'", "sull'", "dall'", "un'"
     ));
 
+    /**
+     * French words after which 3rd-person singular verb "a" (avoir) is grammatically impossible,
+     * so lowercase typed "a" is unambiguously the preposition "à" (e.g. "Je suis à la maison", "Il est à Paris").
+     * Never includes subject/object pronouns ("il", "elle", "on", "qui", "y", "nous", "vous", "lui", "leur").
+     */
+    private static final Set<String> FR_PREPOSITION_A_TRIGGERS = new HashSet<>(Arrays.asList(
+        "suis", "es", "est", "c'est", "n'est", "s'est", "sommes", "êtes", "etes", "sont",
+        "étais", "etais", "était", "etait", "c'était", "n'était", "étions", "étiez", "étaient", "etaient",
+        "serai", "seras", "sera", "serons", "serez", "seront", "serais", "serait", "sois", "soit", "soyons", "soyez",
+        "vais", "vas", "allons", "allez", "vont", "allais", "allait", "allaient", "irai", "iras", "ira",
+        "aller", "allé", "allée", "allés", "allées",
+        "viens", "vient", "venons", "venez", "viennent", "venu", "venue", "venus", "venues", "venir",
+        "pars", "part", "partons", "partez", "partent", "parti", "partie", "partir",
+        "arrive", "arrives", "arrivons", "arrivez", "arrivent", "arrivé", "arrivée", "arriver",
+        "reste", "restes", "restons", "restez", "restent", "resté", "restée", "rester",
+        "habite", "habites", "habitons", "habitez", "habitent", "habité", "habiter",
+        "rentre", "rentres", "rentrons", "rentrez", "rentrent", "rentré", "rentrée", "rentrer",
+        "passe", "passes", "passons", "passez", "passent", "passé", "passée", "passer",
+        "ai", "j'ai", "as", "avons", "avez", "ont", "avais", "avait", "avaient", "aurai", "aurais", "aurait",
+        "fais", "faites", "font", "peux", "peut", "peuvent", "veux", "veut", "veulent",
+        "dois", "doit", "doivent", "sais", "sait", "savent", "vois", "voit", "voient", "faut",
+        "travaille", "travailles", "travaillons", "travaillez", "travaillent", "travaillé", "travailler",
+        "commence", "commences", "commençons", "commencez", "commencent", "commencé", "commencer",
+        "continue", "continues", "continuons", "continuez", "continuent", "continué", "continuer",
+        "pense", "penses", "pensons", "pensez", "pensent", "pensé", "penser",
+        "parle", "parles", "parlons", "parlez", "parlent", "parlé", "parler",
+        "réponds", "reponds", "répond", "repond", "répondu", "repondu", "répondre",
+        "demande", "demandes", "demandé", "demander", "cherche", "cherches", "cherché", "chercher",
+        "sert", "servent", "servi", "servir", "joue", "joues", "joué", "jouer", "aide", "aidé", "aider",
+        "tiens", "tient", "tenu", "apprends", "apprend", "appris", "réussi", "reussi",
+        "prêt", "pret", "prête", "prete", "prêts", "prets", "prêtes", "pretes",
+        "habitué", "habitue", "habituée", "obligé", "oblige", "pareil",
+        "grâce", "grace", "quant", "face", "suite", "rapport", "contrairement", "conformément", "jusqu",
+        "demain", "hier", "aujourd'hui", "bientôt", "bientot", "tard", "tôt", "tot",
+        "maintenant", "toujours", "encore", "déjà", "deja", "pas", "plus", "rien", "jamais",
+        "merci", "bonjour", "bonsoir", "salut", "coucou", "bravo", "attention", "bienvenue", "rendez-vous"
+    ));
+
     static int computeCharMask(String ascii) {
         int m = 0;
         for (int i = 0, n = ascii.length(); i < n; i++) {
@@ -538,6 +576,7 @@ public final class GlideDecoder {
             "silvousplait", "s'il vous plaît", "aplus", "à plus", "abientot", "à bientôt",
             // High-frequency French typos (including 2-letter physical neighbor slips like cq/cs/xa -> ça)
             "ca", "ça", "cq", "ça", "cs", "ça", "xa", "ça",
+            "dou", "d'où", "d'ou", "d'où", "jusqu'ou", "jusqu'où",
             "palce", "place", "plcae", "place",
             "bonjout", "bonjour", "bonjur", "bonjour", "mreci", "merci", "mercii", "merci",
             "bientot", "bientôt", "plutot", "plutôt", "deja", "déjà", "tres", "très",
@@ -2567,6 +2606,19 @@ public final class GlideDecoder {
                     && (ctxLangIdx == 1 || enabledLatinMask == Prefs.LANG_EN)) {
                 return "I";
             }
+            if ("a".equals(normTyped) && !atSentenceStart && ctxLangIdx == 0
+                    && (enabledLatinMask & Prefs.LANG_FR) != 0) {
+                String p1 = normalizeContextKey(cleanToken(prev1));
+                if (!p1.isEmpty()) {
+                    if (FR_PREPOSITION_A_TRIGGERS.contains(p1)) {
+                        return "à";
+                    }
+                    List<String> exp = collectExpectedContinuations(snap, prev2, prev1, 0);
+                    if (exp.contains("à") && !exp.contains("a")) {
+                        return "à";
+                    }
+                }
+            }
             return null;
         }
 
@@ -2765,6 +2817,117 @@ public final class GlideDecoder {
             return out.equals(typed) ? null : out;
         }
         return null;
+    }
+
+    /** Returns the best active language index (0..8) to advertise to Android's InputMethodSubtype / SpellChecker. */
+    public int getPreferredSpellLangIdx(Context ctx) {
+        int mask = snapshot.langMask;
+        if (mask == 0) mask = Prefs.getEnabledLangsMask(ctx);
+        int last = this.lastDetectedLangIdx;
+        if (last >= 0 && last < Prefs.LANG_COUNT && (mask & (1 << last)) != 0) {
+            return last;
+        }
+        String sysLang = Locale.getDefault().getLanguage();
+        if (sysLang != null) {
+            int sysIdx = langCodeToIdx(sysLang);
+            if (sysIdx >= 0 && (mask & (1 << sysIdx)) != 0) {
+                return sysIdx;
+            }
+        }
+        return firstEnabledLangIdx(mask);
+    }
+
+    /**
+     * Simultaneous multilingual word validator for P26SpellCheckerService:
+     * Recognizes words across ALL user-enabled dictionaries (131k-165k/lang), personal "Mes Mots",
+     * contractions/elisions, compound hyphens, and protected chat/tech slang without false red underlines.
+     */
+    public boolean isSpellCheckValidWord(String rawWord) {
+        if (!ready || rawWord == null || rawWord.length() <= 1) return true;
+        if (CjkEngine.containsCjkOrHangul(rawWord)) return true;
+
+        int letters = 0;
+        boolean allUpper = true;
+        for (int i = 0, n = rawWord.length(); i < n; i++) {
+            char c = rawWord.charAt(i);
+            if (Character.isDigit(c) || c == '@' || c == '/' || c == '.') return true;
+            if (Character.isLetter(c)) {
+                letters++;
+                if (!Character.isUpperCase(c)) allUpper = false;
+            } else if (c != '\'' && c != '’' && c != '-') {
+                return true;
+            }
+        }
+        if (letters <= 1 || allUpper) return true;
+
+        final DictSnapshot snap = this.snapshot;
+        int activeLatin = snap.langMask & Prefs.LANG_LATIN_MASK;
+        if (activeLatin == 0) return true;
+
+        String norm = rawWord.replace('’', '\'');
+        String lower = norm.toLowerCase(Locale.ROOT);
+
+        synchronized (personalLock) {
+            if (personalEntries.containsKey(lower)) return true;
+        }
+        if (PROTECTED_SLANG.contains(lower)) return true;
+        if ((knownWordMask(snap, lower) & activeLatin) != 0) return true;
+
+        int apos = lower.indexOf('\'');
+        if (apos > 0 && apos < lower.length() - 1) {
+            if (lower.endsWith("'s") && lower.length() >= 4 && (activeLatin & Prefs.LANG_EN) != 0) {
+                String stem = lower.substring(0, lower.length() - 2);
+                if ((knownWordMask(snap, stem) & activeLatin) != 0
+                        || Character.isUpperCase(norm.charAt(0))) {
+                    return true;
+                }
+            }
+            String head = lower.substring(0, apos + 1);
+            if (ELISION_PREFIXES.contains(head)) {
+                String tail = lower.substring(apos + 1);
+                if (isSpellCheckValidWord(tail)) return true;
+            }
+        }
+
+        int hyph = lower.indexOf('-');
+        if (hyph > 0 && hyph < lower.length() - 1) {
+            String[] parts = norm.split("-");
+            boolean allValid = true;
+            for (String p : parts) {
+                if (!p.isEmpty() && !isSpellCheckValidWord(p)) {
+                    allValid = false;
+                    break;
+                }
+            }
+            if (allValid) return true;
+        }
+        return false;
+    }
+
+    /** Produces up to maxSuggestions replacement candidates for Android's tap-to-correct spellchecker popup. */
+    public String[] suggestSpellCheck(String rawWord, int maxSuggestions) {
+        if (!ready || rawWord == null || rawWord.isEmpty() || maxSuggestions <= 0) {
+            return new String[0];
+        }
+        LinkedHashSet<String> out = new LinkedHashSet<>();
+        String direct = autoCorrectWord(rawWord, "", "", false, false);
+        if (direct != null && !direct.isEmpty() && !direct.equals(rawWord)) {
+            out.add(direct);
+        }
+        if (out.size() < maxSuggestions) {
+            List<String> prefs = predictPrefix(rawWord, "", "", false);
+            int[] order = {1, 0, 2};
+            for (int idx : order) {
+                if (out.size() >= maxSuggestions) break;
+                if (idx < prefs.size()) {
+                    String c = prefs.get(idx);
+                    if (c != null && !c.isEmpty() && !c.equals(rawWord)) {
+                        out.add(c);
+                    }
+                }
+            }
+        }
+        return out.toArray(new String[0]);
     }
 
     public String getActiveLangsSummary() {
