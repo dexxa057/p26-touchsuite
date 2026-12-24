@@ -975,6 +975,8 @@ public class TestV3 {{
                 {{"probaly", "probably"}}, {{"realy", "really"}}, {{"rember", "remember"}},
                 {{"succesful", "successful"}}, {{"suprise", "surprise"}}, {{"unfortunatly", "unfortunately"}},
                 {{"writting", "writing"}}, {{"beutiful", "beautiful"}}, {{"improtant", "important"}},
+                // 2-letter physical-keyboard neighbor & transposition typos
+                {{"ut", "it"}}, {{"fo", "of"}}, {{"palce", "place"}},
                 // Canonical English casing & camelCase brands
                 {{"monday", "Monday"}}, {{"english", "English"}}, {{"android", "Android"}}, {{"iphone", "iPhone"}}
             }};
@@ -1003,7 +1005,8 @@ public class TestV3 {{
                 "texting", "chargers", "keyboards", "wallpapers", "biking", "screenshots",
                 "touchpad", "autocorrect", "unbelievable", "scrolling", "trackpad", "typing",
                 "dictionary", "friend's", "brother's", "you've", "don't", "open-source", "well-known",
-                // Protected chat slang & P26/Android tech terms
+                // Protected chat slang & P26/Android tech terms (including 2-char ok/yo/tv/pc/vs/um/uh)
+                "ok", "yo", "tv", "pc", "vs", "um", "uh", "ha", "ah",
                 "lol", "lmao", "idk", "tbh", "btw", "omg", "brb", "ngl", "imo", "smh",
                 "pls", "plz", "thx", "nvm", "yup", "nope",
                 "apk", "adb", "rtk", "pkb", "bb10", "zinwa", "qwertz", "qwerty", "azerty", "magisk",
@@ -1017,11 +1020,23 @@ public class TestV3 {{
                 }}
             }}
 
-            // Verify German noun capitalization works in German context WITHOUT leaking "Hand" into English above!
+            // Verify German noun capitalization + Turkish/Spanish accent restoration in 6-lang mode!
             if (maskVal == 63) {{
                 assertEq(d.autoCorrectWord("haus", "ich", "habe", false), "Haus", "DE noun capitalization haus -> Haus");
                 assertEq(d.autoCorrectWord("hand", "meine", "linke", false), "Hand", "DE noun capitalization hand -> Hand in DE context");
+                assertEq(d.autoCorrectWord("tesekkur", "merhaba", "cok", false), "teşekkür", "TR tesekkur -> teşekkür");
+                assertEq(d.autoCorrectWord("anos", "muchas", "gracias", false), "años", "ES anos -> años");
+                assertEq(d.autoCorrectWord("ut", "this", "is", false), "it", "Bilingual 'this is ut' -> 'it'");
+                assertEq(d.autoCorrectWord("cq", "est", "tout", false), "ça", "Bilingual 'cq' -> 'ça'");
             }}
+
+            // Context-sensitive 2-letter disambiguation ("this is ut" -> "it", "this si" -> "is" vs "we think si" -> "so", "want ti/ot" -> "to" vs "we think ti" -> "it"!)
+            assertEq(d.autoCorrectWord("ut", "this", "is", false), "it", "EN 'this is ut' -> 'it'");
+            assertEq(d.autoCorrectWord("si", "", "this", false), "is", "EN 'this si' -> 'is'");
+            assertEq(d.autoCorrectWord("si", "we", "think", false), "so", "EN 'we think si' -> 'so'");
+            assertEq(d.autoCorrectWord("ot", "i", "want", false), "to", "EN 'I want ot' -> 'to'");
+            assertEq(d.autoCorrectWord("ti", "i", "want", false), "to", "EN 'I want ti' -> 'to'");
+            assertEq(d.autoCorrectWord("ti", "we", "think", false), "it", "EN 'we think ti' -> 'it'");
 
             // Mid-word typo-tolerant prefix completions for Flick-Up!
             List<String> pKeyvo = d.predictPrefix("keyvo", "on", "the", false);
@@ -1312,7 +1327,26 @@ public class TestV3 {{
         typeAsciiPhrase(s, "bonjout ");
         assertEq(s.conn.buf.toString(), "bonjout ", "Zero auto-correction inside password fields");
 
-        // 5f. v3.5.0 French Whitelist, Elisions (intra-word apostrophe via onFnKey!), Hyphens, Space/V-B Splits & Slang Protection
+        // 5f. v3.5.1 French 2-letter neighbor slips ("cq" -> "ça", "jw" -> "je", "tz" -> "tu"), Whitelist, Elisions, Hyphens, Enter-AutoCorrect & Slang
+        s.conn.reset("");
+        s.onStartInput(norm, false);
+        typeAsciiPhrase(s, "cq va jw tz palce ok cc cv ");
+        assertEq(s.conn.buf.toString(), "Ça va je tu place ok cc cv ",
+                "2-letter physical neighbor slips (cq->ça, jw->je, tz->tu on QWERTZ), palce->place & 2-char slang protection");
+
+        // Final-word Auto-Correct on Enter (KEYCODE_ENTER) and comma (onFnKey 50 -> ',')!
+        s.conn.reset("");
+        s.onStartInput(norm, false);
+        typeAsciiPhrase(s, "cq");
+        s.onFnKey(50); // ',' on M key
+        assertEq(s.conn.buf.toString(), "Ça,", "Comma immediately auto-corrects 2-letter 'cq,' -> 'Ça,'");
+
+        s.conn.reset("");
+        s.onStartInput(norm, false);
+        typeAsciiPhrase(s, "cest cq");
+        s.onKeyDown(KeyEvent.KEYCODE_ENTER, new KeyEvent(28));
+        assertEq(s.conn.buf.toString(), "C'est ça", "Pressing Enter auto-corrects final word 'cq' -> 'ça'");
+
         s.conn.reset("");
         s.onStartInput(norm, false);
         typeAsciiPhrase(s, "coeur soeur parceque ilvest ");

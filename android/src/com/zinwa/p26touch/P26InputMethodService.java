@@ -892,7 +892,18 @@ public final class P26InputMethodService extends InputMethodService
             if (predictionsAllowed && !isSensitiveField && currentWord.length() >= 1) {
                 SentenceCtx ctx = readSentenceContext();
                 String typed = currentWord.toString();
-                recordLearningIfAllowed(ctx, typed);
+                String fixed = resolveAutoReplacement(typed, ctx, true);
+                if (fixed != null && !fixed.equals(typed)) {
+                    ic.beginBatchEdit();
+                    boolean replaced = replaceMatchingCurrentWordBeforeCursor(ic, typed);
+                    if (replaced) {
+                        commitTextTracked(ic, fixed);
+                    }
+                    ic.endBatchEdit();
+                    recordLearningIfAllowed(ctx, replaced ? fixed : typed);
+                } else {
+                    recordLearningIfAllowed(ctx, typed);
+                }
             }
             currentWord.setLength(0);
             expectedSelEnd = -1;

@@ -64,7 +64,10 @@ public final class GlideDecoder {
         "tho", "thru", "cuz", "gonna", "wanna", "gotta", "kinda", "sorta", "outta",
         "lemme", "gimme", "dunno", "yup", "yep", "nope", "nah", "yeah", "yay",
         "woah", "whoa", "meh", "hmm", "hmmm",
+        "ok", "yo", "gg", "ha", "ah", "uh", "um",
+        "tv", "pc", "vs", "kg", "km", "cm", "mm", "gb", "mb", "kb", "tb", "pm",
         // French chat & SMS abbreviations
+        "cc", "cv", "pk", "pq",
         "mdr", "ptdr", "tkt", "stp", "svp", "bcp", "jsp", "jpp", "askip", "pcq",
         "cad", "rdv", "auj", "dsl", "slt", "bjr", "bsr", "tjr", "tjrs", "tlm",
         "qqn", "qqch", "perso", "sympa", "nickel", "ouais", "nan", "bof",
@@ -533,7 +536,9 @@ public final class GlideDecoder {
             "ilest", "il est", "elleest", "elle est", "onest", "on est",
             "toutle", "tout le", "unpeu", "un peu", "silteplait", "s'il te plaît",
             "silvousplait", "s'il vous plaît", "aplus", "à plus", "abientot", "à bientôt",
-            // High-frequency French typos
+            // High-frequency French typos (including 2-letter physical neighbor slips like cq/cs/xa -> ça)
+            "ca", "ça", "cq", "ça", "cs", "ça", "xa", "ça",
+            "palce", "place", "plcae", "place",
             "bonjout", "bonjour", "bonjur", "bonjour", "mreci", "merci", "mercii", "merci",
             "bientot", "bientôt", "plutot", "plutôt", "deja", "déjà", "tres", "très",
             "apres", "après", "probleme", "problème", "problemes", "problèmes",
@@ -666,6 +671,7 @@ public final class GlideDecoder {
             "beutiful", "beautiful", "beautifull", "beautiful", "beutifull", "beautiful",
             "improtant", "important", "importnat", "important",
             "diffrent", "different", "diferent", "different",
+            "palce", "place", "plcae", "place",
             "mesage", "message", "mesages", "messages", "awsomeness", "awesomeness"
         );
     }
@@ -1906,7 +1912,7 @@ public final class GlideDecoder {
         // 6. Typo-Tolerant Mid-Word Prefix & Full-Word Recovery when exact completions are sparse (< 2)
         int enabledLatin = snap.langMask & Prefs.LANG_LATIN_MASK;
         if (picks.size() < 2 && activeScriptMode == CjkEngine.SCRIPT_LATIN
-                && enabledLatin != 0 && ascii.length() >= 3) {
+                && enabledLatin != 0 && ascii.length() >= 2) {
             TypoPick fullTypo = findBestTypoCandidate(snap, lower, ascii, ctxLangIdx, ctxLangBit,
                     enabledLatin, expectedSet);
             if (fullTypo != null) {
@@ -2248,13 +2254,17 @@ public final class GlideDecoder {
                                           Set<String> expectedSet, float[] kCx, float[] kCy, int[] diffIdx) {
         if (!e.isPersonal && (e.langMask & enabledLatinMask) == 0) return -1;
         int eLen = e.ascii.length();
-        if (eLen < 3 || eLen < L - 1 || eLen > L + 1) return -1;
+        if (L == 2) {
+            if (eLen != 2 || e.lower.indexOf('\'') >= 0) return -1;
+        } else if (eLen < 3 || eLen < L - 1 || eLen > L + 1) {
+            return -1;
+        }
         if (userTypedAccents && e.ascii.equals(e.lower)) return -1;
 
         boolean inCtx = e.isPersonal || ((e.langMask & ctxLangBit) != 0);
         int baseFreq = e.isPersonal ? (e.freq + 85) : (inCtx ? e.langFreqs[ctxLangIdx] : e.freq);
         boolean isExpected = expectedSet.contains(e.lower);
-        int minFreq = (L <= 3) ? 128 : ((L == 4) ? 96 : ((L == 5) ? 78 : 64));
+        int minFreq = (L <= 2) ? 135 : ((L == 3) ? 128 : ((L == 4) ? 96 : ((L == 5) ? 78 : 64)));
         if (!e.isPersonal && !isExpected && baseFreq < minFreq) return -1;
 
         int editBonus;
@@ -2270,7 +2280,8 @@ public final class GlideDecoder {
                 int c2 = ch2 - 'a';
                 if (c1 < 0 || c1 >= 26 || c2 < 0 || c2 >= 26) return -1;
                 float dist = physicalKeyDistance(c1, c2, kCx, kCy);
-                if (dist <= 0.175f) {
+                float maxNeighborDist = (L == 2) ? 0.150f : 0.175f;
+                if (dist <= maxNeighborDist) {
                     int neighborBonus = Math.round((0.175f - dist) * 390f);
                     editBonus = ((p == 0) ? 34 : 54) + neighborBonus;
                 } else if (L >= 5 && p > 0 && isOrthographicPair(ch1, ch2)) {
@@ -2302,7 +2313,7 @@ public final class GlideDecoder {
                                            int ctxLangIdx, int ctxLangBit, int enabledLatinMask,
                                            Set<String> expectedSet) {
         int L = ascii.length();
-        if (L < 3 || L > 22 || enabledLatinMask == 0) return null;
+        if (L < 2 || L > 22 || enabledLatinMask == 0) return null;
         int firstIdx = ascii.charAt(0) - 'a';
         if (firstIdx < 0 || firstIdx >= 26) return null;
 
@@ -2316,17 +2327,15 @@ public final class GlideDecoder {
         if (secondIdx >= 0 && secondIdx < 26) {
             scanBuckets[secondIdx] = true;
         }
-        if (L >= 4) {
-            for (int b = 0; b < 26; b++) {
-                if (!scanBuckets[b]) {
-                    float d0 = (float) Math.hypot(kCx[b] - kCx[firstIdx], kCy[b] - kCy[firstIdx]);
-                    if (d0 <= 0.165f) scanBuckets[b] = true;
-                }
+        for (int b = 0; b < 26; b++) {
+            if (!scanBuckets[b]) {
+                float d0 = physicalKeyDistance(b, firstIdx, kCx, kCy);
+                if (d0 <= 0.165f) scanBuckets[b] = true;
             }
         }
 
         String bestTypo = null;
-        int bestTypoScore = (L <= 3) ? 195 : ((L == 4) ? 168 : 145);
+        int bestTypoScore = (L == 2) ? 215 : ((L == 3) ? 195 : ((L == 4) ? 168 : 145));
         int[] diffIdx = new int[1];
 
         List<WordEntry> pList;
@@ -2714,8 +2723,17 @@ public final class GlideDecoder {
             return out.equals(typed) ? null : out;
         }
 
-        // Valid word in another enabled Latin language -> preserve it untouched (bilingual code-switching!)
+        // Valid word in another enabled Latin language -> preserve bilingual code-switching on content words (L >= 4)
+        // and at sentence start, while still fixing 2-3 char mid-sentence slips ("this si" -> "this is", "je be" -> "je ne")!
         if ((knownMask & enabledLatinMask) != 0) {
+            if (!atSentenceStart && L <= 3 && prev1 != null && !prev1.trim().isEmpty()) {
+                TypoPick intraCtx = findBestTypoCandidate(snap, lower, ascii, ctxLangIdx, ctxLangBit,
+                        ctxLangBit, expectedSet);
+                if (intraCtx != null && intraCtx.score >= 275 && !intraCtx.word.equalsIgnoreCase(typed)) {
+                    String out = applyTypedCase(typed, intraCtx.word);
+                    if (!out.equals(typed)) return out;
+                }
+            }
             if (existing != null && typed.equals(lower)) {
                 String canonical = formatEntryForLang(snap, existing, ctxLangIdx);
                 if (!canonical.equals(lower)) return canonical;
