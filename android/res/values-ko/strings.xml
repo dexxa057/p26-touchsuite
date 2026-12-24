@@ -9,9 +9,9 @@
     <string name="tile_pending_fmt">대기 중 (%1$s)</string>
     <string name="key_space">공백</string>
     <string name="dashboard_subtitle">BlackBerry Passport 에디션 • 9개 언어 및 보안 IPC</string>
-    <string name="badge_connected_fmt">● p26-touchd v3.6.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
+    <string name="badge_connected_fmt">● p26-touchd v3.6.1 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• 컨텍스트: 켜짐</string>
-    <string name="badge_waiting">○ p26-touchd v3.6.0 대기 중 — Root/Shizuku 자동 실행 또는 deploy_adb.sh</string>
+    <string name="badge_waiting">○ p26-touchd v3.6.1 대기 중 — Root/Shizuku 자동 실행 또는 deploy_adb.sh</string>
     <string name="test_box_hint">테스트창: 양손 타이핑, 스와이프, 스페이스 길게=커서, ⌫← 단어삭제, ↵+Q..P…</string>
     <string name="btn_my_words">📖 내 단어</string>
     <string name="btn_speedkeys">⚡ 단축키</string>
@@ -62,7 +62,7 @@
     <string name="btn_add_word">+ 추가</string>
     <string name="btn_clear_learning">🗑 학습된 모든 단어 및 문구 초기화</string>
     <string name="dlg_clear_title">모든 학습 데이터를 삭제할까요?</string>
-    <string name="dlg_clear_msg">저장된 개인 단어와 학습된 문구 기록이 영구적으로 삭제됩니다. 기본 사전은 유지됩니다.</string>
+    <string name="dlg_clear_msg">저장된 개인 단어와 학습된 문구 기록이 영구적으로 삭제됩니다. 기본 사전은 유지됩니다. 거부한 교정 기록도 삭제됩니다.</string>
     <string name="btn_clear_confirm">모두 삭제</string>
     <string name="btn_cancel">취소</string>
     <string name="btn_close">닫기</string>

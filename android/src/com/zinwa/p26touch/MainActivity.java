@@ -108,7 +108,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(this);
-        title.setText("P26 TouchSuite v3.6.0");
+        title.setText("P26 TouchSuite v3.6.1");
         title.setTextColor(0xFFF8FAFC);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));

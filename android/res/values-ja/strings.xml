@@ -9,9 +9,9 @@
     <string name="tile_pending_fmt">待機中 (%1$s)</string>
     <string name="key_space">空白</string>
     <string name="dashboard_subtitle">BlackBerry Passport エディション • 9言語対応 &amp; セキュアIPC</string>
-    <string name="badge_connected_fmt">● p26-touchd v3.6.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
+    <string name="badge_connected_fmt">● p26-touchd v3.6.1 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• 自動切替: ON</string>
-    <string name="badge_waiting">○ p26-touchd v3.6.0 待機中 — Root/Shizuku 自動起動または deploy_adb.sh</string>
+    <string name="badge_waiting">○ p26-touchd v3.6.1 待機中 — Root/Shizuku 自動起動または deploy_adb.sh</string>
     <string name="test_box_hint">テスト欄：両手入力、スワイプ、空白長押し=カーソル、⌫←単語削除、↵+Q..P…</string>
     <string name="btn_my_words">📖 単語帳</string>
     <string name="btn_speedkeys">⚡ 短縮キー</string>
@@ -62,7 +62,7 @@
     <string name="btn_add_word">+ 追加</string>
     <string name="btn_clear_learning">🗑 学習した単語とフレーズをすべて消去</string>
     <string name="dlg_clear_title">学習データをすべて消去しますか？</string>
-    <string name="dlg_clear_msg">登録した単語と学習済みフレーズがすべて削除されます。内蔵辞書はそのまま保持されます。</string>
+    <string name="dlg_clear_msg">登録した単語と学習済みフレーズがすべて削除されます。内蔵辞書はそのまま保持されます。 拒否した修正の記録も消去されます。</string>
     <string name="btn_clear_confirm">すべて消去</string>
     <string name="btn_cancel">キャンセル</string>
     <string name="btn_close">閉じる</string>

@@ -9,9 +9,9 @@
     <string name="tile_pending_fmt">En attente (%1$s)</string>
     <string name="key_space">ESPACE</string>
     <string name="dashboard_subtitle">Édition BlackBerry Passport • 9 Langues (Latin + CJK) &amp; Sécurisée</string>
-    <string name="badge_connected_fmt">● p26-touchd v3.6.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
+    <string name="badge_connected_fmt">● p26-touchd v3.6.1 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• Contexte: ON</string>
-    <string name="badge_waiting">○ Daemon p26-touchd v3.6.0 en attente — démarrage auto Root/Shizuku ou deploy_adb.sh</string>
+    <string name="badge_waiting">○ Daemon p26-touchd v3.6.1 en attente — démarrage auto Root/Shizuku ou deploy_adb.sh</string>
     <string name="test_box_hint">Zone test : Frappe 2 pouces, Swipe, Maintiens Espace=Curseur, ⌫← ou ↵+Q..P…</string>
     <string name="btn_my_words">📖 Mes Mots</string>
     <string name="btn_speedkeys">⚡ SpeedKeys</string>
@@ -62,7 +62,7 @@
     <string name="btn_add_word">+ Ajouter</string>
     <string name="btn_clear_learning">🗑 Effacer tout l\'apprentissage (mots &amp; suites)</string>
     <string name="dlg_clear_title">Effacer tout l\'apprentissage ?</string>
-    <string name="dlg_clear_msg">Tous vos mots personnels et suites de phrases apprises seront supprimés définitivement. Le dictionnaire de base est conservé.</string>
+    <string name="dlg_clear_msg">Tous vos mots personnels et suites de phrases apprises seront supprimés définitivement. Le dictionnaire de base est conservé. Les refus de correction seront aussi effacés.</string>
     <string name="btn_clear_confirm">Tout effacer</string>
     <string name="btn_cancel">Annuler</string>
     <string name="btn_close">Fermer</string>

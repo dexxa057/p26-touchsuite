@@ -369,6 +369,17 @@ public final class ContextualLanguageModel {
         return (cand != null && isVerifiedFr1stGroupStem(cand, dict)) ? cand : null;
     }
 
+    static boolean isInfinitive(String word, WordLookup dict) {
+        if (FR_IRREG_INF_TO_PP.containsKey(word)) return true;
+        if (FR_ETRE_PARADIGMS.containsKey(word)
+                && (word.endsWith("ir") || word.endsWith("er") || word.endsWith("re"))) return true;
+        if (word.equals("aller") || word.equals("être") || word.equals("avoir")) return true;
+        if (word.endsWith("er")) return isVerifiedFr1stGroupStem(word.substring(0, word.length() - 2), dict);
+        return (word.endsWith("ir") || word.endsWith("dre") || word.endsWith("oir"))
+                && dict.hasWordInLang(word, 0)
+                && !Set.of("soir", "plaisir", "avenir", "noir", "souvenir", "désir").contains(word);
+    }
+
     private static boolean expectsFrInfinitive(String p2, String p1) {
         if (FR_INFINITIVE_TRIGGERS.contains(p1)) return true;
         if (FR_PREP_INF_TRIGGERS.contains(p1)) return true;
@@ -524,6 +535,9 @@ public final class ContextualLanguageModel {
             if ("vas".equals(lower)) return "va";
         }
 
+        if ("nous".equals(p1) && "somme".equals(lower) && (p2.isEmpty()
+                || Set.of("et", "mais", "car", "donc", "que", "si", "quand").contains(p2))) return "sommes";
+
         // 2. Conditional past "aurais / aurait / aurions / auriez / auraient" + "du" -> "dû"
         if ("du".equals(lower) && (FR_CONDITIONAL_AVOIR.contains(p1)
                 || (FR_AUX_MID_ADVERBS.contains(p1) && FR_CONDITIONAL_AVOIR.contains(p2)))) {
@@ -545,7 +559,8 @@ public final class ContextualLanguageModel {
             return "sûr";
         }
         if ("ou".equals(lower)) {
-            if ("n'importe".equals(p1) || "importe".equals(p1) || "là".equals(p1)
+            if (("pas".equals(p1) && Set.of("sais", "sait", "savons", "savez", "savent").contains(p2))
+                    || "n'importe".equals(p1) || "importe".equals(p1) || "là".equals(p1)
                     || ("cas".equals(p1) && "au".equals(p2))
                     || ("es".equals(p1) && "tu".equals(p2))
                     || ("êtes".equals(p1) && "vous".equals(p2))
@@ -692,13 +707,20 @@ public final class ContextualLanguageModel {
         return null;
     }
 
+    private static final Set<String> EN_INVERSION = Set.of("did", "does", "can", "may", "will", "would",
+            "should", "could", "might", "must", "let", "make", "help", "watch", "see", "heard", "saw");
+
     private String checkEnglishRealWordOrGrammar(String lower, String p2, String p1) {
         // 1. "this us" / "that us" / "it us" / "there us" / "what us" -> "is" (U adjacent to I on Row 0!)
         if ("us".equals(lower) && EN_SINGULAR_COPULA_SUBJECTS.contains(p1)) {
             // Avoid touching "let us", "give us", "tell us", "with us" — none of those are in EN_SINGULAR_COPULA_SUBJECTS!
             return "is";
         }
-        // 2. "thank tou" / "for yor" (if "yor" ever appears)
+        boolean third = "he".equals(p1) || "she".equals(p1) || "it".equals(p1);
+        if (third && "have".equals(lower) && !EN_INVERSION.contains(p2)) return "has";
+        if (("we".equals(p1) || "they".equals(p1) || "you".equals(p1)) && "was".equals(lower)
+                && (p2.isEmpty() || Set.of("and", "that", "but", "if", "when").contains(p2))) return "were";
+        // Context outweighs layout distance in this collocation.
         if ("ton".equals(lower) && "thank".equals(p1)) {
             return "you";
         }
@@ -763,7 +785,7 @@ public final class ContextualLanguageModel {
         "être", "reste", "restes", "restent", "resté", "restée", "rester", "viens", "vient", "venu", "venue"
     ));
 
-    private static final Set<String> FR_NON_FEM_NOUN_AFTER_LA = new HashSet<>(Arrays.asList(
+    static final Set<String> FR_NON_FEM_NOUN_AFTER_LA = new HashSet<>(Arrays.asList(
         "et", "ou", "mais", "donc", "car", "ni", "pour", "avec", "sans", "dans", "sur", "chez",
         "depuis", "pendant", "avant", "après", "quand", "si", "comme", "parce",
         "maintenant", "demain", "hier", "aujourd'hui", "bientôt", "tard", "tôt", "aussi", "encore", "déjà", "toujours",

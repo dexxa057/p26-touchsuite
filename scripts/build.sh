@@ -4,9 +4,10 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST_DIR="$ROOT_DIR/dist"
 KEYSTORE_DIR="$ROOT_DIR/.keystore"
-WORK_DIR="/tmp/p26-touchsuite-build"
-APP_VERSION="3.6.0"
-APP_VERSION_CODE="12"
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/p26-touchsuite-build.XXXXXXXX")"
+trap 'rm -rf "$WORK_DIR"' EXIT
+APP_VERSION="3.6.1"
+APP_VERSION_CODE="13"
 
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home}"
 export PATH="$JAVA_HOME/bin:$PATH"
@@ -18,7 +19,6 @@ NDK_DIR="$ANDROID_SDK/ndk/28.0.12674087/toolchains/llvm/prebuilt/darwin-x86_64/b
 NDK_CLANG="$NDK_DIR/aarch64-linux-android35-clang++"
 NDK_STRIP="$NDK_DIR/llvm-strip"
 
-rm -rf "$WORK_DIR"
 mkdir -p "$WORK_DIR/gen" "$WORK_DIR/classes" "$WORK_DIR/dex" "$WORK_DIR/magisk/system/bin" "$DIST_DIR" "$KEYSTORE_DIR"
 
 # Keep development keystore outside dist/ while preserving seamless update compatibility
@@ -143,5 +143,6 @@ chmod 755 "$WORK_DIR/magisk/system/bin/p26-touchd"
 rm -f "$DIST_DIR/P26-TouchSuite-Magisk.zip"
 (cd "$WORK_DIR/magisk" && zip -qr "$DIST_DIR/P26-TouchSuite-Magisk.zip" .)
 
+(cd "$DIST_DIR" && shasum -a 256 P26TouchSuite.apk P26-TouchSuite-Magisk.zip p26-touchd > SHA256SUMS.txt)
 ls -lh "$DIST_DIR/p26-touchd" "$DIST_DIR/P26TouchSuite.apk" "$DIST_DIR/P26-TouchSuite-Magisk.zip"
 echo "==> Build complet v${APP_VERSION} (code ${APP_VERSION_CODE}) terminé avec succès !"

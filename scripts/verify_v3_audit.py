@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """
-Automated verification & benchmark suite for P26 TouchSuite v3.0.0.
-Validates every Critical, High, Medium, and Performance item from audit/README.md.
+Host-side regression tests and benchmarks for P26 TouchSuite.
 """
 import os
 import re
@@ -12,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 JAVA_HOME = Path(os.environ.get("JAVA_HOME", "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"))
-SDK = Path(os.environ.get("ANDROID_SDK_ROOT", "/Users/irfan/Library/Android/sdk"))
+SDK = Path(os.environ.get("ANDROID_SDK_ROOT", Path.home() / "Library/Android/sdk"))
 JAVAC = str(JAVA_HOME / "bin/javac")
 JAVA = str(JAVA_HOME / "bin/java")
 ANDROID_JAR = str(SDK / "platforms/android-35/android.jar")
@@ -519,11 +518,12 @@ int main() {{
     print("[OK] C++ daemon tests passed (stuck keys, Mute+B, wheel lockout, flick during lockout, WDEL_END, mutual SHA-256 IPC & VIZ cutoff)")
 
 
-def build_and_run_java_tests_and_perf(work: Path):
+def prepare_java(work: Path):
     os.symlink(ROOT / "android", work / "android")
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/PassportLayout.java", work / "PassportLayout.java")
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/CjkEngine.java", work / "CjkEngine.java")
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/ContextualLanguageModel.java", work / "ContextualLanguageModel.java")
+    shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/ContextDecision.java", work / "ContextDecision.java")
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/GlideDecoder.java", work / "GlideDecoder.java")
 
     # Minimal host stubs for Context, SystemClock, ClipData/ClipDescription/ClipboardManager, KeyEvent
@@ -709,7 +709,24 @@ class ClipboardManager {{
     ClipData getPrimaryClip() {{ return primary; }}
 }}
 
+class SurroundingText {{
+    String text;
+    int start, end, offset;
+    int getSelectionStart() {{ return start; }}
+    int getSelectionEnd() {{ return end; }}
+    int getOffset() {{ return offset; }}
+    CharSequence getText() {{ return text; }}
+}}
+
 class InputConnection {{
+    SurroundingText getSurroundingText(int before, int after, int flags) {{
+        SurroundingText t = new SurroundingText();
+        t.offset = Math.max(0, Math.min(cursor, selStart) - before);
+        t.start = selStart - t.offset;
+        t.end = cursor - t.offset;
+        t.text = buf.substring(t.offset, Math.min(buf.length(), Math.max(selStart, cursor) + after));
+        return t;
+    }}
     StringBuilder buf = new StringBuilder();
     int selStart = 0;
     int cursor = 0;
@@ -738,13 +755,14 @@ class InputConnection {{
         return true;
     }}
     boolean sendKeyEvent(KeyEvent event) {{ return true; }}
-    void deleteSurroundingText(int before, int after) {{
+    boolean deleteSurroundingText(int before, int after) {{
         int s = Math.max(0, cursor - before);
         int e = Math.min(buf.length(), cursor + after);
         buf.delete(s, e);
         selStart = cursor = s;
+        return true;
     }}
-    void commitText(CharSequence t, int pos) {{
+    boolean commitText(CharSequence t, int pos) {{
         if (selStart != cursor) {{
             int a = Math.min(selStart, cursor);
             int b = Math.max(selStart, cursor);
@@ -754,6 +772,7 @@ class InputConnection {{
         buf.insert(cursor, t);
         cursor += t.length();
         selStart = cursor;
+        return true;
     }}
     void performContextMenuAction(int id) {{}}
     void beginBatchEdit() {{}}
@@ -1596,16 +1615,29 @@ public class TestV3 {{
 }}
 """, encoding="utf-8")
 
-    shutil.copy2(ROOT / "audit/reproduction/Perf.java", work / "Perf.java")
+    shutil.copy2(ROOT / "tests/Perf.java", work / "Perf.java")
 
     run(
         [JAVAC, "--release", "11", "-encoding", "UTF-8", "-cp", ANDROID_JAR, "-d", "out",
          "Context.java", "SystemClock.java", "EditorInfo.java", "ExtractedText.java", "ExtractedTextRequest.java",
          "KeyEvent.java", "PassportLayout.java", "CjkEngine.java", "ContextualLanguageModel.java",
-         "GlideDecoder.java", "TestV3.java", "Perf.java"],
+         "GlideDecoder.java", "ContextDecision.java", "TestV3.java", "Perf.java"],
         cwd=work,
     )
 
+
+def exercise_edits(work: Path):
+    cp = f"out:{ANDROID_JAR}"
+    run([JAVAC, "--release", "11", "-encoding", "UTF-8", "-cp", cp, "-d", "out",
+         str(ROOT / "tests/Editing.java")], cwd=work)
+    command = [JAVA, "-Xmx512m", "-Dmask=3", "-cp", cp, "com.zinwa.p26touch.Editing"]
+    assert "EDIT_OK" in run(command, cwd=work)
+    assert "EDIT_RESTART_OK" in run(command + ["restart"], cwd=work)
+    print("[OK] Deferred decisions, layouts, HUD, selection, undo, refusal persistence and purge")
+
+
+def build_and_run_java_tests_and_perf(work: Path):
+    prepare_java(work)
     out_en = run([JAVA, "-Xmx512m", "-Dmask=2", "-cp", f"out:{ANDROID_JAR}", "com.zinwa.p26touch.TestV3"], cwd=work)
     assert "JAVA_BENCH_OK" in out_en, out_en
     print("[OK] English v3.5 benchmark passed (" + out_en.strip() + ")")
@@ -1632,6 +1664,7 @@ public class TestV3 {{
     shutil.rmtree(work / "nobackup", ignore_errors=True)
     shutil.rmtree(work / "files", ignore_errors=True)
 
+    exercise_edits(work)
     print("\n--- Benchmark Mac ARM64 (60 warmups + 200 runs, -Xmx512m) ---")
     perf_fr = run([JAVA, "-Xmx512m", "-Dmask=1", "-cp", f"out:{ANDROID_JAR}", "com.zinwa.p26touch.Perf"], cwd=work)
     print(perf_fr.strip())

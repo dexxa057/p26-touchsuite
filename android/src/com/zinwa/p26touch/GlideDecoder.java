@@ -52,9 +52,13 @@ public final class GlideDecoder {
     private static final int MAX_CANDIDATE_SEEN = 1000;
     private static final int MAX_USER_NGRAM_PAIRS = 5000;
     private static final String USER_DICT_FILE = "user_words.tsv";
+    private static final String REFUSALS = "refusals.tsv";
+    private static final int MAX_REFUSALS = 256;
+    private final Map<String, Integer> refusals = new LinkedHashMap<>();
     private static final String USER_BIGRAMS_FILE = "user_bigrams.tsv";
 
     private static final Set<String> PROTECTED_SLANG = new HashSet<>(Arrays.asList(
+        "abi", "build", "update",
         // English chat & social abbreviations
         "lol", "lmao", "lmfao", "rofl", "idk", "ikr", "idc", "ily", "imo", "imho",
         "tbh", "btw", "omg", "omw", "brb", "bbl", "gtg", "ngl", "smh", "fyi",
@@ -328,7 +332,8 @@ public final class GlideDecoder {
                     casedByLower.put(lower, rawWord);
                 }
             }
-            if (freq >= 70 && hasNonAsciiLetter(lower)) {
+            // Highly inflected Turkish forms often fall outside the main word list.
+            if ((freq >= 70 || (langIdx == 2 && lower.length() >= 7 && freq >= 60)) && hasNonAsciiLetter(lower)) {
                 String ascii = PassportLayout.stripToAsciiLetters(lower);
                 if (ascii.length() >= 3 && !ascii.equals(lower)) {
                     Tier2Accent prev = accentByAscii.get(ascii);
@@ -475,6 +480,18 @@ public final class GlideDecoder {
             migrateLegacyFileIfPresent(ctx, dir, USER_BIGRAMS_FILE);
             loadUserDictionaryLocked(dir);
             loadUserBigramsLocked(dir);
+            File file = new File(dir, REFUSALS);
+            if (file.isFile()) {
+                try (BufferedReader in = new BufferedReader(new InputStreamReader(
+                        new FileInputStream(file), StandardCharsets.UTF_8))) {
+                    String line;
+                    while (refusals.size() < MAX_REFUSALS && (line = in.readLine()) != null) {
+                        if (line.matches("[0-9a-f]{64}\t[1-3]")) {
+                            refusals.put(line.substring(0, 64), line.charAt(65) - '0');
+                        }
+                    }
+                } catch (java.io.IOException ignored) { /* Optional history. */ }
+            }
             userHistoryLoaded = true;
         }
         P26InputMethodService.notifyUiPrefsChanged(ctx);
@@ -1273,12 +1290,55 @@ public final class GlideDecoder {
         }
     }
 
+    // A fingerprint avoids storing an additional copy of the user's phrases.
+    static String refusalKey(String left, String raw, String proposal) {
+        String text = normalizeContextKey(left) + "\n" + normalizeContextKey(raw)
+                + "\n" + normalizeContextKey(proposal);
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(text.getBytes(StandardCharsets.UTF_8));
+            StringBuilder key = new StringBuilder(64);
+            for (byte b : digest) {
+                key.append(Character.forDigit((b & 255) >>> 4, 16)).append(Character.forDigit(b & 15, 16));
+            }
+            return key.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            return null;
+        }
+    }
+
+    boolean hasRefusals() {
+        synchronized (personalLock) { return !refusals.isEmpty(); }
+    }
+
+    int refusalPenalty(String key) {
+        synchronized (personalLock) { return 2 * refusals.getOrDefault(key, 0); }
+    }
+
+    void updateRefusal(Context ctx, String key, boolean rejected) {
+        if (key == null || !Prefs.getLearnWords(ctx) || !Prefs.isUserUnlocked(ctx)) return;
+        File dir = resolvePrivateLearningDir(ctx);
+        if (dir == null) return;
+        synchronized (personalLock) {
+            if (!userHistoryLoaded) return;
+            int previous = refusals.getOrDefault(key, 0);
+            refusals.remove(key);
+            if (rejected) refusals.put(key, Math.min(3, previous + 1));
+            else if (previous == 0) return; // Explicit HUD acceptance restores default behaviour.
+            if (refusals.size() > MAX_REFUSALS) refusals.remove(refusals.keySet().iterator().next());
+            List<String> lines = new ArrayList<>(refusals.size());
+            refusals.forEach((k, v) -> lines.add(k + "\t" + v));
+            ioExecutor.execute(() -> writeLinesAtomically(new File(dir, REFUSALS), lines));
+        }
+    }
+
     /** Completely wipes 100% of learned personal words, counters, and N-gram phrase history. */
     public void clearAllLearning(Context ctx) {
         if (ctx == null) return;
         synchronized (personalLock) {
             personalEntries.clear();
             personalFreqBoosts.clear();
+            refusals.clear();
             candidateSeenCounts.clear();
             userNgrams.clear();
             learnedCount = 0;
@@ -1287,6 +1347,8 @@ public final class GlideDecoder {
         final File dir = resolvePrivateLearningDir(ctx);
         if (dir != null) {
             ioExecutor.execute(() -> {
+                new File(dir, REFUSALS).delete();
+                new File(dir, REFUSALS + ".tmp").delete();
                 new File(dir, USER_DICT_FILE).delete();
                 new File(dir, USER_BIGRAMS_FILE).delete();
                 new File(dir, USER_DICT_FILE + ".tmp").delete();
@@ -2708,6 +2770,16 @@ public final class GlideDecoder {
             return null;
         }
 
+        if (!atSentenceStart && (enabledLatinMask & Prefs.LANG_EN) != 0) {
+            String subject = normalizeContextKey(prev1);
+            // Y is far from T on QWERTZ. Don't discard this strong continuation by geometry.
+            if ("thank".equals(subject) && "tou".equals(lower)) return applyTypedCase(typed, "you");
+            if (("dont".equals(lower) || "don't".equals(lower))
+                    && ("he".equals(subject) || "she".equals(subject) || "it".equals(subject))) {
+                return applyTypedCase(typed, "doesn't");
+            }
+        }
+
         // 3. Priority Whitelist (contractions, common fused words, notorious spelling traps)
         int knownMask = knownWordMask(snap, lower);
         String wl = lookupWhitelist(lower, ctxLangIdx, enabledLatinMask, knownMask != 0);
@@ -2817,6 +2889,12 @@ public final class GlideDecoder {
             return null;
         }
 
+        // Keep function words across switches after foreign nouns, greetings and borrowed terms.
+        if ((knownMask & enabledLatinMask & Prefs.LANG_FR) != 0
+                && Set.of("le", "la", "les", "ce", "ces", "des", "un", "une", "du").contains(lower)) return null;
+        // An unknown token after a greeting is often a name. Avoid fuzzy substitution.
+        if (knownMask == 0 && L >= 3 && Set.of("hello", "hi", "thanks", "merci", "salut", "bonjour",
+                "hey", "merhaba").contains(p1Norm)) return null;
         List<String> expectedNext = atSentenceStart
                 ? Collections.emptyList()
                 : collectExpectedContinuations(snap, prev2, prev1, ctxLangIdx);
@@ -2847,7 +2925,7 @@ public final class GlideDecoder {
             boolean inCtxLang = (e.langMask & ctxLangBit) != 0;
             if (knownMask != 0 && !inCtxLang) continue;
             int f = inCtxLang ? e.langFreqs[ctxLangIdx] : e.freq;
-            if (f < 72) continue;
+            if (f < 72 && !(inCtxLang && ctxLangIdx == 2 && L >= 7 && f >= 60)) continue;
             if (existing != null && f <= existing.freq) continue;
             int morphBonus = (!atSentenceStart && !p1Norm.isEmpty() && inCtxLang)
                     ? contextLm.scoreMorphoSyntacticFit(ctxLangIdx, p2Norm, p1Norm, e.lower, lookup) : 0;
@@ -2861,7 +2939,7 @@ public final class GlideDecoder {
             Tier2Accent t2a = snap.tier2.accentByAscii.get(ascii);
             if (t2a != null && (t2a.langMask & enabledLatinMask) != 0) {
                 boolean inCtx = (t2a.langMask & ctxLangBit) != 0;
-                if (knownMask == 0 || inCtx) {
+                if ((knownMask == 0 || inCtx) && (t2a.freq >= 70 || (ctxLangIdx == 2 && inCtx && knownMask == 0))) {
                     bestAccent = t2a.display;
                 }
             }
@@ -2963,7 +3041,7 @@ public final class GlideDecoder {
             this.suppressedPairLower = null;
         }
         synchronized (personalLock) {
-            if (personalEntries.containsKey(p1Lower)) return null;
+            if (personalEntries.containsKey(p1Lower) || personalEntries.containsKey(cLower)) return null;
         }
 
         int ctxLangIdx = detectContextLangIdx(snap,
@@ -2978,6 +3056,23 @@ public final class GlideDecoder {
             res = contextLm.checkUnambiguousSplitContraction(enabledLatinMask, rawPrev1, effectiveCurr);
         }
         return res;
+    }
+
+    boolean plausibleInfinitiveEdit(String typed, String proposal) {
+        ContextualLanguageModel.WordLookup lex = makeLookup(snapshot);
+        String raw = normalizeContextKey(typed);
+        String inf = normalizeContextKey(proposal);
+        // Under a hypothetical auxiliary, a common noun must beat a rare derived infinitive.
+        return ContextualLanguageModel.isInfinitive(inf, lex)
+                && lex.getFreqInLang(inf, 0) >= lex.getFreqInLang(raw, 0);
+    }
+
+    boolean isFrenchInfinitive(String word) {
+        return ContextualLanguageModel.isInfinitive(normalizeContextKey(word), makeLookup(snapshot));
+    }
+
+    boolean isPersonal(String word) {
+        synchronized (personalLock) { return personalEntries.containsKey(normalizeContextKey(word)); }
     }
 
     /** Upgrades clause-final words where a following noun is impossible (e.g. "Tu es la?" / "Il est la." -> "là"). */
