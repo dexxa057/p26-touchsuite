@@ -523,6 +523,7 @@ def build_and_run_java_tests_and_perf(work: Path):
     os.symlink(ROOT / "android", work / "android")
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/PassportLayout.java", work / "PassportLayout.java")
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/CjkEngine.java", work / "CjkEngine.java")
+    shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/ContextualLanguageModel.java", work / "ContextualLanguageModel.java")
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/GlideDecoder.java", work / "GlideDecoder.java")
 
     # Minimal host stubs for Context, SystemClock, ClipData/ClipDescription/ClipboardManager, KeyEvent
@@ -1049,8 +1050,52 @@ public class TestV3 {{
                 throw new AssertionError("Expected prefix 'autocrrect' -> 'autocorrect', got " + pAutocrr);
             }}
 
+            // v3.6.0 Binary 101k N-gram LM + English Real-Word & 2-Word Lookahead Retro-Correction Suite!
+            if (d.getContextualTransitionCount() < 95000) {{
+                throw new AssertionError("Expected >=95k binary N-gram transitions, got " + d.getContextualTransitionCount());
+            }}
+            List<String> predPlEn = d.predictNextWords("the", "keyboards", false);
+            if (!predPlEn.contains("are") || predPlEn.contains("is")) {{
+                throw new AssertionError("Expected plural verb agreement 'the keyboards -> are' (not 'is'), got " + predPlEn);
+            }}
+
+            EditorInfo enNorm = new EditorInfo();
+            enNorm.inputType = InputType.TYPE_CLASS_TEXT;
+            enNorm.initialSelStart = 0;
+            enNorm.initialSelEnd = 0;
+            Prefs.learn = false;
+            Prefs.autoCorrect = true;
+            Prefs.layout = PassportLayout.LAYOUT_QWERTY;
+            Prefs.swapYz = false;
+
+            String[][] enSentences = {{
+                {{"this us great ", "This is great "}},
+                {{"that us awesome ", "That is awesome "}},
+                {{"come with us ", "Come with us "}}, // MUST preserve valid 'with us'!
+                {{"don t worry ", "Don't worry "}},
+                {{"a apple and a hour ", "An apple and an hour "}},
+                {{"a user and a one ", "A user and a one "}}, // MUST preserve 'a user' / 'a one'!
+                {{"its working great ", "It's working great "}},
+                {{"its battery is good ", "Its battery is good "}}, // MUST preserve possessive 'its battery'!
+                {{"your welcome my friend ", "You're welcome my friend "}},
+                {{"your phone is fast ", "Your phone is fast "}}, // MUST preserve possessive 'your phone'!
+                {{"their going home ", "They're going home "}},
+                {{"their house is big ", "Their house is big "}} // MUST preserve possessive 'their house'!
+            }};
+            for (String[] sc : enSentences) {{
+                s.conn.reset("");
+                s.onStartInput(enNorm, false);
+                typeAsciiPhrase(s, sc[0]);
+                assertEq(s.conn.buf.toString(), sc[1], "EN v3.6.0 contextual sentence '" + sc[0] + "'");
+            }}
+            Prefs.layout = PassportLayout.LAYOUT_QWERTZ;
+            Prefs.swapYz = true;
+            Prefs.autoCorrect = false;
+            Prefs.learn = true;
+
             System.out.println("JAVA_BENCH_OK mask=" + maskVal + " count=" + d.getIndexedWordCount()
                     + " core=" + d.getCoreIndexedWordCount()
+                    + " lmTransitions=" + d.getContextualTransitionCount()
                     + " enTypos=" + fixedCount + "/" + enTypos.length
                     + " validChecked=" + validEnWords.length + " (0 false positives)");
             return;
@@ -1419,6 +1464,90 @@ public class TestV3 {{
         assertEq(PassportLayout.letterForScanCode(44, 0, PassportLayout.LAYOUT_QWERTY, false), 'z',
                 "Standalone QWERTY scanCode 44 -> 'z'");
 
+        // 5g. v3.6.0 French Hybrid Contextual N-gram LM, Morpho-Syntactic Agreement, Real-Word & 2-Word Retro-Correction Suite!
+        if (d.getContextualTransitionCount() < 95000) {{
+            throw new AssertionError("Expected >=95k binary N-gram transitions, got " + d.getContextualTransitionCount());
+        }}
+        List<String> predPlFr = d.predictNextWords("les", "maisons", false);
+        if (!predPlFr.contains("sont") || predPlFr.contains("est")) {{
+            throw new AssertionError("Expected plural verb agreement 'les maisons -> sont' (not 'est'), got " + predPlFr);
+        }}
+
+        // Direct Morpho-Syntactic unit checks (including accented wrong endings typed or swiped)
+        assertEq(d.autoCorrectWord("mangé", "je", "vais", false), "manger", "Modal aller + -é -> infinitive -er");
+        assertEq(d.autoCorrectWord("téléchargé", "", "pour", false), "télécharger", "Preposition pour + -é -> infinitive -er");
+        assertEq(d.autoCorrectWord("corrigé", "dû", "le", false), "corriger", "aurait dû le corrigé -> corriger");
+        assertEq(d.autoCorrectWord("manger", "", "j'ai", false), "mangé", "Auxiliary avoir + -er -> participle -é");
+        assertEq(d.autoCorrectWord("arrivée", "je", "suis", false), null, "Preserve female user's 'je suis arrivée'");
+        assertEq(d.autoCorrectWord("arrivé", "elle", "est", false), "arrivée", "elle est arrivé -> arrivée");
+        assertEq(d.autoCorrectWord("arrivé", "ils", "sont", false), "arrivés", "ils sont arrivé -> arrivés");
+        assertEq(d.autoCorrectWord("arrivé", "elles", "sont", false), "arrivées", "elles sont arrivé -> arrivées");
+        assertEq(d.autoCorrectWord("mangé", "", "vous", false), "mangez", "Subject vous + -é -> -ez");
+        assertEq(d.autoCorrectWord("aidé", "pour", "vous", false), "aider", "Preposition + object vous + -é -> -er");
+        assertEq(d.autoCorrectWord("français", "il", "est", false), null, "Never misclassify 'français' as imperfect verb!");
+        assertEq(d.autoCorrectWord("clavier", "un", "bon", false), null, "Never misclassify '-er' noun 'clavier' as verb!");
+
+        // Full end-to-end physical typing phrase benchmark across all 5 pillars + zero over-correction guardrails!
+        String[][] frContextualPhrases = {{
+            // Pillar 2: Morpho-Syntactic Verb & Noun Agreement
+            {{"je vais mange ", "Je vais manger "}},
+            {{"pour telecharge ", "Pour télécharger "}},
+            {{"il aurais du le corrigez ", "Il aurait dû le corriger "}},
+            {{"il aurais du corrige ", "Il aurait dû corriger "}},
+            {{"j ai manger et j ai oublie ", "J'ai mangé et j'ai oublié "}},
+            {{"j ai envie de dormir ", "J'ai envie de dormir "}}, // MUST preserve 'j'ai envie'!
+            {{"j ai hate ", "J'ai hâte "}},
+            {{"je veux le livre ", "Je veux le livre "}}, // MUST preserve noun 'le livre'!
+            {{"je suis aller ", "Je suis allé "}},
+            {{"elle est arriver ", "Elle est arrivée "}},
+            {{"ils sont arrive ", "Ils sont arrivés "}},
+            {{"elles sont arrive ", "Elles sont arrivées "}},
+            {{"vous manger ", "Vous mangez "}},
+            {{"tu est la et tu a raison ", "Tu es là et tu as raison "}},
+            {{"tu es la meilleure ", "Tu es la meilleure "}}, // MUST preserve feminine article 'la meilleure'!
+            {{"c etais super et j etait content ", "C'était super et j'étais content "}},
+            {{"des probleme et mes ami ", "Des problèmes et mes amis "}},
+            {{"les maison et des cadeau et les travail ", "Les maisons et des cadeaux et les travaux "}},
+            {{"je les vois ", "Je les vois "}}, // MUST preserve object pronoun 'les' + verb!
+            // Pillar 3: Contextual Real-Word Error Decoding
+            {{"oui bien sur ", "Oui bien sûr "}},
+            {{"tu es ou ", "Tu es où "}},
+            {{"oui ou non ", "Oui ou non "}}, // MUST preserve conjunction 'ou'!
+            // Pillar 4: 2-Word Sliding-Window Lookahead Retro-Correction
+            {{"c est d accord ", "C'est d'accord "}},
+            {{"l ecole est a cote ", "L'école est à côté "}},
+            {{"a demain ", "À demain "}},
+            {{"il a tout compris ", "Il a tout compris "}}, // MUST preserve verb 'il a tout'!
+            {{"des que possible ", "Dès que possible "}},
+            {{"il est la bas ", "Il est là-bas "}},
+            {{"peut etre demain ", "Peut-être demain "}},
+            {{"il peut etre la maintenant ", "Il peut être là maintenant "}}, // MUST preserve modal + verb 'il peut être' & upgrade 'là maintenant'!
+            {{"ou es tu ", "Où es tu "}}
+        }};
+        for (String[] pair : frContextualPhrases) {{
+            s.conn.reset("");
+            s.onStartInput(norm, false);
+            typeAsciiPhrase(s, pair[0]);
+            assertEq(s.conn.buf.toString(), pair[1], "FR v3.6.0 contextual phrase '" + pair[0] + "'");
+        }}
+
+        // Clause-final "la" + Enter / punctuation -> "là" ("tu es la" + Enter -> "Tu es là")!
+        s.conn.reset("");
+        s.onStartInput(norm, false);
+        typeAsciiPhrase(s, "tu es la");
+        s.onKeyDown(KeyEvent.KEYCODE_ENTER, new KeyEvent(28));
+        assertEq(s.conn.buf.toString(), "Tu es là", "Clause-final 'tu es la' + Enter -> 'Tu es là'");
+
+        // Pillar 5: Single-Backspace Atomic Undo on 2-Word Retro-Correction ("a cote " -> "À côté " -> DEL -> "A cote" -> Space -> "A cote ")!
+        s.conn.reset("");
+        s.onStartInput(norm, false);
+        typeAsciiPhrase(s, "a cote ");
+        assertEq(s.conn.buf.toString(), "À côté ", "2-word retro-correction 'a cote ' -> 'À côté '");
+        s.onKeyDown(KeyEvent.KEYCODE_DEL, new KeyEvent(14));
+        assertEq(s.conn.buf.toString(), "A cote", "Single Backspace atomically restores both words 'A cote'");
+        typeAsciiPhrase(s, " ");
+        assertEq(s.conn.buf.toString(), "A cote ", "Pressing Space after 2-word undo preserves literal 'A cote '!");
+
         Prefs.autoCorrect = false;
         Prefs.learn = true;
         s.onStartInput(norm, false);
@@ -1472,7 +1601,8 @@ public class TestV3 {{
     run(
         [JAVAC, "--release", "11", "-encoding", "UTF-8", "-cp", ANDROID_JAR, "-d", "out",
          "Context.java", "SystemClock.java", "EditorInfo.java", "ExtractedText.java", "ExtractedTextRequest.java",
-         "KeyEvent.java", "PassportLayout.java", "CjkEngine.java", "GlideDecoder.java", "TestV3.java", "Perf.java"],
+         "KeyEvent.java", "PassportLayout.java", "CjkEngine.java", "ContextualLanguageModel.java",
+         "GlideDecoder.java", "TestV3.java", "Perf.java"],
         cwd=work,
     )
 

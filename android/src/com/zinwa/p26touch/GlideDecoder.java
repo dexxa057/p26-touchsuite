@@ -79,7 +79,11 @@ public final class GlideDecoder {
         "gpu", "cpu", "ram", "rom", "ota", "gsi", "twrp", "esim", "nfc", "oled",
         "lcd", "fps", "dpi", "url", "urls", "html", "css", "json", "xml", "sql",
         "git", "repo", "dev", "devs", "app", "apps", "sync", "synced", "config",
-        "configs", "auth", "sudo", "login", "logout", "signup"
+        "configs", "auth", "sudo", "login", "logout", "signup",
+        // Space-split contraction stems preserved for 2-word lookahead ("don t" -> "don't", "didn t" -> "didn't", "qu il" -> "qu'il", "jusqu a" -> "jusqu'à")
+        "don", "didn", "doesn", "isn", "aren", "wasn", "weren",
+        "haven", "hasn", "hadn", "wouldn", "couldn", "shouldn",
+        "qu", "jusqu", "aujourd"
     ));
 
     private static final Set<String> ELISION_PREFIXES = new HashSet<>(Arrays.asList(
@@ -419,6 +423,7 @@ public final class GlideDecoder {
     private final Map<String, String> enWhitelist = new HashMap<>();
 
     private volatile DictSnapshot snapshot;
+    private volatile ContextualLanguageModel contextLm = ContextualLanguageModel.EMPTY;
     private volatile boolean ready = false;
     private volatile int desiredLayoutId;
     private volatile int desiredLangsMask;
@@ -427,6 +432,7 @@ public final class GlideDecoder {
     private volatile int learnedCount = 0;
     private volatile int learnedBigramCount = 0;
     private volatile String suppressedAutoCorrectLower = null;
+    private volatile String suppressedPairLower = null;
 
     @SuppressWarnings("unchecked")
     private GlideDecoder(Context ctx) {
@@ -448,6 +454,7 @@ public final class GlideDecoder {
 
         Thread loader = new Thread(() -> {
             loadBuiltInBigrams(ctx);
+            this.contextLm = ContextualLanguageModel.load(ctx);
             onUserUnlocked(ctx);
             reloadDictionariesInternal(ctx, desiredLangsMask, desiredLayoutId);
             ready = true;
@@ -720,6 +727,29 @@ public final class GlideDecoder {
     public int getLearnedBigramCount() { return learnedBigramCount; }
     public int getIndexedWordCount() { return snapshot.totalLexiconCount; }
     public int getCoreIndexedWordCount() { return snapshot.allWords.size(); }
+    public int getContextualTransitionCount() { return contextLm.getTransitionCount(); }
+
+    private static ContextualLanguageModel.WordLookup makeLookup(final DictSnapshot snap) {
+        return new ContextualLanguageModel.WordLookup() {
+            @Override
+            public boolean hasWordInLang(String lower, int langIdx) {
+                if (langIdx < 0 || langIdx >= 6) return false;
+                int bit = (1 << langIdx);
+                WordEntry e = snap.byLower.get(lower);
+                if (e != null && (e.langMask & bit) != 0) return true;
+                return (snap.tier2.getLangMask(lower) & bit) != 0;
+            }
+
+            @Override
+            public int getFreqInLang(String lower, int langIdx) {
+                if (langIdx < 0 || langIdx >= 6) return 0;
+                int bit = (1 << langIdx);
+                WordEntry e = snap.byLower.get(lower);
+                if (e != null && (e.langMask & bit) != 0) return e.langFreqs[langIdx];
+                return ((snap.tier2.getLangMask(lower) & bit) != 0) ? 55 : 0;
+            }
+        };
+    }
 
     public void setEnabledLanguages(Context ctx, int newMask) {
         final int cleanMask = (newMask & Prefs.LANG_ALL_MASK) == 0 ? Prefs.LANG_FR : (newMask & Prefs.LANG_ALL_MASK);
@@ -1429,6 +1459,10 @@ public final class GlideDecoder {
             int score = (i == lastDetectedLangIdx) ? 12 : 0;
             if (!tri.isEmpty() && seedNgrams[i].containsKey(tri)) score += 160;
             if (!p1.isEmpty() && seedNgrams[i].containsKey(p1)) score += 65;
+            if (i < 6 && !p2.isEmpty() && !p1.isEmpty()) {
+                int lmP = contextLm.getTransitionProb(i, "", p2, p1);
+                if (lmP > 0) score += (lmP / 2);
+            }
 
             if (!p1.isEmpty()) {
                 WordEntry e1 = snap.byLower.get(p1);
@@ -1467,12 +1501,15 @@ public final class GlideDecoder {
         if (!p2.isEmpty() && !p1.isEmpty()) {
             String[] tri = seedNgrams[langIdx].get(p2 + " " + p1);
             if (tri != null) Collections.addAll(ordered, tri);
+            contextLm.appendContinuations(langIdx, p2 + " " + p1, ordered, (tri != null) ? 3 : 5);
         }
         if (!p1.isEmpty()) {
             String[] bi = seedNgrams[langIdx].get(p1);
             if (bi != null) {
                 Collections.addAll(ordered, bi);
-            } else {
+            }
+            contextLm.appendContinuations(langIdx, p1, ordered, (bi != null) ? 2 : 5);
+            if (ordered.isEmpty()) {
                 for (int i = 0; i < Prefs.LANG_COUNT; i++) {
                     if (i != langIdx && (snap.langMask & (1 << i)) != 0) {
                         String[] alt = seedNgrams[i].get(p1);
@@ -1480,6 +1517,8 @@ public final class GlideDecoder {
                             Collections.addAll(ordered, alt);
                             break;
                         }
+                        contextLm.appendContinuations(i, p1, ordered, 4);
+                        if (!ordered.isEmpty()) break;
                     }
                 }
             }
@@ -2138,9 +2177,20 @@ public final class GlideDecoder {
     }
 
     public void suppressAutoCorrectOnce(String rawWord) {
-        this.suppressedAutoCorrectLower = (rawWord == null)
-                ? null
-                : rawWord.replace('’', '\'').toLowerCase(Locale.ROOT);
+        if (rawWord == null) {
+            this.suppressedAutoCorrectLower = null;
+            this.suppressedPairLower = null;
+            return;
+        }
+        String norm = rawWord.replace('’', '\'').toLowerCase(Locale.ROOT);
+        int sp = norm.lastIndexOf(' ');
+        if (sp >= 0) {
+            this.suppressedPairLower = norm;
+            this.suppressedAutoCorrectLower = norm.substring(sp + 1);
+        } else {
+            this.suppressedPairLower = null;
+            this.suppressedAutoCorrectLower = norm;
+        }
     }
 
     private static String applyTypedCase(String typed, String replacement) {
@@ -2290,7 +2340,10 @@ public final class GlideDecoder {
 
     private static int scoreTypoCandidate(WordEntry e, String ascii, int L, boolean userTypedAccents,
                                           int ctxLangIdx, int ctxLangBit, int enabledLatinMask,
-                                          Set<String> expectedSet, float[] kCx, float[] kCy, int[] diffIdx) {
+                                          Set<String> expectedSet, ContextualLanguageModel lm,
+                                          String p2Norm, String p1Norm,
+                                          ContextualLanguageModel.WordLookup dict,
+                                          float[] kCx, float[] kCy, int[] diffIdx) {
         if (!e.isPersonal && (e.langMask & enabledLatinMask) == 0) return -1;
         int eLen = e.ascii.length();
         if (L == 2) {
@@ -2303,8 +2356,12 @@ public final class GlideDecoder {
         boolean inCtx = e.isPersonal || ((e.langMask & ctxLangBit) != 0);
         int baseFreq = e.isPersonal ? (e.freq + 85) : (inCtx ? e.langFreqs[ctxLangIdx] : e.freq);
         boolean isExpected = expectedSet.contains(e.lower);
+        int lmProb = (!p1Norm.isEmpty() && inCtx && lm != null)
+                ? lm.getTransitionProb(ctxLangIdx, p2Norm, p1Norm, e.lower) : 0;
+        int morphFit = (!p1Norm.isEmpty() && inCtx && lm != null)
+                ? lm.scoreMorphoSyntacticFit(ctxLangIdx, p2Norm, p1Norm, e.lower, dict) : 0;
         int minFreq = (L <= 2) ? 135 : ((L == 3) ? 128 : ((L == 4) ? 96 : ((L == 5) ? 78 : 64)));
-        if (!e.isPersonal && !isExpected && baseFreq < minFreq) return -1;
+        if (!e.isPersonal && !isExpected && !(lmProb >= 155 && baseFreq >= 65) && baseFreq < minFreq) return -1;
 
         int editBonus;
         if (eLen == L) {
@@ -2334,7 +2391,7 @@ public final class GlideDecoder {
                 return -1;
             }
         } else if (eLen == L + 1) {
-            if ((L < 4 && !isExpected) || !isOneDeletion(ascii, e.ascii)) return -1;
+            if ((L < 4 && !isExpected && lmProb < 175) || !isOneDeletion(ascii, e.ascii)) return -1;
             boolean doubleTarget = hasDoubleAtDeletion(ascii, e.ascii);
             editBonus = ((e.ascii.charAt(0) == ascii.charAt(0)) ? 56 : 28) + (doubleTarget ? 18 : 0);
         } else if (eLen == L - 1) {
@@ -2345,12 +2402,22 @@ public final class GlideDecoder {
             return -1;
         }
 
-        return baseFreq + editBonus + (inCtx ? 42 : 0) + (isExpected ? 135 : 0);
+        int lmBonus = (lmProb > 0) ? Math.min(130, (lmProb * 130) / 245) : 0;
+        int expBonus = isExpected ? 120 : 0;
+        int ctxBonus = Math.max(expBonus, lmBonus) + ((isExpected && lmProb >= 185) ? 28 : 0);
+        return baseFreq + editBonus + (inCtx ? 42 : 0) + ctxBonus + morphFit;
     }
 
     private TypoPick findBestTypoCandidate(DictSnapshot snap, String lower, String ascii,
                                            int ctxLangIdx, int ctxLangBit, int enabledLatinMask,
                                            Set<String> expectedSet) {
+        return findBestTypoCandidate(snap, lower, ascii, ctxLangIdx, ctxLangBit, enabledLatinMask,
+                expectedSet, "", "");
+    }
+
+    private TypoPick findBestTypoCandidate(DictSnapshot snap, String lower, String ascii,
+                                           int ctxLangIdx, int ctxLangBit, int enabledLatinMask,
+                                           Set<String> expectedSet, String p2Norm, String p1Norm) {
         int L = ascii.length();
         if (L < 2 || L > 22 || enabledLatinMask == 0) return null;
         int firstIdx = ascii.charAt(0) - 'a';
@@ -2359,6 +2426,8 @@ public final class GlideDecoder {
         boolean userTypedAccents = !ascii.equals(lower);
         float[] kCx = snap.keyCx;
         float[] kCy = snap.keyCy;
+        ContextualLanguageModel lm = this.contextLm;
+        ContextualLanguageModel.WordLookup lookup = makeLookup(snap);
 
         boolean[] scanBuckets = new boolean[26];
         scanBuckets[firstIdx] = true;
@@ -2384,7 +2453,7 @@ public final class GlideDecoder {
         for (int i = 0; i < pList.size(); i++) {
             WordEntry pe = pList.get(i);
             int sc = scoreTypoCandidate(pe, ascii, L, userTypedAccents, ctxLangIdx, ctxLangBit,
-                    enabledLatinMask, expectedSet, kCx, kCy, diffIdx);
+                    enabledLatinMask, expectedSet, lm, p2Norm, p1Norm, lookup, kCx, kCy, diffIdx);
             if (sc > bestTypoScore) {
                 bestTypoScore = sc;
                 bestTypo = pe.display;
@@ -2400,7 +2469,7 @@ public final class GlideDecoder {
                 int eLen = e.ascii.length();
                 if (eLen < L - 1 || eLen > L + 1) continue;
                 int sc = scoreTypoCandidate(e, ascii, L, userTypedAccents, ctxLangIdx, ctxLangBit,
-                        enabledLatinMask, expectedSet, kCx, kCy, diffIdx);
+                        enabledLatinMask, expectedSet, lm, p2Norm, p1Norm, lookup, kCx, kCy, diffIdx);
                 if (sc > bestTypoScore) {
                     bestTypoScore = sc;
                     bestTypo = formatEntryForLang(snap, e, ctxLangIdx);
@@ -2445,14 +2514,15 @@ public final class GlideDecoder {
     private boolean isSeedBigramPair(int langIdx, String w1Lower, String w2Lower) {
         if (langIdx < 0 || langIdx >= Prefs.LANG_COUNT) return false;
         String[] nexts = seedNgrams[langIdx].get(w1Lower);
-        if (nexts == null) return false;
-        for (String n : nexts) {
-            if (n.equalsIgnoreCase(w2Lower)
-                    || PassportLayout.stripToAsciiLetters(n).equals(w2Lower)) {
-                return true;
+        if (nexts != null) {
+            for (String n : nexts) {
+                if (n.equalsIgnoreCase(w2Lower)
+                        || PassportLayout.stripToAsciiLetters(n).equals(w2Lower)) {
+                    return true;
+                }
             }
         }
-        return false;
+        return langIdx < 6 && contextLm.getTransitionProb(langIdx, "", w1Lower, w2Lower) >= 135;
     }
 
     private WordEntry lookupSplitPart(DictSnapshot snap, String partAscii, int ctxLangBit) {
@@ -2610,6 +2680,9 @@ public final class GlideDecoder {
                     && (enabledLatinMask & Prefs.LANG_FR) != 0) {
                 String p1 = normalizeContextKey(cleanToken(prev1));
                 if (!p1.isEmpty()) {
+                    if ("tu".equals(p1)) {
+                        return "as";
+                    }
                     if (FR_PREPOSITION_A_TRIGGERS.contains(p1)) {
                         return "à";
                     }
@@ -2639,6 +2712,18 @@ public final class GlideDecoder {
         int knownMask = knownWordMask(snap, lower);
         String wl = lookupWhitelist(lower, ctxLangIdx, enabledLatinMask, knownMask != 0);
         if (wl != null) {
+            if (!atSentenceStart && wl.indexOf(' ') < 0 && wl.indexOf('\'') < 0) {
+                String p1Wl = normalizeContextKey(cleanToken(prev1));
+                if (!p1Wl.isEmpty()) {
+                    String p2Wl = normalizeContextKey(cleanToken(prev2));
+                    String wlLow = wl.toLowerCase(Locale.ROOT);
+                    String postGram = contextLm.checkContextualRealWordOrGrammar(
+                            ctxLangIdx, wl, wlLow, p2Wl, p1Wl, false, makeLookup(snap));
+                    if (postGram != null && !postGram.isEmpty()) {
+                        wl = postGram;
+                    }
+                }
+            }
             String out = applyTypedCase(typed, wl);
             return out.equals(typed) ? null : out;
         }
@@ -2707,11 +2792,19 @@ public final class GlideDecoder {
         int L = ascii.length();
         if (L < 2 || L > 22) return null;
 
-        // 5. Full 150k+ Tier-1 + Tier-2 Validity Check (0% false positives!) + Per-Language Canonical Casing
+        // 5. Full 150k+ Tier-1 + Tier-2 Validity Check + Contextual Real-Word / Morpho-Syntactic Agreement + Casing
+        String p1Norm = atSentenceStart ? "" : normalizeContextKey(cleanToken(prev1));
+        String p2Norm = atSentenceStart ? "" : normalizeContextKey(cleanToken(prev2));
         WordEntry existing = snap.byLower.get(lower);
         if ((knownMask & ctxLangBit) != 0) {
-            // Check if a much higher-frequency accented word shares the same ASCII in ctxLang
-            // ONLY when user typed plain ASCII (e.g. Spanish/French homograph check, while preserving "la", "ou", "a", "du")
+            if (!atSentenceStart && !p1Norm.isEmpty()) {
+                String gramFix = contextLm.checkContextualRealWordOrGrammar(
+                        ctxLangIdx, typed, lower, p2Norm, p1Norm, false, makeLookup(snap));
+                if (gramFix != null && !gramFix.equalsIgnoreCase(typed)) {
+                    String out = applyTypedCase(typed, gramFix);
+                    if (!out.equals(typed)) return out;
+                }
+            }
             if (existing != null) {
                 String canonical = formatEntryForLang(snap, existing, ctxLangIdx);
                 if (!canonical.equals(lower) && typed.equals(lower)) {
@@ -2746,6 +2839,7 @@ public final class GlideDecoder {
                 }
             }
         }
+        ContextualLanguageModel.WordLookup lookup = makeLookup(snap);
         List<WordEntry> primaryBucket = snap.byFirstLetter[firstIdx];
         for (int i = 0, sz = primaryBucket.size(); i < sz; i++) {
             WordEntry e = primaryBucket.get(i);
@@ -2755,7 +2849,9 @@ public final class GlideDecoder {
             int f = inCtxLang ? e.langFreqs[ctxLangIdx] : e.freq;
             if (f < 72) continue;
             if (existing != null && f <= existing.freq) continue;
-            int sc = f + (inCtxLang ? 95 : 0) + (expectedSet.contains(e.lower) ? 150 : 0);
+            int morphBonus = (!atSentenceStart && !p1Norm.isEmpty() && inCtxLang)
+                    ? contextLm.scoreMorphoSyntacticFit(ctxLangIdx, p2Norm, p1Norm, e.lower, lookup) : 0;
+            int sc = f + (inCtxLang ? 95 : 0) + (expectedSet.contains(e.lower) ? 150 : 0) + morphBonus;
             if (sc > bestAccentScore) {
                 bestAccentScore = sc;
                 bestAccent = formatEntryForLang(snap, e, ctxLangIdx);
@@ -2771,6 +2867,14 @@ public final class GlideDecoder {
             }
         }
         if (bestAccent != null) {
+            if (!atSentenceStart && !p1Norm.isEmpty() && bestAccent.indexOf(' ') < 0) {
+                String aLow = bestAccent.replace('’', '\'').toLowerCase(Locale.ROOT);
+                String postGram = contextLm.checkContextualRealWordOrGrammar(
+                        ctxLangIdx, bestAccent, aLow, p2Norm, p1Norm, false, lookup);
+                if (postGram != null && !postGram.isEmpty()) {
+                    bestAccent = postGram;
+                }
+            }
             String out = applyTypedCase(typed, bestAccent);
             return out.equals(typed) ? null : out;
         }
@@ -2780,7 +2884,7 @@ public final class GlideDecoder {
         if ((knownMask & enabledLatinMask) != 0) {
             if (!atSentenceStart && L <= 3 && prev1 != null && !prev1.trim().isEmpty()) {
                 TypoPick intraCtx = findBestTypoCandidate(snap, lower, ascii, ctxLangIdx, ctxLangBit,
-                        ctxLangBit, expectedSet);
+                        ctxLangBit, expectedSet, p2Norm, p1Norm);
                 if (intraCtx != null && intraCtx.score >= 275 && !intraCtx.word.equalsIgnoreCase(typed)) {
                     String out = applyTypedCase(typed, intraCtx.word);
                     if (!out.equals(typed)) return out;
@@ -2798,10 +2902,10 @@ public final class GlideDecoder {
             return null;
         }
 
-        // 7. Compare Missing-Space / V-B-for-Space Split against Calibrated Distance-1/2 Typo Candidate
+        // 7. Compare Missing-Space / V-B-for-Space Split against Calibrated Distance-1/2 + Morpho-Syntactic Typo Candidate
         TypoPick splitPick = findBestSpaceSplit(snap, ascii, ctxLangIdx, ctxLangBit);
         TypoPick typoPick = findBestTypoCandidate(snap, lower, ascii, ctxLangIdx, ctxLangBit,
-                enabledLatinMask, expectedSet);
+                enabledLatinMask, expectedSet, p2Norm, p1Norm);
 
         String winner = null;
         if (splitPick != null && typoPick != null) {
@@ -2813,8 +2917,79 @@ public final class GlideDecoder {
         }
 
         if (winner != null && !winner.equalsIgnoreCase(typed)) {
+            // Also apply morpho-syntactic inflection agreement if winner itself is a verb/noun stem needing agreement!
+            if (!atSentenceStart && !p1Norm.isEmpty() && winner.indexOf(' ') < 0) {
+                String wLow = winner.replace('’', '\'').toLowerCase(Locale.ROOT);
+                String postGram = contextLm.checkContextualRealWordOrGrammar(
+                        ctxLangIdx, winner, wLow, p2Norm, p1Norm, false, makeLookup(snap));
+                if (postGram != null && !postGram.isEmpty()) {
+                    winner = postGram;
+                }
+            }
             String out = applyTypedCase(typed, winner);
             return out.equals(typed) ? null : out;
+        }
+        return null;
+    }
+
+    /**
+     * 2-Word Sliding-Window Lookahead Retro-Correction:
+     * Revises (rawPrev1 + " " + effectiveCurr) once the second word resolves ambiguity
+     * (e.g. "a côté" -> "à côté", "des que" -> "dès que", "c est" -> "c'est",
+     * "its working" -> "it's working", "your welcome" -> "you're welcome", "a apple" -> "an apple").
+     */
+    public String retroCorrectTwoWords(String prev2, String rawPrev1, String effectiveCurr, boolean prev1AtSentenceStart) {
+        return retroCorrectTwoWords(prev2, rawPrev1, effectiveCurr, prev1AtSentenceStart, true);
+    }
+
+    public String retroCorrectTwoWords(String prev2, String rawPrev1, String effectiveCurr,
+                                       boolean prev1AtSentenceStart, boolean consumeSuppression) {
+        if (!ready || rawPrev1 == null || rawPrev1.isEmpty() || effectiveCurr == null || effectiveCurr.isEmpty()) {
+            return null;
+        }
+        if (activeScriptMode != CjkEngine.SCRIPT_LATIN) return null;
+        final DictSnapshot snap = this.snapshot;
+        int enabledLatinMask = snap.langMask & Prefs.LANG_LATIN_MASK;
+        if (enabledLatinMask == 0) return null;
+
+        String p1Lower = rawPrev1.replace('’', '\'').toLowerCase(Locale.ROOT);
+        String cLower = effectiveCurr.replace('’', '\'').toLowerCase(Locale.ROOT);
+        String pairLower = p1Lower + " " + cLower;
+        String supPair = this.suppressedPairLower;
+        if (supPair != null && supPair.equals(pairLower)) {
+            if (consumeSuppression) this.suppressedPairLower = null;
+            return null;
+        } else if (consumeSuppression && supPair != null) {
+            this.suppressedPairLower = null;
+        }
+        synchronized (personalLock) {
+            if (personalEntries.containsKey(p1Lower)) return null;
+        }
+
+        int ctxLangIdx = detectContextLangIdx(snap,
+                (prev2 != null && !prev2.isEmpty()) ? prev2 : rawPrev1, effectiveCurr);
+        if (ctxLangIdx >= 6 || (enabledLatinMask & (1 << ctxLangIdx)) == 0) {
+            ctxLangIdx = firstEnabledLangIdx(enabledLatinMask);
+        }
+        String p2Norm = normalizeContextKey(cleanToken(prev2));
+        String res = contextLm.checkTwoWordRetroCorrection(
+                ctxLangIdx, p2Norm, rawPrev1, effectiveCurr, prev1AtSentenceStart, makeLookup(snap));
+        if (res == null) {
+            res = contextLm.checkUnambiguousSplitContraction(enabledLatinMask, rawPrev1, effectiveCurr);
+        }
+        return res;
+    }
+
+    /** Upgrades clause-final words where a following noun is impossible (e.g. "Tu es la?" / "Il est la." -> "là"). */
+    public String checkClauseFinalUpgrade(String effectiveWord, String prev2, String prev1) {
+        if (!ready || effectiveWord == null || !"la".equalsIgnoreCase(effectiveWord)) return null;
+        final DictSnapshot snap = this.snapshot;
+        if ((snap.langMask & Prefs.LANG_FR) == 0) return null;
+        int ctxLangIdx = detectContextLangIdx(snap, prev2, prev1);
+        if (ctxLangIdx != 0) return null;
+        String p1Norm = normalizeContextKey(cleanToken(prev1));
+        if (ContextualLanguageModel.FR_PRESENCE_VERBS_BEFORE_LA.contains(p1Norm)) {
+            return applyTypedCase(effectiveWord, "là");
         }
         return null;
     }

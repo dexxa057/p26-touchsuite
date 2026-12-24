@@ -1,4 +1,4 @@
-# P26 TouchSuite v3.5.2 — Physical Keyboard & Capacitive Touchpad Suite for Zinwa P26
+# P26 TouchSuite v3.6.0 — Physical Keyboard & Capacitive Touchpad Suite for Zinwa P26
 
 **P26 TouchSuite** unlocks the full BlackBerry Passport experience on the **Zinwa P26** (LineageOS 24 / Android 17): combining its **29-key physical matrix (`QWERTZ` / `QWERTY` / `AZERTY`)** and its **`3232 × 906` capacitive Synaptics touch surface** into a fast, zero-ghost-touch daily keyboard and system-wide 120 Hz trackpad.
 
@@ -6,18 +6,21 @@
 
 ---
 
-## 🇫🇷 Fonctionnalités principales (v3.5.2)
+## 🇫🇷 Fonctionnalités principales (v3.6.0)
 
 1. **9 Langues cumulables + Interface & Auto-Détection traduites en 9 langues** :
    - Toute l'application, la barre HUD, les dialogues et la tuile Quick Settings s'adaptent automatiquement à la langue système du téléphone (`English` par défaut international + `Français`, `Türkçe`, `Deutsch`, `Español`, `Italiano`, `简体中文`, `한국어`, `日本語`), et pré-activent automatiquement le bon dictionnaire et mode CJK au premier lancement.
-   - **Européennes & Turc (Dictionnaires étendus v3.5 — ~910 000 formes fléchies)** : `🇫🇷 Français` (155 946 mots), `🇬🇧 English` (131 882 mots US+UK), `🇹🇷 Türkçe` (145 000 mots), `🇩🇪 Deutsch` (165 000 mots), `🇪🇸 Español` (165 000 mots), `🇮🇹 Italiano` (150 000 mots) + **543 règles N-grammes** conversationnelles.
+   - **Européennes & Turc (Dictionnaires étendus + Modèle de Langue Contextuel v3.6 — ~910 000 formes + 101 081 transitions N-grammes)** : `🇫🇷 Français` (155 946 mots), `🇬🇧 English` (131 882 mots US+UK), `🇹🇷 Türkçe` (145 000 mots), `🇩🇪 Deutsch` (165 000 mots), `🇪🇸 Español` (165 000 mots), `🇮🇹 Italiano` (150 000 mots) + **correcteur orthographique multilingue simultané intégré (`P26SpellCheckerService`)** éliminant les faux soulignements rouges Android.
    - **Asiatiques (CJK)** :
      - `🇨🇳 中文` (**Pinyin → Hanzi**, 22 000 entrées + validation directe par `Espace` en mode `拼`).
      - `🇰🇷 한국어` (**Hangul 2-Bulsik `두벌식` temps réel** avec composition syllabique `ㅎ+ㅏ+ㄴ → 한`, retour arrière Jamo par Jamo + romanisation, 21 818 entrées en mode `한`).
      - `🇯🇵 日本語` (**Romaji → Kanji / Hiragana / Katakana** déterministe + dictionnaire 21 958 entrées en mode `あ`).
    - Bascule instantanée entre `ABC`, `拼`, `한` et `あ` via **`Shift + Espace`** ou le bouton dédié sur la barre HUD.
 2. **Frappe mécanique à 2 pouces 100 % pure & sans gestes parasites** :
-   - **Moteur Auto-Correct & Prédictions v3.5 bi-niveau (actif par défaut, bouton On/Off)** : architecture 150k+ mots à **0 % de faux positifs** sur les mots modernes/conjugués (`texting`, `chargers`, `wallpapers`), Whitelist prioritaire (`heres → here's`, `yall → y'all`, `alot → a lot`, `idont → I don't`, `autocrrect → autocorrect`, `coeur → cœur`, `parceque → parce que`), protection du slang/tech (`idk`, `tbh`, `apk`, `adb`, `rtk`, `mdr`, `tkt`), **séparation des espaces oubliés & des `V`/`B` pressés à la place de `SPACE`** (`thisis → this is`, `thevbest → the best`), gestion native des apostrophes/tirets intra-mot (`you've`, `friend's`, `l'ecole → l'école`), complétion prédictive tolérante aux fautes en cours de mot (`keyvo → keyboard`), et **annulation immédiate via `⌫`**.
+   - **Moteur Contextuel Hybride v3.6 (N-grammes 101k + Accords Morpho-Syntaxiques + Rétro-Correction sur 2 mots, actif par défaut, bouton On/Off)** :
+     - **Accords grammaticaux & morpho-syntaxiques vérifiés par paradigmes** : distinction automatique infinitif `-er` / participe passé `-é/-ée/-és/-ées` / `vous -ez` / imparfait & conditionnel `-ais` vs `-ait` / pluriels nominaux (`je vais mangé → je vais manger`, `il aurais du le corrigé → il aurait dû le corriger`, `j'ai manger → j'ai mangé`, `elle est arrivé → elle est arrivée`, `des probleme → des problèmes`), tout en préservant les formes justes (`j'ai envie`, `je suis arrivée`, `je veux le livre`).
+     - **Correction sur mots réels & Rétro-correction sur fenêtre de 2 mots** : corrige `this us → this is`, `tu est → tu es`, `bien sur → bien sûr`, `tu es ou → tu es où`, ainsi que `a cote → à côté`, `A demain → À demain`, `des que → dès que`, `la bas → là-bas`, `peut etre → peut-être`, `c est → c'est`, `a apple / a hour → an apple / an hour`, `its working → it's working`, `your welcome → you're welcome`, `their going → they're going`.
+     - **0 % de faux positifs** sur 150k+ mots modernes (`texting`, `chargers`, `wallpapers`), protection du slang/tech (`idk`, `tbh`, `apk`, `adb`, `rtk`, `mdr`, `tkt`), séparation des espaces oubliés & des `V`/`B` voisins de `SPACE` (`thisis → this is`, `thevbest → the best`), complétion tolérante aux fautes (`keyvo → keyboard`), et **annulation atomique immédiate via un seul `⌫`** (sur 1 ou 2 mots).
    - **Immunité 2 pouces posés** + **verrouillage anti-effleurement réglable (`360 ms`)** + coupure automatique des modes `Scroll` / `Souris` / `D-Pad` dès qu'une zone de texte est active.
 3. **Chiffres `1..0` & Gestes BlackBerry Passport** :
    - **3 modes HUD au choix** : `Ruban Tactile 1..0` (appui court = chiffre, appui long = symbole), `Micro-Frise 1..0`, ou `Masqué` (suppression propre de la barre système `⌄` / `🌐` d'Android 15+ ; appui long sur `?!#` = sélecteur de clavier).
@@ -32,16 +35,16 @@
 
 ---
 
-## 🇬🇧 Key Features (v3.5.2)
+## 🇬🇧 Key Features (v3.6.0)
 
 - **Full 9-Language UI Localization & First-Launch Auto-Detection**: The entire dashboard, dialogs, HUD toasts, and Quick Settings tile automatically translate to your phone's system language (`EN` universal default + `FR`, `TR`, `DE`, `ES`, `IT`, `ZH`, `KO`, `JA`), and automatically enable your device language's dictionary & CJK input mode on first launch.
 
-- **9 Simultaneously Active Languages (~980,000 Indexed Lexicon Entries)**: Expanded `131k–165k`-word inflected dictionaries for **`EN` (131,882 US+UK words)**, **`FR` (155,946)**, **`TR` (145,000)**, **`DE` (165,000)**, **`ES` (165,000)**, and **`IT` (150,000)** + **543 conversational N-gram rules**, plus native physical-keyboard **`ZH` (Pinyin → Hanzi)**, **`KO` (Real-time 2-Bulsik `두벌식` Hangul composition + Romanization)**, and **`JA` (Hepburn/Kunrei Romaji → Kanji/Hiragana/Katakana)** — switch scripts anytime with **`Shift + Space`** or the HUD badge (`ABC / 拼 / 한 / あ`).
-- **Two-Tier Auto-Correct & Typo-Tolerant Prediction Engine v3.5 (ON by default, 1-tap On/Off toggle)**:
+- **9 Simultaneously Active Languages (~980,000 Indexed Lexicon Entries + 101,081 Binary N-gram Transitions + Built-in Multilingual `P26SpellCheckerService`)**: Expanded `131k–165k`-word inflected dictionaries for **`EN` (131,882 US+UK words)**, **`FR` (155,946)**, **`TR` (145,000)**, **`DE` (165,000)**, **`ES` (165,000)**, and **`IT` (150,000)** with zero false red spellcheck underlines, plus native physical-keyboard **`ZH` (Pinyin → Hanzi)**, **`KO` (Real-time 2-Bulsik `두벌식` Hangul composition + Romanization)**, and **`JA` (Hepburn/Kunrei Romaji → Kanji/Hiragana/Katakana)** — switch scripts anytime with **`Shift + Space`** or the HUD badge (`ABC / 拼 / 한 / あ`).
+- **Hybrid Contextual Language Model, Morpho-Syntactic Agreement & 2-Word Retro-Correction Engine v3.6 (ON by default, 1-tap On/Off toggle)**:
+  - **101,081-Transition Quantized Binary N-gram LM + Number-Agreed Next-Word Predictions** (`ngrams_v36.bin`, `< 0.5 ms` lock-free queries; e.g. `keyboard → is` vs `keyboards → are`, `maison → est` vs `maisons → sont`).
+  - **Contextual Real-Word Error Decoding & 2-Word Lookahead Retro-Correction**: Fixes `this us → this is`, `a apple / a hour → an apple / an hour` (preserving `a user`), `its working → it's working` (preserving `its battery`), `your welcome → you're welcome` (preserving `your phone`), `their going → they're going` (preserving `their house`), `don t → don't`, plus full French paradigm-verified agreement (`je vais mangé → je vais manger`, `il aurais du le corrigé → il aurait dû le corriger`, `elle est arrivé → elle est arrivée`, `des probleme → des problèmes`, `a cote → à côté`, `des que → dès que`, `peut etre → peut-être`).
   - **Zero false-positive mangling** across 131k–165k valid words (`texting`, `chargers`, `keyboards`, `wallpapers`) + **Protected Slang & Tech Set** (`idk`, `tbh`, `ngl`, `apk`, `adb`, `rtk`, `pkb`, `zinwa`).
-  - **Priority Whitelist + Smart Contractions & Intra-Word Apostrophes**: Fixes `heres → here's`, `yall → y'all`, `alot → a lot`, `idont → I don't`, `lets → let's`, `autocrrect → autocorrect`, `wierd → weird`, `definately → definitely`, `tommorow → tomorrow`, `you've`, `freind's → friend's`, `l'ecole → l'école`.
-  - **Missing-Space & Zinwa P26 `V`/`B`-for-`Space` Splitter**: Automatically splits `thisis → this is`, `thankyou → thank you`, `goingto → going to`, and `thevbest → the best` / `isvnot → is not` (when thumbs clip `V` or `B` flanking the narrow 2-key Spacebar), with **1-press `⌫ Backspace` atomic undo**.
-  - **Auto-Detected `QWERTY` / `QWERTZ` Hardware Mapping** (even standalone without `p26-touchd` connected) + **Mid-Word Typo-Tolerant `Flick ↑` Completions** (`keyvo → keyboard`).
+  - **Missing-Space & Zinwa P26 `V`/`B`-for-`Space` Splitter** (`thisis → this is`, `thevbest → the best`), **Auto-Detected `QWERTY` / `QWERTZ` Hardware Mapping**, **Mid-Word Typo-Tolerant `Flick ↑` Completions** (`keyvo → keyboard`), and **1-press `⌫ Backspace` atomic undo** (across 1-word and 2-word retro-corrections).
 - **Classic BlackBerry & iPhone Trackpad Gestures (Individually Toggleable On/Off)**: **iPhone-style Long-Press `SPACE` 2D Cursor Trackpad**, **Top-Row (`Q..P`) Vertical Pull-Down `↓` for `1..0` Digits** (with live HUD preview & automatic promotion to Swipe-to-Type if your finger turns horizontally), lockout-proof **`⌫ ←` word-by-word swipe delete** (slide back `→` to undo), 3-column `Flick ↑` predictions, `Hold ↵ Enter + Q..P` mechanical `1..0` burst digits, 3 HUD digit styles (`Tactile Ribbon`, `Micro-Strip`, `Hidden`), `Mute` side-key `Ctrl` shortcuts, and 120 Hz system-wide scrolling + SpeedKeys outside text fields.
 - **Audited Security**: Mutual 256-bit SHA-256 + kernel-UID loopback IPC authentication, strict isolation on all password & incognito fields, monotonic 3-minute clipboard expiry honoring `EXTRA_IS_SENSITIVE`, and Direct-Boot awareness.
 

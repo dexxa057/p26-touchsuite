@@ -9,9 +9,9 @@
     <string name="tile_pending_fmt">Wartend (%1$s)</string>
     <string name="key_space">LEER</string>
     <string name="dashboard_subtitle">BlackBerry Passport Edition • 9 Sprachen &amp; Sicheres IPC</string>
-    <string name="badge_connected_fmt">● p26-touchd v3.5.2 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
+    <string name="badge_connected_fmt">● p26-touchd v3.6.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• Kontext: AN</string>
-    <string name="badge_waiting">○ Daemon p26-touchd v3.5.2 wartet — Autostart über Root/Shizuku oder deploy_adb.sh</string>
+    <string name="badge_waiting">○ Daemon p26-touchd v3.6.0 wartet — Autostart über Root/Shizuku oder deploy_adb.sh</string>
     <string name="test_box_hint">Testfeld: 2-Daumen-Tippen, Swipe, Leertaste halten=Cursor, ⌫← oder ↵+Q..P…</string>
     <string name="btn_my_words">📖 Meine Wörter</string>
     <string name="btn_speedkeys">⚡ SpeedKeys</string>

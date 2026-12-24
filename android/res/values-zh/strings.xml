@@ -9,9 +9,9 @@
     <string name="tile_pending_fmt">等待连接 (%1$s)</string>
     <string name="key_space">空格</string>
     <string name="dashboard_subtitle">BlackBerry Passport 纯净版 • 9 种语言与安全通信</string>
-    <string name="badge_connected_fmt">● p26-touchd v3.5.2 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
+    <string name="badge_connected_fmt">● p26-touchd v3.6.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• 上下文: 开启</string>
-    <string name="badge_waiting">○ 守护进程 p26-touchd v3.5.2 等待启动 — 支持 Root/Shizuku 自启或 deploy_adb.sh</string>
+    <string name="badge_waiting">○ 守护进程 p26-touchd v3.6.0 等待启动 — 支持 Root/Shizuku 自启或 deploy_adb.sh</string>
     <string name="test_box_hint">测试区：双拇指打字、滑行输入、长按空格=2D光标、⌫←删词 或 ↵+Q..P…</string>
     <string name="btn_my_words">📖 我的词库</string>
     <string name="btn_speedkeys">⚡ 快捷键</string>

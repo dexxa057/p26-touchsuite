@@ -46,7 +46,7 @@ public final class P26InputMethodService extends InputMethodService
         implements IpcClient.Listener, HudCandidateView.ActionListener {
 
     private static final long CLIP_TTL_MS = 180_000L;
-    private static final SentenceCtx EMPTY_CTX = new SentenceCtx("", "", true);
+    private static final SentenceCtx EMPTY_CTX = new SentenceCtx("", "", true, true, false);
 
     private static volatile WeakReference<P26InputMethodService> activeServiceRef = new WeakReference<>(null);
 
@@ -786,8 +786,9 @@ public final class P26InputMethodService extends InputMethodService
                     deleteBeforeCursorTracked(ic, committedToUndo.length());
                     commitTextTracked(ic, rawToRestore);
                     ic.endBatchEdit();
+                    int lastSp = rawToRestore.lastIndexOf(' ');
                     currentWord.setLength(0);
-                    currentWord.append(rawToRestore);
+                    currentWord.append(lastSp >= 0 ? rawToRestore.substring(lastSp + 1) : rawToRestore);
                     decoder.suppressAutoCorrectOnce(rawToRestore);
                     hapticTick(12);
                     updateClipboardChip();
@@ -862,20 +863,7 @@ public final class P26InputMethodService extends InputMethodService
             if (predictionsAllowed && !isSensitiveField && currentWord.length() >= 1) {
                 SentenceCtx ctx = readSentenceContext();
                 String typed = currentWord.toString();
-                String fixed = resolveAutoReplacement(typed, ctx, true);
-                if (fixed != null && !fixed.equals(typed)) {
-                    ic.beginBatchEdit();
-                    boolean replaced = replaceMatchingCurrentWordBeforeCursor(ic, typed);
-                    String committed = replaced ? (fixed + " ") : " ";
-                    commitTextTracked(ic, committed);
-                    ic.endBatchEdit();
-                    if (replaced) {
-                        if (Prefs.getAutoCorrect(this)) {
-                            lastAutoCorrectedRaw = typed;
-                            lastAutoCorrectedCommitted = committed;
-                        }
-                        recordLearningIfAllowed(ctx, fixed);
-                    }
+                if (commitAutoCorrectedBoundary(ic, ctx, typed, " ")) {
                     currentWord.setLength(0);
                     lastSpaceKeyUpMs = now;
                     lastInsertWasAutoGlide = false;
@@ -898,16 +886,7 @@ public final class P26InputMethodService extends InputMethodService
             if (predictionsAllowed && !isSensitiveField && currentWord.length() >= 1) {
                 SentenceCtx ctx = readSentenceContext();
                 String typed = currentWord.toString();
-                String fixed = resolveAutoReplacement(typed, ctx, true);
-                if (fixed != null && !fixed.equals(typed)) {
-                    ic.beginBatchEdit();
-                    boolean replaced = replaceMatchingCurrentWordBeforeCursor(ic, typed);
-                    if (replaced) {
-                        commitTextTracked(ic, fixed);
-                    }
-                    ic.endBatchEdit();
-                    recordLearningIfAllowed(ctx, replaced ? fixed : typed);
-                } else {
+                if (!commitAutoCorrectedBoundary(ic, ctx, typed, "")) {
                     recordLearningIfAllowed(ctx, typed);
                 }
             }
@@ -1150,6 +1129,67 @@ public final class P26InputMethodService extends InputMethodService
         return c == '.' || c == ',' || c == '?' || c == '!' || c == ';' || c == ':';
     }
 
+    /**
+     * Applies 1-word Auto-Correct + 2-Word Lookahead Retro-Correction atomically at a word boundary
+     * (Space, Punctuation, or Enter), recording full single-Backspace undo state for both 1-word and 2-word fixes!
+     */
+    private boolean commitAutoCorrectedBoundary(InputConnection ic, SentenceCtx ctx, String typed, String delimiter) {
+        String fixedCurr = resolveAutoReplacement(typed, ctx, true);
+        if (fixedCurr == null && !" ".equals(delimiter)
+                && Prefs.getAutoCorrect(this) && transformsAllowed && !isSensitiveField) {
+            fixedCurr = decoder.checkClauseFinalUpgrade(typed, ctx.prev2, ctx.prev1);
+        }
+        String effectiveCurr = (fixedCurr != null) ? fixedCurr : typed;
+
+        if (Prefs.getAutoCorrect(this) && transformsAllowed && !isSensitiveField
+                && ctx.singleSpaceBeforeCurrent && !ctx.prev1.isEmpty()
+                && effectiveCurr.indexOf(' ') < 0) {
+            String retroPair = decoder.retroCorrectTwoWords(
+                    ctx.prev2, ctx.prev1, effectiveCurr, ctx.prev1AtSentenceStart);
+            if (retroPair != null) {
+                String rawTwoWords = ctx.prev1 + " " + typed;
+                if (!retroPair.equals(rawTwoWords)) {
+                    ic.beginBatchEdit();
+                    boolean replaced2 = replaceMatchingCurrentWordBeforeCursor(ic, rawTwoWords);
+                    if (replaced2) {
+                        String committed = retroPair + delimiter;
+                        commitTextTracked(ic, committed);
+                        ic.endBatchEdit();
+                        if (!delimiter.isEmpty()) {
+                            lastAutoCorrectedRaw = rawTwoWords;
+                            lastAutoCorrectedCommitted = committed;
+                        }
+                        recordLearningIfAllowed(new SentenceCtx("", ctx.prev2, ctx.prev1AtSentenceStart, true, false), retroPair);
+                        return true;
+                    }
+                    ic.endBatchEdit();
+                }
+            }
+        }
+
+        if (fixedCurr != null && !fixedCurr.equals(typed)) {
+            ic.beginBatchEdit();
+            boolean replaced = replaceMatchingCurrentWordBeforeCursor(ic, typed);
+            if (replaced) {
+                String committed = fixedCurr + delimiter;
+                commitTextTracked(ic, committed);
+                ic.endBatchEdit();
+                if (!delimiter.isEmpty() && Prefs.getAutoCorrect(this)) {
+                    lastAutoCorrectedRaw = typed;
+                    lastAutoCorrectedCommitted = committed;
+                }
+                recordLearningIfAllowed(ctx, fixedCurr);
+                return true;
+            }
+            if (!delimiter.isEmpty()) {
+                commitTextTracked(ic, delimiter);
+            }
+            ic.endBatchEdit();
+            return !delimiter.isEmpty();
+        }
+        return false;
+    }
+
     private void commitPunctuationWithOptionalAutoCorrect(InputConnection ic, String sym) {
         clearAutoCorrectUndo();
         if (sym != null && sym.length() == 1 && isIntraWordConnector(sym.charAt(0))
@@ -1163,18 +1203,7 @@ public final class P26InputMethodService extends InputMethodService
                 && currentWord.length() >= 1 && isAutoCorrectPunctuation(sym)) {
             SentenceCtx ctx = readSentenceContext();
             String typed = currentWord.toString();
-            String fixed = resolveAutoReplacement(typed, ctx, true);
-            if (fixed != null && !fixed.equals(typed)) {
-                ic.beginBatchEdit();
-                boolean replaced = replaceMatchingCurrentWordBeforeCursor(ic, typed);
-                String committed = replaced ? (fixed + sym) : sym;
-                commitTextTracked(ic, committed);
-                ic.endBatchEdit();
-                if (replaced) {
-                    lastAutoCorrectedRaw = typed;
-                    lastAutoCorrectedCommitted = committed;
-                    recordLearningIfAllowed(ctx, fixed);
-                }
+            if (commitAutoCorrectedBoundary(ic, ctx, typed, sym)) {
                 currentWord.setLength(0);
                 lastInsertWasAutoGlide = false;
                 return;
@@ -1622,11 +1651,16 @@ public final class P26InputMethodService extends InputMethodService
         final String prev2;
         final String prev1;
         final boolean atSentenceStart;
+        final boolean prev1AtSentenceStart;
+        final boolean singleSpaceBeforeCurrent;
 
-        SentenceCtx(String prev2, String prev1, boolean atSentenceStart) {
+        SentenceCtx(String prev2, String prev1, boolean atSentenceStart,
+                    boolean prev1AtSentenceStart, boolean singleSpaceBeforeCurrent) {
             this.prev2 = prev2;
             this.prev1 = prev1;
             this.atSentenceStart = atSentenceStart;
+            this.prev1AtSentenceStart = prev1AtSentenceStart;
+            this.singleSpaceBeforeCurrent = singleSpaceBeforeCurrent;
         }
     }
 
@@ -1656,9 +1690,11 @@ public final class P26InputMethodService extends InputMethodService
             }
         }
 
+        int afterPrev1Pos = end;
         while (end > 0 && (before.charAt(end - 1) == ' ' || before.charAt(end - 1) == '\t')) {
             end--;
         }
+        boolean exactOneSpace = (afterPrev1Pos - end == 1) && (before.charAt(end) == ' ');
         if (end <= 0 || isSentenceBoundary(before.charAt(end - 1))) {
             return EMPTY_CTX;
         }
@@ -1672,11 +1708,10 @@ public final class P26InputMethodService extends InputMethodService
                 if (CjkEngine.isHanzi(prevCp) || CjkEngine.isKana(prevCp)) {
                     String twoChar = before.subSequence(end - p1CharLen - Character.charCount(prevCp), end).toString();
                     String oneChar = before.subSequence(end - p1CharLen, end).toString();
-                    // Return twoChar as prev1 if known, otherwise oneChar
-                    return new SentenceCtx(oneChar, twoChar, false);
+                    return new SentenceCtx(oneChar, twoChar, false, false, false);
                 }
             }
-            return new SentenceCtx("", before.subSequence(end - p1CharLen, end).toString(), false);
+            return new SentenceCtx("", before.subSequence(end - p1CharLen, end).toString(), false, false, false);
         }
 
         int w1End = end;
@@ -1684,20 +1719,20 @@ public final class P26InputMethodService extends InputMethodService
             end--;
         }
         String prev1 = (end < w1End) ? before.subSequence(end, w1End).toString() : "";
-        if (prev1.isEmpty()) return new SentenceCtx("", "", false);
+        if (prev1.isEmpty()) return new SentenceCtx("", "", false, false, false);
 
         while (end > 0 && (before.charAt(end - 1) == ' ' || before.charAt(end - 1) == '\t')) {
             end--;
         }
         if (end <= 0 || isSentenceBoundary(before.charAt(end - 1))) {
-            return new SentenceCtx("", prev1, false);
+            return new SentenceCtx("", prev1, false, true, exactOneSpace);
         }
         int w2End = end;
         while (end > 0 && isWordTokenChar(before.charAt(end - 1))) {
             end--;
         }
         String prev2 = (end < w2End) ? before.subSequence(end, w2End).toString() : "";
-        return new SentenceCtx(prev2, prev1, false);
+        return new SentenceCtx(prev2, prev1, false, false, exactOneSpace);
     }
 
     private void refreshPredictions() {
@@ -1714,14 +1749,19 @@ public final class P26InputMethodService extends InputMethodService
                     typed, ctx.prev2, ctx.prev1, ctx.atSentenceStart);
             if (Prefs.getAutoCorrect(this) && transformsAllowed) {
                 String autoRepl = resolveAutoReplacement(typed, ctx, false);
-                if (autoRepl != null && !autoRepl.equals(typed)) {
+                String effectiveCurr = (autoRepl != null) ? autoRepl : typed;
+                boolean retroArmed = ctx.singleSpaceBeforeCurrent && !ctx.prev1.isEmpty()
+                        && effectiveCurr.indexOf(' ') < 0
+                        && decoder.retroCorrectTwoWords(ctx.prev2, ctx.prev1, effectiveCurr, ctx.prev1AtSentenceStart, false) != null;
+                if ((autoRepl != null && !autoRepl.equals(typed)) || retroArmed) {
+                    String center = (autoRepl != null && !autoRepl.equals(typed)) ? autoRepl : typed;
                     List<String> merged = new ArrayList<>(3);
-                    String left = (preds.size() >= 1 && !preds.get(0).equalsIgnoreCase(autoRepl))
-                            ? preds.get(0) : ((preds.size() >= 2 && !preds.get(1).equalsIgnoreCase(autoRepl)) ? preds.get(1) : typed);
-                    String right = (preds.size() >= 3 && !preds.get(2).equalsIgnoreCase(autoRepl) && !preds.get(2).equalsIgnoreCase(left))
+                    String left = (preds.size() >= 1 && !preds.get(0).equalsIgnoreCase(center))
+                            ? preds.get(0) : ((preds.size() >= 2 && !preds.get(1).equalsIgnoreCase(center)) ? preds.get(1) : typed);
+                    String right = (preds.size() >= 3 && !preds.get(2).equalsIgnoreCase(center) && !preds.get(2).equalsIgnoreCase(left))
                             ? preds.get(2) : typed;
                     merged.add(left);
-                    merged.add(autoRepl);
+                    merged.add(center);
                     merged.add(right);
                     hudView.setAutoCorrectArmed(true);
                     hudView.setCandidates(merged);
