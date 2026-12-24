@@ -5,6 +5,7 @@ out="${1:?Provide a new temporary output directory}"
 mkdir -p "$out"
 cd "$out"
 mkdir assets
+python3 "$src"/../multilingual.py --device assets/multi.tsv
 cp "$src"/assets/*.tsv "$src"/../{phrases,holdout}.tsv assets/
 cp "$src"/AndroidManifest.xml "$src"/*.java "$src"/check.py .
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home}"

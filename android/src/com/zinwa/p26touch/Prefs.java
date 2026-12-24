@@ -149,6 +149,15 @@ public final class Prefs {
         sp(ctx).edit().putBoolean("speedkey_hold", v).apply();
     }
 
+    public static int getProfile(Context c) { return sp(c).getInt("correction_profile",1); }
+    public static void setProfile(Context c,int v) { sp(c).edit().putInt("correction_profile",v).apply(); }
+    public static boolean getPhrases(Context c) { return sp(c).getBoolean("phrases",true); }
+    public static void setPhrases(Context c,boolean v) { sp(c).edit().putBoolean("phrases",v).apply(); }
+    public static boolean getAdaptive(Context c) { return sp(c).getBoolean("adaptive_keys",false); }
+    public static void setAdaptive(Context c,boolean v) { sp(c).edit().putBoolean("adaptive_keys",v).apply(); }
+    public static boolean getSpanishMarks(Context c) { return sp(c).getBoolean("spanish_marks",false); }
+    public static void setSpanishMarks(Context c,boolean v) { sp(c).edit().putBoolean("spanish_marks",v).apply(); }
+
     public static boolean getLearnWords(Context ctx) {
         return sp(ctx).getBoolean("learn_words", true);
     }
@@ -189,9 +198,10 @@ public final class Prefs {
     public static void setEnabledLangsMask(Context ctx, int mask) {
         int clean = mask & LANG_ALL_MASK;
         if (clean == 0) clean = defaultLangMaskForDevice();
-        sp(ctx).edit().putInt("enabled_langs_mask", clean).apply();
-        // Keep active input script valid for the newly selected set of languages
+        // Resolve the previous mode before changing the mask. Reading it afterwards
+        // would hide an invalid persisted choice behind the getter's fallback.
         int curScript = getInputScriptMode(ctx);
+        sp(ctx).edit().putInt("enabled_langs_mask", clean).apply();
         if (!isScriptSupportedByMask(curScript, clean)) {
             setInputScriptMode(ctx, defaultScriptForMask(clean));
         } else if ((clean & LANG_LATIN_MASK) == 0 && curScript == CjkEngine.SCRIPT_LATIN) {

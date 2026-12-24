@@ -150,7 +150,7 @@ public final class ContextualLanguageModel {
 
     /** Appends up to maxAdd statistical/curated next-word continuations for ctxNorm into out. */
     public void appendContinuations(int langIdx, String ctxNorm, Set<String> out, int maxAdd) {
-        if (ctxKeys.length == 0 || ctxNorm == null || ctxNorm.isEmpty() || langIdx < 0 || langIdx >= 6) return;
+        if (ctxKeys.length == 0 || ctxNorm == null || ctxNorm.isEmpty() || langIdx < 0 || langIdx >= Prefs.LANG_COUNT) return;
         int idx = Arrays.binarySearch(ctxKeys, makeCtxKey(langIdx, ctxNorm));
         if (idx < 0) return;
         int off = ctxOffsets[idx];
@@ -169,7 +169,7 @@ public final class ContextualLanguageModel {
      */
     public int getTransitionProb(int langIdx, String prev2Norm, String prev1Norm, String candLower) {
         if (pairKeys.length == 0 || prev1Norm == null || prev1Norm.isEmpty()
-                || candLower == null || candLower.isEmpty() || langIdx < 0 || langIdx >= 6) {
+                || candLower == null || candLower.isEmpty() || langIdx < 0 || langIdx >= Prefs.LANG_COUNT) {
             return 0;
         }
         int best = 0;

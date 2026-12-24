@@ -10,7 +10,7 @@ import sys
 import unicodedata
 
 ASSETS = Path(__file__).resolve().parents[1] / "android/assets"
-LANGS = [('fr','fra'),('en','eng'),('tr','tur'),('de','deu'),('es','spa'),('it','ita')]
+LANGS = [('fr','fra'),('en','eng'),('tr','tur'),('de','deu'),('es','spa'),('it','ita'),('zh','cmn'),('ko','kor'),('ja','jpn')]
 TOKEN = re.compile(r"[^\W\d_]+(?:['-][^\W\d_]+)*", re.UNICODE)
 MASK = (1 << 64) - 1
 
@@ -33,15 +33,24 @@ def discount(counts):
     return [0]+[max(.05, min(k-.01, k-(k+1)*y*n[k+1]/max(n[k],1))) for k in (1,2,3)]
 
 
-def fit(source, lang, test_path):
+def fit(source, lang, test_path, evaluation_only=False):
+    cjk = lang in ('zh','ko','ja')
     vocab = {row.split('\t')[0].lower() for row in
              (ASSETS/f'dict_{lang}.tsv').read_text().splitlines()[:40000]}
+    if cjk and lang != 'ko':
+        vocab = set(''.join(vocab))
     vocab.discard('')
     ids = {w:i for i,w in enumerate(sorted(vocab),1)}
     words = [''] + sorted(vocab)
     triples, pairs = Counter(), Counter()
     authors, seen = set(), set()
     held = []
+    # Keep packed integer suffixes for longer histories. Limit to common words
+    # to bound memory during training and avoid storing rare phrases.
+    common = set(row.split('\t')[0].lower() for row in
+                 (ASSETS/f'dict_{lang}.tsv').read_text().splitlines()[:1600])
+    common_ids = {ids[w] for w in common if w in ids}
+    long_counts = Counter()
     accepted = 0
     with bz2.open(source,'rt',encoding='utf-8') as f:
         for line in f:
@@ -49,6 +58,8 @@ def fit(source, lang, test_path):
             if len(fields)!=6 or fields[3] in ('',r'\N') or len(fields[2])>180: continue
             text = unicodedata.normalize("NFC", fields[2].replace("’","'")).lower()
             tokens = TOKEN.findall(text)
+            if lang in ('zh','ja'):
+                tokens = re.findall(r'[一-鿿ぁ-ヿ]',text)
             if not 3 <= len(tokens) <= 22: continue
             fingerprint = sha256(' '.join(tokens).encode()).digest()[:12]
             if fingerprint in seen: continue
@@ -57,22 +68,47 @@ def fit(source, lang, test_path):
                 # Reserve entire normalized sentences. Sample one next word per example.
                 if len(held) < 1000:
                     i = 1+int.from_bytes(fingerprint[1:4],'big')%(len(tokens)-1)
-                    held.append((tokens[i-2] if i>1 else '',tokens[i-1],tokens[i]))
+                    held.append((tokens[i-2] if i>1 else '',tokens[i-1],tokens[i],
+                                 ' '.join(tokens[max(i-5,0):i])))
+                    if evaluation_only and len(held)==1000: break
                 continue
-            a = b = 0
+            if evaluation_only: continue
+            a = b = history = 0
             for token in tokens:
                 c = ids.get(token,0)
                 if c and b:
                     pairs[(b<<16)|c] += 1
                     triples[(a<<32)|(b<<16)|c] += 1
+                if not cjk and c in common_ids:
+                    history = ((history << 16) | c) & ((1<<96)-1)
+                    for units in (4,5,6):
+                        if history < 1 << (16*(units-1)): break
+                        long_counts[history & ((1 << (16*units))-1)] += 1
+                else:
+                    history = 0
                 a,b = b,c
             authors.add(fields[3])
             accepted += 1
-            if accepted >= 400000: break
+            if accepted >= 1200000: break
     test_path.write_text(''.join('\t'.join(row)+'\n' for row in held))
+    if evaluation_only: return
+    outputs = {}
+    del seen
+    for packed,n in long_counts.most_common(60000):
+        if n < 3: break
+        ids_back = []
+        while packed:
+            ids_back.append(packed & 65535)
+            packed >>= 16
+        ctx = ' '.join(words[i] for i in ids_back[:0:-1])
+        row = outputs.setdefault(ctx,[])
+        if len(row) < 3: row.append((words[ids_back[0]],n))
+    del long_counts
+    for ctx,row in outputs.items():
+        total = sum(v for _,v in row)
+        outputs[ctx] = [(w,round(255 + 24*math.log2(n/(total+4)))) for w,n in row]
     distinct = Counter(k & 0xffffffff for k in triples)
     uni = Counter(k & 65535 for k in distinct)
-    outputs = {}
     backoff = {}
     for order, counts in ((2,distinct),(3,triples)):
         discounts = discount(counts)
@@ -83,14 +119,14 @@ def fit(source, lang, test_path):
         rows = defaultdict(list)
         for k,v in counts.items():
             ctx, w = k>>16, k&65535
-            if order==3 and (ctx<65536 or v<3): continue
+            if order==3 and (ctx<65536 or v<2): continue
             lower = uni[w]/len(distinct) if order==2 else backoff[k&0xffffffff]
             prob = (v-discounts[min(3,v)]+freed[ctx]*lower)/total[ctx]
             if order==2:
                 backoff[k] = prob
-                if pairs[k]<3: continue
+                if pairs[k]<2: continue
             rows[ctx].append((prob,w))
-        limit = 34000 if order==2 else 26000
+        limit = (88000 if order==2 else 76000) if not cjk else 50000
         used = 0
         for ctx in sorted(rows,key=lambda h:(-total[h],h)):
             key = words[ctx] if order==2 else words[ctx>>16]+' '+words[ctx&65535]
@@ -130,7 +166,7 @@ def save(path, idx, outputs):
 def main(folder):
     credits = ['Tatoeba contributors • https://tatoeba.org/ • https://tatoeba.org/en/downloads',
         'CC BY 2.0 FR • https://creativecommons.org/licenses/by/2.0/fr/',
-        'Changes: tokenisation, filtering and aggregation into quantized bi/trigram models.',
+        'Changes: tokenisation, filtering and aggregation into quantized 2–6 gram models.',
         'Source: https://downloads.tatoeba.org/exports/per_language/{code}/{code}_sentences_detailed.tsv.bz2']
     for i,(lang,code) in enumerate(LANGS):
         src = folder/f'{code}.tsv.bz2'
@@ -143,4 +179,9 @@ def main(folder):
 
 
 if __name__=='__main__':
-    main(Path(sys.argv[1]))
+    folder=Path(sys.argv[1])
+    if '--eval-only' in sys.argv:
+        for lang,code in LANGS:
+            fit(folder/f'{code}.tsv.bz2',lang,folder/f'eval_{lang}.tsv',True)
+    else:
+        main(folder)

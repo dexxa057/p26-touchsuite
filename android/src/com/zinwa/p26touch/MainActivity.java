@@ -51,7 +51,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
     private Button speedKeyBtn;
     private Button learnWordsBtn;
     private Button swapYzBtn;
-    private Button autoCorrectBtn;
+    private Button autoCorrectBtn, motorBtn, phrasesBtn, marksBtn;
     private Button autoContractBtn;
     private EditText testBox;
     private float dp;
@@ -108,7 +108,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(this);
-        title.setText("P26 TouchSuite v3.6.2");
+        title.setText("P26 TouchSuite v3.7.0");
         title.setTextColor(0xFFF8FAFC);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
@@ -318,6 +318,28 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
                     Prefs.setAutoCorrect(this, val);
                     P26InputMethodService.notifyUiPrefsChanged(this);
                 });
+        String[] profiles=getResources().getStringArray(R.array.correction_profiles);
+        Button profile=actionButton(profiles[Prefs.getProfile(this)],0xFF172554,0xFF1D4ED8,null);
+        profile.setOnClickListener(v -> {
+            clearTestFocus(root);
+            new AlertDialog.Builder(this).setTitle(R.string.correction_level)
+                    .setSingleChoiceItems(profiles,Prefs.getProfile(this),(dialog,which)->{
+                        Prefs.setProfile(this,which);
+                        profile.setText(profiles[which]);
+                        P26InputMethodService.notifyUiPrefsChanged(this);
+                        dialog.dismiss();
+                    }).show();
+        });
+        card.addView(profile);
+        phrasesBtn=addTogglePill(card,getString(R.string.suggest_phrases),
+                () -> Prefs.getPhrases(this),val -> {
+                    Prefs.setPhrases(this,val);
+                    P26InputMethodService.notifyUiPrefsChanged(this);
+                });
+        motorBtn=addTogglePill(card,getString(R.string.motor_learning),
+                () -> Prefs.getAdaptive(this),val -> Prefs.setAdaptive(this,val));
+        marksBtn=addTogglePill(card,getString(R.string.spanish_marks),
+                () -> Prefs.getSpanishMarks(this),val -> Prefs.setSpanishMarks(this,val));
         autoContractBtn = addTogglePill(card, getString(R.string.toggle_auto_contractions),
                 () -> Prefs.getAutoContractions(this), val -> {
                     clearTestFocus(root);
@@ -775,7 +797,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
     private void refreshToggleButtons() {
         Button[] btns = {
             hideSysImeBtn, enterFnBtn, pullDigitBtn, spaceCursorBtn,
-            wordDeleteBtn, autoCorrectBtn, autoContractBtn, learnWordsBtn, speedKeyBtn, swapYzBtn
+            wordDeleteBtn, autoCorrectBtn, motorBtn, phrasesBtn, marksBtn, autoContractBtn, learnWordsBtn, speedKeyBtn, swapYzBtn
         };
         for (Button b : btns) {
             if (b == null || !(b.getTag() instanceof Object[])) continue;

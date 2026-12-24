@@ -526,6 +526,8 @@ def prepare_java(work: Path):
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/ContextDecision.java", work / "ContextDecision.java")
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/GlideDecoder.java", work / "GlideDecoder.java")
 
+    for extra in ("Polyglot","ReadingIndex","MotorProfile"):
+        shutil.copy2(ROOT / ("android/src/com/zinwa/p26touch/"+extra+".java"), work / (extra+".java"))
     # Minimal host stubs for Context, SystemClock, ClipData/ClipDescription/ClipboardManager, KeyEvent
     (work / "Context.java").write_text("""
 package android.content;
@@ -659,6 +661,12 @@ class Prefs {{
     static final int LANG_LATIN_MASK = LANG_ALL_MASK & ~LANG_CJK_MASK;
     static final String[] LANG_CODES = {{"fr", "en", "tr", "de", "es", "it", "zh", "ko", "ja"}};
     static int layout = 0;
+    static int profile=1;
+    static boolean adaptive, marks;
+    static int getProfile(Context c) {{ return profile; }}
+    static boolean getPhrases(Context c) {{ return true; }}
+    static boolean getAdaptive(Context c) {{ return adaptive; }}
+    static boolean getSpanishMarks(Context c) {{ return marks; }}
     static boolean learn = true;
     static boolean swapYz = true;
     static int scriptMode = CjkEngine.SCRIPT_LATIN;
@@ -1631,7 +1639,7 @@ public class TestV3 {{
         [JAVAC, "--release", "11", "-encoding", "UTF-8", "-cp", ANDROID_JAR, "-d", "out",
          "Context.java", "SystemClock.java", "EditorInfo.java", "ExtractedText.java", "ExtractedTextRequest.java",
          "KeyEvent.java", "PassportLayout.java", "CjkEngine.java", "ContextualLanguageModel.java",
-         "GlideDecoder.java", "ContextDecision.java", "TestV3.java", "Perf.java"],
+         "GlideDecoder.java", "Polyglot.java", "ReadingIndex.java", "MotorProfile.java", "ContextDecision.java", "TestV3.java", "Perf.java"],
         cwd=work,
     )
 

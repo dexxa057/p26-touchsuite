@@ -9,9 +9,9 @@
     <string name="tile_pending_fmt">En espera (%1$s)</string>
     <string name="key_space">ESPACIO</string>
     <string name="dashboard_subtitle">Edición BlackBerry Passport • 9 Idiomas y Seguridad IPC</string>
-    <string name="badge_connected_fmt">● p26-touchd v3.6.2 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
+    <string name="badge_connected_fmt">● p26-touchd v3.7.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• Contexto: ON</string>
-    <string name="badge_waiting">○ Daemon p26-touchd v3.6.2 en espera — inicio auto Root/Shizuku o deploy_adb.sh</string>
+    <string name="badge_waiting">○ Daemon p26-touchd v3.7.0 en espera — inicio auto Root/Shizuku o deploy_adb.sh</string>
     <string name="test_box_hint">Zona prueba: 2 pulgares, Swipe, Mantén Espacio=Cursor, ⌫← borrar o ↵+Q..P…</string>
     <string name="btn_my_words">📖 Mis Palabras</string>
     <string name="btn_speedkeys">⚡ SpeedKeys</string>
@@ -88,4 +88,13 @@
     <string name="toast_script_ja">Entrada: 🇯🇵 Romaji → Kana/Kanji (日本語)</string>
     <string name="toast_torch_on">🔦 Linterna encendida</string>
     <string name="toast_torch_off">🔦 Linterna apagada</string>
+    <string name="correction_level">Nivel de corrección</string>
+    <string-array name="correction_profiles">
+        <item>Prudente • solo sugerencias</item>
+        <item>Equilibrado</item>
+        <item>Intensivo</item>
+    </string-array>
+    <string name="suggest_phrases">Sugerir frases</string>
+    <string name="motor_learning">Adaptar teclas y gestos localmente (requiere aprendizaje)</string>
+    <string name="spanish_marks">¿ ¡ • solo español</string>
 </resources>

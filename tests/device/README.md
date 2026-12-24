@@ -25,6 +25,18 @@ Ajouter l’anglais dans TouchSuite avant la seconde série.
 python3 check.py both --serial "$SERIAL"
 ```
 
+Depuis la v3.7.0, les séries supplémentaires couvrent quatre autres langues latines et trois modes asiatiques. Pour chaque commande, activer uniquement la langue correspondante dans TouchSuite. En mode coréen, les codes représentent les positions physiques 2-Bulsik. Sur le QWERTZ testé avec inversion Y/Z, la touche physique du haut située après T est notée `z`. La comparaison vérifie aussi l’absence d’espace après les conversions chinoises et japonaises.
+
+```bash
+python3 check.py tr --serial "$SERIAL"
+python3 check.py de --serial "$SERIAL"
+python3 check.py es --serial "$SERIAL"
+python3 check.py it --serial "$SERIAL"
+python3 check.py zh --serial "$SERIAL"
+python3 check.py ja --serial "$SERIAL"
+python3 check.py ko --serial "$SERIAL"
+```
+
 Rétablir les langues initiales. Retirer le paquet temporaire même en cas d’échec. La comparaison hors ligne relit les journaux et régénère les tableaux TSV sans utiliser ADB.
 
 ```bash
@@ -50,4 +62,4 @@ done
 adb -s "$SERIAL" uninstall local.p26.benchmark
 ```
 
-Chaque lancement mesure un processus neuf, avec 60 passages de chauffe et 200 mesures du même tracé de 10 points. Vérifier la présence de `SWIPE` et du code final `-1` dans chaque sortie.
+Le résultat WORDS donne le nombre de tracés synthétiques et les réussites au premier choix ou parmi les trois candidats. Six mots par langue latine active sont tracés deux fois, avec et sans décalages. Chaque lancement mesure un processus neuf, avec 60 passages de chauffe et 200 mesures du même tracé de 10 points. Vérifier la présence de `SWIPE` et du code final `-1` dans chaque sortie.

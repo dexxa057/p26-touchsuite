@@ -1,6 +1,6 @@
 # Validation de P26 TouchSuite
 
-[Résultats et protocole de la v3.6.2](validation-v362.md) · [Banc de frappe sur appareil](device/README.md)
+[Validation v3.7.0](validation-v370.md) · [Résultats et protocole de la v3.6.2](validation-v362.md) · [Banc de frappe sur appareil](device/README.md)
 
 ## Historique de la v3.6.1
 

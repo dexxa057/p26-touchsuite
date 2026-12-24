@@ -7,10 +7,12 @@ import sys
 
 
 # name, instrumentation mode, count, pause between presses, hold time on Enter
-FR = [('french','french',12,80,50), ('fr','full',60,31,0)]
+FR = [('french','french',12,80,50), ('fr','full',60,14,0)]
 BOTH = [('right','right',7,85,0), ('enter','enter',10,85,0), ('held','enter',10,85,75),
-        ('edits','edits',24,31,0), ('new','new',40,31,0), ('full','full',120,31,0),
-        ('actions','actions',4,31,0)]
+        ('edits','edits',24,14,0), ('new','new',40,14,0), ('full','full',120,14,0),
+        ('actions','actions',4,14,0)]
+OTHER = [(code,'multi',80,14,0) for code in ('tr','de','es','it')]
+EAST = [(code,'east',4,35,0) for code in ('zh','ja','ko')]
 LINES = {
     'salut~':'Salut', 'bonjout~':'Bonjour', 'tu es la~':'Tu es là',
     'bien sur~':'Bien sûr', 'je suis la~':'Je suis là', 'your right~':"You're right",
@@ -49,10 +51,10 @@ EDIT_TARGETS = [
 
 def read_cases():
     cases = {}
-    for group in ('phrases','holdout','new','right'):
+    for group in ('phrases','holdout','new','right','multi','east'):
         with open('assets/'+group+'.tsv') as f:
             for row in csv.DictReader(f,delimiter='\t'):
-                cases[group,row['frappe']+' '] = row['langue'],row['attendu']+' '
+                cases[group,row['frappe']+' '] = row['langue'],row['attendu']+('' if row['langue'] in ('zh','ja') else ' ')
     return cases
 
 
@@ -68,8 +70,8 @@ def check(name, mode, count, pause, hold, serial):
     if serial:
         args = ['adb','-s',serial,'shell','am','instrument','-w','-r',
                 '-e','mode',mode,'-e','delay',str(pause),'-e','hold',str(hold)]
-        if name == 'fr':
-            args.extend(['-e','lang','fr'])
+        if name == 'fr' or mode in ('multi','east'):
+            args.extend(['-e','lang',name])
         with path.open('w') as stream:
             subprocess.run(args+['local.p26.validation/.Run'],check=True,stdout=stream)
     log = path.read_text().splitlines()
@@ -78,10 +80,10 @@ def check(name, mode, count, pause, hold, serial):
     if (len(data)!=count or f'INSTRUMENTATION_RESULT: stream=DONE {count}' not in log
             or 'INSTRUMENTATION_CODE: -1' not in log):
         raise RuntimeError(f'{name} incomplete. Inspect {path}')
-    if mode in ('full', 'new', 'right'):
+    if mode in ('full', 'new', 'right', 'multi', 'east'):
         groups = ('phrases', 'holdout') if mode == 'full' else (mode,)
         expected = [(group, typed) for (group, typed), (language, _) in cases.items()
-                    if group in groups and (name != 'fr' or language == 'fr')]
+                    if group in groups and (name in ('new','right','full') or language == name)]
         if [(row[0], row[1]) for row in data] != expected:
             raise RuntimeError(f'{name} does not match the ordered input corpus')
     matched = keys = 0
@@ -110,11 +112,12 @@ def check(name, mode, count, pause, hold, serial):
 
 if __name__=='__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('group',choices=['fr','both','all'])
+    parser.add_argument('group',choices=['fr','both','all']+[s[0] for s in OTHER+EAST])
     parser.add_argument('--serial',help='Inject test input into the test app on this device. Omit for offline scoring.')
     args = parser.parse_args()
     if args.serial and args.group=='all':
-        parser.error('Run fr and both separately with the corresponding dictionaries enabled.')
-    suites = {'fr':FR, 'both':BOTH, 'all':FR+BOTH}
+        parser.error('Run each group separately with its corresponding dictionaries enabled.')
+    suites = {'fr':FR, 'both':BOTH, 'all':FR+BOTH+OTHER+EAST}
+    suites.update({s[0]:[s] for s in OTHER+EAST})
     results = [check(*case,args.serial) for case in suites[args.group]]
     sys.exit(0 if all(results) else 1)

@@ -422,6 +422,7 @@ public final class GlideDecoder {
         final Tier2Lexicon tier2;
         final int totalLexiconCount;
         final GlideIndex glide;
+        final ReadingIndex readings;
         final ContextualLanguageModel[] languageModels;
 
         DictSnapshot(int langMask, int layoutId, float[] keyCx, float[] keyCy,
@@ -439,8 +440,42 @@ public final class GlideDecoder {
             this.tier2 = tier2;
             this.totalLexiconCount = totalLexiconCount;
             this.glide = new GlideIndex(byFirstLetter);
+            this.readings = (langMask & Prefs.LANG_CJK_MASK)==0 ? null : new ReadingIndex(allWords);
             this.languageModels = models;
         }
+    }
+
+    final MotorProfile motor = new MotorProfile();
+    private final ThreadLocal<Boolean> useMotor = new ThreadLocal<>();
+
+    void saveMotor(Context ctx) {
+        File dir = resolvePrivateLearningDir(ctx);
+        if (dir != null) ioExecutor.execute(() -> motor.save(dir));
+    }
+
+    String correctForEditor(String word,String prev2,String prev1,boolean start,boolean consume,boolean adaptive) {
+        if (!adaptive) return autoCorrectWord(word,prev2,prev1,start,consume);
+        useMotor.set(true);
+        try { return autoCorrectWord(word,prev2,prev1,start,consume); }
+        finally { useMotor.remove(); }
+    }
+
+    List<String> adaptiveGlide(float[] x,float[] y,int n,String p2,String p1,boolean adaptive) {
+        if (!adaptive || n<2) return decodeGlide(x,y,n,p2,p1);
+        int layout=snapshot.layoutId;
+        float dx=motor.offset(layout,0), dy=motor.offset(layout,1);
+        if (dx==0 && dy==0) return decodeGlide(x,y,n,p2,p1);
+        float[] xx=Arrays.copyOf(x,n), yy=Arrays.copyOf(y,n);
+        for (int i=0;i<n;i++) { xx[i]+=dx; yy[i]+=dy; }
+        return decodeGlide(xx,yy,n,p2,p1);
+    }
+
+    void confirmTrace(Context ctx,String word,float x,float y) {
+        DictSnapshot snap=snapshot;
+        WordEntry entry=snap.byLower.get(word.toLowerCase(Locale.ROOT));
+        if(entry==null || entry.collapsed.isEmpty()) return;
+        int idx=entry.collapsed.charAt(0)-'a';
+        if(motor.trace(snap.layoutId,snap.keyCx[idx]-x,snap.keyCy[idx]-y)) saveMotor(ctx);
     }
 
     private static GlideDecoder instance;
@@ -533,6 +568,7 @@ public final class GlideDecoder {
             if (dir == null) return;
             migrateLegacyFileIfPresent(ctx, dir, USER_DICT_FILE);
             migrateLegacyFileIfPresent(ctx, dir, USER_BIGRAMS_FILE);
+            motor.load(dir);
             loadUserDictionaryLocked(dir);
             loadUserBigramsLocked(dir);
             File file = new File(dir, REFUSALS);
@@ -988,7 +1024,7 @@ public final class GlideDecoder {
             }
             int totalUnique = words.size() + Math.max(0, tier2.size - overlap);
             ContextualLanguageModel[] models = new ContextualLanguageModel[Prefs.LANG_COUNT];
-            for (int i = 0; i < 6; i++) {
+            for (int i = 0; i < Prefs.LANG_COUNT; i++) {
                 if ((mask & (1 << i)) == 0) continue;
                 ContextualLanguageModel previous = snapshot.languageModels[i];
                 models[i] = previous != null ? previous
@@ -1415,6 +1451,7 @@ public final class GlideDecoder {
             personalEntries.clear();
             personalFreqBoosts.clear();
             refusals.clear();
+            motor.clear();
             candidateSeenCounts.clear();
             userNgrams.clear();
             learnedCount = 0;
@@ -1423,6 +1460,8 @@ public final class GlideDecoder {
         final File dir = resolvePrivateLearningDir(ctx);
         if (dir != null) {
             ioExecutor.execute(() -> {
+                new File(dir, MotorProfile.FILE).delete();
+                new File(dir, MotorProfile.FILE + ".tmp").delete();
                 new File(dir, REFUSALS).delete();
                 new File(dir, REFUSALS + ".tmp").delete();
                 new File(dir, USER_DICT_FILE).delete();
@@ -1595,6 +1634,9 @@ public final class GlideDecoder {
         for (int i = 0; i < Prefs.LANG_COUNT; i++) {
             if ((mask & (1 << i)) == 0) continue;
             int score = (i == lastDetectedLangIdx) ? 12 : 0;
+            if (i<6 && !tri.isEmpty() && snap.languageModels[i]!=null) {
+                score += snap.languageModels[i].getTransitionProb(i,"",p2,p1)/3;
+            }
             if (!tri.isEmpty() && seedNgrams[i].containsKey(tri)) score += 160;
             if (!p1.isEmpty() && seedNgrams[i].containsKey(p1)) score += 65;
             if (i < 6 && !p2.isEmpty() && !p1.isEmpty()) {
@@ -1663,6 +1705,16 @@ public final class GlideDecoder {
             }
         }
         ContextualLanguageModel model = snap.languageModels[langIdx];
+        if (langIdx>=6 && model!=null && !p1.isEmpty()) {
+            String last=p1, prior=p2;
+            if(langIdx!=7 && p1.length()>=2) {
+                last=p1.substring(p1.length()-1);
+                prior=p1.substring(p1.length()-2,p1.length()-1);
+            }
+            if(!prior.isEmpty()) model.appendContinuations(langIdx,prior+" "+last,ordered,4);
+            model.appendContinuations(langIdx,last,ordered,4);
+            return new ArrayList<>(ordered);
+        }
         if (p1.isEmpty() || model == null || model.getTransitionCount() == 0) return new ArrayList<>(ordered);
         // Keep personal trigrams and bigrams first. Rank the other sources together.
         Set<String> corpus = new LinkedHashSet<>();
@@ -1708,6 +1760,10 @@ public final class GlideDecoder {
     };
 
     public List<String> predictNextWords(String prev2, String prev1, boolean atSentenceStart) {
+        return predictNextWords(prev2,prev1,atSentenceStart,"",false);
+    }
+
+    List<String> predictNextWords(String prev2,String prev1,boolean atSentenceStart,String history,boolean phrases) {
         final DictSnapshot snap = this.snapshot;
         int langIdx = detectContextLangIdx(snap, prev2, prev1);
         String p1 = atSentenceStart ? "" : normalizeContextKey(cleanToken(prev1));
@@ -1721,6 +1777,35 @@ public final class GlideDecoder {
             }
         }
 
+        String phrase=null;
+        if(!atSentenceStart && langIdx<6 && !history.isEmpty()) {
+            String suffix=history.toLowerCase(Locale.ROOT);
+            ContextualLanguageModel model=snap.languageModels[langIdx];
+            if(model!=null) {
+                while(suffix.indexOf(' ')!=suffix.lastIndexOf(' ')) {
+                    Set<String> deep=new LinkedHashSet<>();
+                    model.appendContinuations(langIdx,suffix,deep,3);
+                    if(!deep.isEmpty()) {
+                        String best=deep.iterator().next();
+                        Set<String> tail=new LinkedHashSet<>();
+                        model.appendContinuations(langIdx,p2+" "+p1+" "+best,tail,1);
+                        if(phrases && !tail.isEmpty()) phrase=best+" "+tail.iterator().next();
+                        synchronized(personalLock) {
+                            if(!userNgrams.containsKey(p1) && !userNgrams.containsKey(p2+" "+p1)) {
+                                for(String word:picks) if(deep.size()<3) deep.add(word);
+                                picks=deep;
+                            }
+                        }
+                        break;
+                    }
+                    suffix=suffix.substring(suffix.indexOf(' ')+1);
+                }
+            }
+            if(phrases) {
+                String fixed=Polyglot.phrase(langIdx,history);
+                if(fixed!=null) phrase=fixed;
+            }
+        }
         String fallbackKey = (atSentenceStart || p1.isEmpty()) ? "__START__" : "__MID__";
         String[] fallbacks = seedNgrams[langIdx].get(fallbackKey);
         if (fallbacks != null) {
@@ -1740,6 +1825,7 @@ public final class GlideDecoder {
         while (list.size() < 3) {
             list.add(def[list.size()]);
         }
+        if(phrase!=null && !list.contains(phrase)) list.set(2,phrase);
         return Arrays.asList(list.get(1), list.get(0), list.get(2));
     }
 
@@ -1925,9 +2011,13 @@ public final class GlideDecoder {
         if (e.arcLen < swipeArc * 0.38f || e.arcLen > swipeArc * 2.35f) return;
 
         float shapeSum = 0f;
+        float ceiling=(bestScores[2] + .014f + .032f + cornerCount*.0045f + e.logFreqBonus
+                - .48f*dStart - .46f*dEnd - Math.abs(e.arcLen-swipeArc)*.085f + .00001f)*K;
+        if(ceiling<0) return;
         for (int k = 0; k < K; k++) {
             double dx = sxy[k] - txy[k], dy = sxy[K + k] - txy[K + k];
             shapeSum += (float) Math.sqrt(dx * dx + dy * dy);
+            if ((k & 3)==3 && shapeSum>ceiling) return;
         }
         float meanShape = shapeSum / K;
         float lenPenalty = Math.abs(e.arcLen - swipeArc) * 0.085f;
@@ -1995,6 +2085,10 @@ public final class GlideDecoder {
         // Native Hangul / CJK prefix completion (e.g. live Korean 2-Bulsik syllable typing)
         if (CjkEngine.containsCjkOrHangul(rawPrefix)) {
             Set<String> cjkPicks = new LinkedHashSet<>();
+            if(ctxLangIdx==7) {
+                String spaced=ReadingIndex.korean(rawPrefix);
+                if(spaced!=null) cjkPicks.add(spaced);
+            }
             for (String exp : expectedNext) {
                 if (exp.startsWith(rawPrefix)) {
                     cjkPicks.add(exp);
@@ -2049,6 +2143,10 @@ public final class GlideDecoder {
 
         Set<String> picks = new LinkedHashSet<>();
 
+        if(snap.readings!=null && (activeScriptMode==CjkEngine.SCRIPT_ZH || activeScriptMode==CjkEngine.SCRIPT_JA)) {
+            String converted=snap.readings.convert(ascii,ctxLangIdx,prev1,snap.languageModels[ctxLangIdx]);
+            if(converted!=null) picks.add(converted);
+        }
         // 1. Expected next-word continuations matching the typed prefix
         for (String exp : expectedNext) {
             String expAscii = PassportLayout.stripToAsciiLetters(exp);
@@ -2130,6 +2228,7 @@ public final class GlideDecoder {
                 && (ctxLangIdx == 8 || activeScriptMode == CjkEngine.SCRIPT_JA)) {
             String hira = CjkEngine.romajiToHiragana(ascii);
             if (!hira.isEmpty()) {
+                if(picks.size()<2) picks.add(hira);
                 insertTop3(hira, 230, picks, topDisp, topScore);
                 if (hira.length() >= 2) {
                     insertTop3(CjkEngine.hiraganaToKatakana(hira), 212, picks, topDisp, topScore);
@@ -2600,6 +2699,7 @@ public final class GlideDecoder {
         }
 
         String bestTypo = null;
+        boolean adaptive=Boolean.TRUE.equals(useMotor.get());
         int bestTypoScore = (L == 2) ? 215 : ((L == 3) ? 195 : ((L == 4) ? 168 : 145));
         int[] diffIdx = new int[1];
 
@@ -2627,6 +2727,7 @@ public final class GlideDecoder {
                 if (eLen < L - 1 || eLen > L + 1) continue;
                 int sc = scoreTypoCandidate(e, ascii, L, userTypedAccents, ctxLangIdx, ctxLangBit,
                         enabledLatinMask, expectedSet, lm, p2Norm, p1Norm, lookup, kCx, kCy, diffIdx);
+                if (adaptive && sc>bestTypoScore-25) sc+=motor.bonus(snap.layoutId,ascii,e.ascii);
                 if (sc > bestTypoScore) {
                     bestTypoScore = sc;
                     bestTypo = formatEntryForLang(snap, e, ctxLangIdx);
@@ -2784,6 +2885,21 @@ public final class GlideDecoder {
     /**
      * Fast (<0.3 ms) Physical-Keyboard Auto-Correct triggered on Space / Punctuation when enabled.
      */
+    // Intensive mode can complete a nearly finished long word if the context
+    // and a one-edit spelling match agree. Never replace a known word here.
+    String extraCorrection(String typed,String p2,String p1,boolean start) {
+        if(start || typed.length()<5 || !typed.matches("[a-z]+") || p1.isEmpty()
+                || knownWordMask(snapshot,typed)!=0 || typed.equals(suppressedAutoCorrectLower)) return null;
+        DictSnapshot snap=snapshot;
+        int language=detectContextLangIdx(snap,p2,p1);
+        for(String expected:collectExpectedContinuations(snap,p2,p1,language)) {
+            String ascii=PassportLayout.stripToAsciiLetters(expected);
+            if(ascii.length()>4 && ascii.startsWith(typed.substring(0,2)) && boundedEditDistance2(typed,ascii)==1)
+                return expected;
+        }
+        return null;
+    }
+
     public String autoCorrectWord(String typed, String prev2, String prev1, boolean atSentenceStart) {
         return autoCorrectWord(typed, prev2, prev1, atSentenceStart, true);
     }
@@ -2828,6 +2944,15 @@ public final class GlideDecoder {
         }
         int ctxLangBit = (1 << ctxLangIdx);
 
+        if (Polyglot.protectedToken(typed) || isPersonal(typed) && normTyped.length()==1) return null;
+        if (!isPersonal(typed)) {
+            String form=Polyglot.word(ctxLangIdx, enabledLatinMask, prev1==null?"":prev1, lower);
+            if(form!=null) {
+                String target=applyTypedCase(typed,form);
+                if(ctxLangIdx==2 && typed.startsWith("I") && form.startsWith("i")) target="İ"+form.substring(1);
+                return target.equals(typed) ? null : target;
+            }
+        }
         if (normTyped.length() == 1) {
             if ("i".equals(normTyped) && (enabledLatinMask & Prefs.LANG_EN) != 0
                     && (ctxLangIdx == 1 || enabledLatinMask == Prefs.LANG_EN)) {
@@ -3082,7 +3207,8 @@ public final class GlideDecoder {
 
         String winner = null;
         if (splitPick != null && typoPick != null) {
-            winner = (typoPick.score >= splitPick.score - 15) ? typoPick.word : splitPick.word;
+            int splitBonus=Boolean.TRUE.equals(useMotor.get()) ? motor.bonus(snap.layoutId,ascii,splitPick.word) : 0;
+            winner = (typoPick.score >= splitPick.score + splitBonus - 15) ? typoPick.word : splitPick.word;
         } else if (typoPick != null) {
             winner = typoPick.word;
         } else if (splitPick != null) {
@@ -3145,6 +3271,8 @@ public final class GlideDecoder {
             ctxLangIdx = firstEnabledLangIdx(enabledLatinMask);
         }
         String p2Norm = normalizeContextKey(cleanToken(prev2));
+        String local=Polyglot.pair(ctxLangIdx,p2Norm,rawPrev1,effectiveCurr);
+        if(local!=null) return local;
         String res = contextLm.checkTwoWordRetroCorrection(
                 ctxLangIdx, p2Norm, rawPrev1, effectiveCurr, prev1AtSentenceStart, makeLookup(snap));
         if (res == null) {

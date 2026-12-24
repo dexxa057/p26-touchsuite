@@ -18,6 +18,13 @@ with tempfile.TemporaryDirectory() as tmp:
     if reference.count(select) != 1:
         raise RuntimeError("Update the exhaustive reference decoder")
     reference = reference.replace(select, "for(int n=0;n<bucket.size();n++) bits[n>>>6]|=1L<<(n&63);")
+    # Score the full path in the reference implementation, with no partial-distance pruning.
+    scoring = src[end:src.index("    private static int nearestKey",end)]
+    scoring = scoring[:scoring.index("        float ceiling=")] + scoring[scoring.index("        for (int k = 0; k < K; k++)"):]
+    scoring = scoring.replace("            if ((k & 3)==3 && shapeSum>ceiling) return;","")
+    if "ceiling" in scoring:
+        raise RuntimeError("Reference must not prune")
+    reference = (reference+scoring).replace("scoreGlideEntry(", "scoreExhaustive(")
     decoder.write_text(src[:end]+reference+src[end:])
     cp = "out:"+suite["ANDROID_JAR"]
     run([suite["JAVAC"],"--release","11","-cp",cp,"-d","out",str(decoder),str(here/"SwipeCheck.java")],work)

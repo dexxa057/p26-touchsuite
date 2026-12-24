@@ -19,14 +19,15 @@ with tempfile.TemporaryDirectory() as tmp:
     for f in (here.parent/"android/assets").iterdir():
         if f.suffix==".tsv" or f.name=="ngrams_v36.bin":
             (assets/f.name).symlink_to(f)
-    for i,lang in enumerate(("fr","en","tr","de","es","it")):
+    for i,lang in enumerate(("fr","en","tr","de","es","it","zh","ko","ja")):
         cmd = [suite["JAVA"],"-Xmx512m","-Dmask="+str(1<<i),"-cp",cp,
                "com.zinwa.p26touch.Predictions",str(Path(sys.argv[1]).resolve()/f"eval_{lang}.tsv")]
         initial=run(cmd,work)
         name="lm_"+lang+".bin"
         (assets/name).symlink_to(here.parent/"android/assets"/name)
         expanded = run(cmd,work)
-        print(lang, initial.strip(), "->", expanded.strip(), flush=True)
+        deep = run(cmd+["history"],work) if i<6 else expanded
+        print(lang, initial.strip(), "->", expanded.strip(), "->", deep.strip(), flush=True)
         for metric in ("top1", "top3"):
             before, after = [int(re.search(metric+r"=(\d+)", row).group(1))
                              for row in (initial, expanded)]

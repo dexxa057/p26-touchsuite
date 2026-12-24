@@ -114,7 +114,7 @@ public class Run extends Instrumentation {
                             throw new AssertionError("Action "+action+" count="+actions+" id="+received+" text="+submitted);
                     }
                 }
-            }else if(mode.equals("full") || mode.equals("new") || mode.equals("right")){
+            }else if(mode.equals("full") || mode.equals("new") || mode.equals("right") || mode.equals("multi") || mode.equals("east")){
                 for(String file:!mode.equals("full") ? new String[]{mode} : new String[]{"phrases","holdout"}){
                     try(BufferedReader br=new BufferedReader(new InputStreamReader(ctx.getAssets().open(file+".tsv"),"UTF-8"))){
                         br.readLine(); String line;

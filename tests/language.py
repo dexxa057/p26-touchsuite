@@ -30,7 +30,8 @@ def synthetic():
                 # Physical key simulation uses only ASCII letters.
                 text = (raw + " " + tail).replace("ı", "i")
                 text = unicodedata.normalize("NFD", text).encode("ascii","ignore").decode()
-                yield group, "corriger" if text != target else "conserver", text, target[0].upper()+target[1:]
+                # Turkish dotted i capitalizes to İ. Python str.upper() is locale-independent.
+                yield group, "corriger" if text != target else "conserver", text, ('İ' if group=='tr' and target.startswith('i') else target[0].upper())+target[1:]
     yield from expand("fr", "il aurait du pain|on aurait du retard|tu aurais du courage|elle aurait du sucre|"
         "vous auriez du soleil|ils auraient du riz|tout va bien sur la route|on est bien sur la plage|"
         "je suis bien sur mon lit|il est bien sur son cheval|je suis la guide|elle est la meilleure|"
@@ -114,7 +115,7 @@ def check(work):
             expected_rows = 60 if "--holdout-only" in sys.argv else {1:2060,2:1560,3:80,4:500,7:1000}[mask]
             assert sum(v for k,v in stats.items() if k.endswith(("-corriger","-conserver"))) == expected_rows
             if "--holdout-only" not in sys.argv and "--report-only" not in sys.argv:
-                floor = {1:2000, 2:1500, 3:0, 4:450, 7:950}[mask]
+                floor = {1:2000, 2:1500, 3:0, 4:500, 7:1000}[mask]
                 exact = sum(v for k,v in stats.items() if k.startswith("stress-")
                             and "holdout" not in k and k.endswith("-ok"))
                 if exact < floor:
