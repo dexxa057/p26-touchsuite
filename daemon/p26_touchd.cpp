@@ -1,5 +1,5 @@
 // p26_touchd.cpp — Low-level capacitive keyboard & touchpad daemon for Zinwa P26 (LineageOS 24)
-// Version: 3.4.0
+// Version: 3.4.1
 // Hardware:
 //   - Capacitive 2D 5-finger grid: "touch_kbd" (synaptics_dsx_kbd, 3232x906 @ ~112 Hz)
 //   - Mechanical 29-key matrix:    "P26-keyboard" (aw95016-key)
@@ -37,7 +37,7 @@
 
 namespace {
 
-constexpr const char* DAEMON_VERSION = "3.4.0";
+constexpr const char* DAEMON_VERSION = "3.4.1";
 constexpr int IPC_PORT = 26026;
 constexpr int64_t SPACE_CURSOR_HOLD_US = 265000LL;
 constexpr int64_t SPACE_EARLY_SLIDE_US = 175000LL;

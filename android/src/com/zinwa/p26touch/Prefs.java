@@ -120,6 +120,14 @@ public final class Prefs {
         sp(ctx).edit().putBoolean("auto_contractions", v).apply();
     }
 
+    public static boolean getAutoCorrect(Context ctx) {
+        return sp(ctx).getBoolean("auto_correct_space", false);
+    }
+
+    public static void setAutoCorrect(Context ctx, boolean v) {
+        sp(ctx).edit().putBoolean("auto_correct_space", v).apply();
+    }
+
     public static boolean getSpeedKeyHold(Context ctx) {
         return sp(ctx).getBoolean("speedkey_hold", true);
     }

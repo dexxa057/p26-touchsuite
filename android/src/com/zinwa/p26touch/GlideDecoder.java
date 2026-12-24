@@ -159,6 +159,7 @@ public final class GlideDecoder {
     private volatile int lastDetectedLangIdx = 0;
     private volatile int learnedCount = 0;
     private volatile int learnedBigramCount = 0;
+    private volatile String suppressedAutoCorrectLower = null;
 
     @SuppressWarnings("unchecked")
     private GlideDecoder(Context ctx) {
@@ -299,7 +300,7 @@ public final class GlideDecoder {
     public int getIndexedWordCount() { return snapshot.allWords.size(); }
 
     public void setEnabledLanguages(Context ctx, int newMask) {
-        final int cleanMask = (newMask & 0x3F) == 0 ? Prefs.LANG_FR : (newMask & 0x3F);
+        final int cleanMask = (newMask & Prefs.LANG_ALL_MASK) == 0 ? Prefs.LANG_FR : (newMask & Prefs.LANG_ALL_MASK);
         this.desiredLangsMask = cleanMask;
         if (cleanMask == this.snapshot.langMask && ready) return;
         final Context appCtx = ctx.getApplicationContext();
@@ -1424,6 +1425,15 @@ public final class GlideDecoder {
             if (td != null) picks.add(td);
         }
 
+        // 6. If exact prefix matches are empty/sparse on a Latin word >= 3 chars, surface best distance-1 typo fix!
+        if (picks.isEmpty() && activeScriptMode == CjkEngine.SCRIPT_LATIN && ascii.length() >= 3) {
+            String typoCand = findBestTypoCandidate(snap, lower, ascii, ctxLangIdx, ctxLangBit,
+                    snap.langMask & Prefs.LANG_LATIN_MASK, expectedSet);
+            if (typoCand != null) {
+                picks.add(typoCand);
+            }
+        }
+
         List<String> list = new ArrayList<>(picks);
         while (list.size() < 3) {
             list.add(list.isEmpty() ? rawPrefix : "");
@@ -1458,6 +1468,311 @@ public final class GlideDecoder {
             return enContractions.get(key);
         }
         return null;
+    }
+
+    public void suppressAutoCorrectOnce(String rawWord) {
+        this.suppressedAutoCorrectLower = (rawWord == null) ? null : rawWord.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private static String applyTypedCase(String typed, String replacement) {
+        if (replacement == null || replacement.isEmpty() || typed == null || typed.isEmpty()) {
+            return replacement;
+        }
+        if (Character.isUpperCase(typed.charAt(0)) && Character.isLowerCase(replacement.charAt(0))) {
+            return Character.toUpperCase(replacement.charAt(0)) + replacement.substring(1);
+        }
+        return replacement;
+    }
+
+    private static boolean isOneDeletion(String shorter, String longer) {
+        int n = shorter.length();
+        if (longer.length() != n + 1) return false;
+        int i = 0;
+        while (i < n && shorter.charAt(i) == longer.charAt(i)) {
+            i++;
+        }
+        while (i < n && shorter.charAt(i) == longer.charAt(i + 1)) {
+            i++;
+        }
+        return i == n;
+    }
+
+    private static int classifySameLengthEdit(String s1, String s2, int[] outDiffIdx) {
+        int n = s1.length();
+        if (s2.length() != n) return -1;
+        int diff1 = -1;
+        for (int i = 0; i < n; i++) {
+            if (s1.charAt(i) != s2.charAt(i)) {
+                diff1 = i;
+                break;
+            }
+        }
+        if (diff1 < 0) return 0;
+
+        boolean allRestMatch = true;
+        for (int i = diff1 + 1; i < n; i++) {
+            if (s1.charAt(i) != s2.charAt(i)) {
+                allRestMatch = false;
+                break;
+            }
+        }
+        if (allRestMatch) {
+            outDiffIdx[0] = diff1;
+            return 2;
+        }
+
+        if (diff1 + 1 < n
+                && s1.charAt(diff1) == s2.charAt(diff1 + 1)
+                && s1.charAt(diff1 + 1) == s2.charAt(diff1)) {
+            for (int i = diff1 + 2; i < n; i++) {
+                if (s1.charAt(i) != s2.charAt(i)) return -1;
+            }
+            outDiffIdx[0] = diff1;
+            return 1;
+        }
+        return -1;
+    }
+
+    private static int scoreTypoCandidate(WordEntry e, String ascii, int L, boolean userTypedAccents,
+                                          int ctxLangIdx, int ctxLangBit, int enabledLatinMask,
+                                          Set<String> expectedSet, float[] kCx, float[] kCy, int[] diffIdx) {
+        if (!e.isPersonal && (e.langMask & enabledLatinMask) == 0) return -1;
+        int eLen = e.ascii.length();
+        if (eLen < 3 || eLen < L - 1 || eLen > L + 1) return -1;
+        if (userTypedAccents && e.ascii.equals(e.lower)) return -1;
+
+        boolean inCtx = e.isPersonal || ((e.langMask & ctxLangBit) != 0);
+        int baseFreq = e.isPersonal ? (e.freq + 85) : (inCtx ? e.langFreqs[ctxLangIdx] : e.freq);
+        boolean isExpected = expectedSet.contains(e.lower);
+        if (!e.isPersonal && !isExpected && baseFreq < (L <= 3 ? 155 : 110)) return -1;
+
+        int editBonus;
+        if (eLen == L) {
+            int kind = classifySameLengthEdit(ascii, e.ascii, diffIdx);
+            if (kind == 1) {
+                editBonus = (diffIdx[0] == 0) ? 72 : 92;
+            } else if (kind == 2) {
+                int p = diffIdx[0];
+                int c1 = ascii.charAt(p) - 'a';
+                int c2 = e.ascii.charAt(p) - 'a';
+                if (c1 < 0 || c1 >= 26 || c2 < 0 || c2 >= 26) return -1;
+                float dist = (float) Math.hypot(kCx[c1] - kCx[c2], kCy[c1] - kCy[c2]);
+                if (dist > 0.165f) {
+                    if (L <= 4) return -1;
+                    editBonus = 10;
+                } else {
+                    int neighborBonus = Math.round((0.165f - dist) * 380f);
+                    editBonus = ((p == 0) ? 32 : 52) + neighborBonus;
+                }
+            } else {
+                return -1;
+            }
+        } else if (eLen == L + 1) {
+            if (L < 4 || !isOneDeletion(ascii, e.ascii)) return -1;
+            editBonus = (e.ascii.charAt(0) == ascii.charAt(0)) ? 54 : 26;
+        } else if (eLen == L - 1) {
+            if (L < 4 || !isOneDeletion(e.ascii, ascii)) return -1;
+            boolean hasDouble = false;
+            for (int k = 1; k < L; k++) {
+                if (ascii.charAt(k) == ascii.charAt(k - 1)) { hasDouble = true; break; }
+            }
+            editBonus = (hasDouble ? 74 : 44) - (e.ascii.charAt(0) == ascii.charAt(0) ? 0 : 20);
+        } else {
+            return -1;
+        }
+
+        return baseFreq + editBonus + (inCtx ? 42 : 0) + (isExpected ? 135 : 0);
+    }
+
+    private String findBestTypoCandidate(DictSnapshot snap, String lower, String ascii,
+                                         int ctxLangIdx, int ctxLangBit, int enabledLatinMask,
+                                         Set<String> expectedSet) {
+        int L = ascii.length();
+        if (L < 3 || L > 20 || enabledLatinMask == 0) return null;
+        int firstIdx = ascii.charAt(0) - 'a';
+        if (firstIdx < 0 || firstIdx >= 26) return null;
+
+        boolean userTypedAccents = !ascii.equals(lower);
+        float[] kCx = snap.keyCx;
+        float[] kCy = snap.keyCy;
+
+        boolean[] scanBuckets = new boolean[26];
+        scanBuckets[firstIdx] = true;
+        int secondIdx = ascii.charAt(1) - 'a';
+        if (secondIdx >= 0 && secondIdx < 26) {
+            scanBuckets[secondIdx] = true;
+        }
+        if (L >= 4) {
+            for (int b = 0; b < 26; b++) {
+                if (!scanBuckets[b]) {
+                    float d0 = (float) Math.hypot(kCx[b] - kCx[firstIdx], kCy[b] - kCy[firstIdx]);
+                    if (d0 <= 0.155f) scanBuckets[b] = true;
+                }
+            }
+        }
+
+        String bestTypo = null;
+        int bestTypoScore = 175;
+        int[] diffIdx = new int[1];
+
+        List<WordEntry> pList;
+        synchronized (personalLock) {
+            pList = new ArrayList<>(personalEntries.values());
+        }
+        for (int i = 0; i < pList.size(); i++) {
+            WordEntry pe = pList.get(i);
+            int sc = scoreTypoCandidate(pe, ascii, L, userTypedAccents, ctxLangIdx, ctxLangBit,
+                    enabledLatinMask, expectedSet, kCx, kCy, diffIdx);
+            if (sc > bestTypoScore) {
+                bestTypoScore = sc;
+                bestTypo = pe.display;
+            }
+        }
+
+        for (int b = 0; b < 26; b++) {
+            if (!scanBuckets[b]) continue;
+            List<WordEntry> bucket = snap.byFirstLetter[b];
+            for (int i = 0, sz = bucket.size(); i < sz; i++) {
+                WordEntry e = bucket.get(i);
+                if ((e.langMask & enabledLatinMask) == 0) continue;
+                int eLen = e.ascii.length();
+                if (eLen < L - 1 || eLen > L + 1) continue;
+                int sc = scoreTypoCandidate(e, ascii, L, userTypedAccents, ctxLangIdx, ctxLangBit,
+                        enabledLatinMask, expectedSet, kCx, kCy, diffIdx);
+                if (sc > bestTypoScore) {
+                    bestTypoScore = sc;
+                    bestTypo = e.isPersonal ? e.display : formatDisplayForLang(snap, e.display, ctxLangIdx);
+                }
+            }
+        }
+        return bestTypo;
+    }
+
+    /**
+     * Fast (<0.3ms) Physical-Keyboard Auto-Correct triggered on Space / Punctuation when enabled.
+     */
+    public String autoCorrectWord(String typed, String prev2, String prev1, boolean atSentenceStart) {
+        return autoCorrectWord(typed, prev2, prev1, atSentenceStart, true);
+    }
+
+    public String autoCorrectWord(String typed, String prev2, String prev1,
+                                  boolean atSentenceStart, boolean consumeSuppression) {
+        if (!ready || typed == null || typed.isEmpty()) return null;
+        if (activeScriptMode != CjkEngine.SCRIPT_LATIN || CjkEngine.containsCjkOrHangul(typed)) return null;
+
+        final DictSnapshot snap = this.snapshot;
+        int enabledLatinMask = snap.langMask & Prefs.LANG_LATIN_MASK;
+        if (enabledLatinMask == 0) return null;
+
+        boolean allUpper = (typed.length() >= 2);
+        for (int i = 0; i < typed.length(); i++) {
+            char ch = typed.charAt(i);
+            if (!Character.isLetter(ch)) return null;
+            if (!Character.isUpperCase(ch)) allUpper = false;
+        }
+        if (allUpper) return null;
+
+        String lower = typed.toLowerCase(java.util.Locale.ROOT);
+        String sup = this.suppressedAutoCorrectLower;
+        if (sup != null && sup.equals(lower)) {
+            if (consumeSuppression) this.suppressedAutoCorrectLower = null;
+            return null;
+        } else if (consumeSuppression && sup != null) {
+            this.suppressedAutoCorrectLower = null;
+        }
+
+        int ctxLangIdx = detectContextLangIdx(snap, prev2, prev1);
+        if (ctxLangIdx >= 6 || (enabledLatinMask & (1 << ctxLangIdx)) == 0) {
+            ctxLangIdx = firstEnabledLangIdx(enabledLatinMask);
+        }
+        int ctxLangBit = (1 << ctxLangIdx);
+
+        if (typed.length() == 1) {
+            if ("i".equals(typed) && ctxLangIdx == 1 && (enabledLatinMask & Prefs.LANG_EN) != 0) {
+                return "I";
+            }
+            return null;
+        }
+
+        synchronized (personalLock) {
+            WordEntry peExact = personalEntries.get(lower);
+            if (peExact != null) {
+                return peExact.display.equalsIgnoreCase(typed) ? null : applyTypedCase(typed, peExact.display);
+            }
+        }
+
+        String contr = autoFixContraction(typed, prev2, prev1);
+        if (contr == null) {
+            if ((enabledLatinMask & Prefs.LANG_EN) != 0) contr = enContractions.get(lower);
+            if (contr == null && (enabledLatinMask & Prefs.LANG_FR) != 0) contr = frContractions.get(lower);
+        }
+        if (contr != null && !contr.equalsIgnoreCase(typed)) {
+            return applyTypedCase(typed, contr);
+        }
+
+        String ascii = PassportLayout.stripToAsciiLetters(lower);
+        int L = ascii.length();
+        if (L < 2 || L > 20) return null;
+
+        WordEntry existing = snap.byLower.get(lower);
+        if (existing != null && (existing.langMask & ctxLangBit) != 0) {
+            return null;
+        }
+
+        List<String> expectedNext = atSentenceStart
+                ? Collections.emptyList()
+                : collectExpectedContinuations(snap, prev2, prev1, ctxLangIdx);
+        Set<String> expectedSet = expectedNext.isEmpty() ? Collections.emptySet() : new LinkedHashSet<>(expectedNext);
+
+        int firstIdx = ascii.charAt(0) - 'a';
+        if (firstIdx < 0 || firstIdx >= 26) return null;
+
+        String bestAccent = null;
+        int bestAccentScore = -1;
+        synchronized (personalLock) {
+            for (WordEntry pe : personalEntries.values()) {
+                if (pe.ascii.equals(ascii) && !pe.lower.equals(lower)) {
+                    int sc = pe.freq + 260 + (expectedSet.contains(pe.lower) ? 140 : 0);
+                    if (sc > bestAccentScore) {
+                        bestAccentScore = sc;
+                        bestAccent = pe.display;
+                    }
+                }
+            }
+        }
+        List<WordEntry> primaryBucket = snap.byFirstLetter[firstIdx];
+        for (int i = 0, sz = primaryBucket.size(); i < sz; i++) {
+            WordEntry e = primaryBucket.get(i);
+            if ((e.langMask & enabledLatinMask) == 0 || !e.ascii.equals(ascii) || e.lower.equals(lower)) continue;
+            boolean inCtxLang = (e.langMask & ctxLangBit) != 0;
+            if (existing != null && !inCtxLang) continue;
+            int f = inCtxLang ? e.langFreqs[ctxLangIdx] : e.freq;
+            if (f < 85) continue;
+            if (existing != null && f <= existing.freq) continue;
+            int sc = f + (inCtxLang ? 95 : 0) + (expectedSet.contains(e.lower) ? 150 : 0);
+            if (sc > bestAccentScore) {
+                bestAccentScore = sc;
+                bestAccent = formatDisplayForLang(snap, e.display, ctxLangIdx);
+            }
+        }
+        if (bestAccent != null) {
+            return applyTypedCase(typed, bestAccent);
+        }
+
+        if (existing != null && (existing.langMask & enabledLatinMask) != 0) {
+            return null;
+        }
+
+        // Do not fuzz-substitute words intentionally capitalized mid-sentence (likely Proper Nouns / Names!)
+        if (!atSentenceStart && Character.isUpperCase(typed.charAt(0))) {
+            return null;
+        }
+
+        String bestTypo = findBestTypoCandidate(snap, lower, ascii, ctxLangIdx, ctxLangBit,
+                enabledLatinMask, expectedSet);
+        return (bestTypo != null && !bestTypo.equalsIgnoreCase(typed))
+                ? applyTypedCase(typed, bestTypo)
+                : null;
     }
 
     public String getActiveLangsSummary() {

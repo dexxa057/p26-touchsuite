@@ -81,6 +81,7 @@ public final class HudCandidateView extends View {
     private int previewDigitCol = -1; // 0..9 during capacitive Pull-Down
     private boolean fnHoldActive = false;
     private boolean cursorTrackpadActive = false;
+    private boolean autoCorrectArmed = false;
 
     // Tactile 1..0 & ?!# long-press tracking
     private int pressedDigitCol = -1;
@@ -174,6 +175,7 @@ public final class HudCandidateView extends View {
         symBtnDown = false;
         symLongFired = false;
         cursorTrackpadActive = false;
+        autoCorrectArmed = false;
         clipPreview = null;
         clipFullText = null;
         WeakReference<HudCandidateView> ref = activeRef;
@@ -225,6 +227,13 @@ public final class HudCandidateView extends View {
                 this.gliding = false;
                 this.trailCount = 0;
             }
+            invalidate();
+        }
+    }
+
+    public void setAutoCorrectArmed(boolean armed) {
+        if (this.autoCorrectArmed != armed) {
+            this.autoCorrectArmed = armed;
             invalidate();
         }
     }
@@ -582,8 +591,17 @@ public final class HudCandidateView extends View {
             }
 
             if (i == 1) {
-                pillPaint.setColor(gliding ? 0xFF0C4A6E : 0xFF182232);
+                pillPaint.setColor(gliding ? 0xFF0C4A6E : (autoCorrectArmed ? 0xFF1E3A5F : 0xFF182232));
                 canvas.drawRoundRect(tmpRect, 8f * dp, 8f * dp, pillPaint);
+                if (autoCorrectArmed && !gliding) {
+                    int oldColor = borderPaint.getColor();
+                    Paint.Style oldStyle = borderPaint.getStyle();
+                    borderPaint.setColor(0xFF38BDF8);
+                    borderPaint.setStyle(Paint.Style.STROKE);
+                    canvas.drawRoundRect(tmpRect, 8f * dp, 8f * dp, borderPaint);
+                    borderPaint.setColor(oldColor);
+                    borderPaint.setStyle(oldStyle);
+                }
                 textPaint.setColor(0xFFFFFFFF);
                 textPaint.setTextSize(15f * dp);
             } else {

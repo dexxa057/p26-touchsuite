@@ -650,6 +650,7 @@ class Prefs {{
     static final int LANG_COUNT = 9;
     static final int LANG_ALL_MASK = (1 << LANG_COUNT) - 1;
     static final int LANG_CJK_MASK = LANG_ZH | LANG_KO | LANG_JA;
+    static final int LANG_LATIN_MASK = LANG_ALL_MASK & ~LANG_CJK_MASK;
     static final String[] LANG_CODES = {{"fr", "en", "tr", "de", "es", "it", "zh", "ko", "ja"}};
     static int layout = 0;
     static boolean learn = true;
@@ -661,6 +662,8 @@ class Prefs {{
     static int getInputScriptMode(Context c) {{ return scriptMode; }}
     static int cycleInputScriptMode(Context c) {{ return scriptMode; }}
     static boolean getAutoContractions(Context c) {{ return true; }}
+    static boolean autoCorrect = false;
+    static boolean getAutoCorrect(Context c) {{ return autoCorrect; }}
     static boolean getLearnWords(Context c) {{ return learn; }}
     static int getDigitBarMode(Context c) {{ return 0; }}
     static boolean getHideSysImeBar(Context c) {{ return true; }}
@@ -785,6 +788,8 @@ class HudCandidateView {{
     void setFnHoldActive(boolean b) {{}}
     boolean cursorTrackpad;
     void setCursorTrackpadActive(boolean b) {{ cursorTrackpad = b; }}
+    boolean autoCorrectArmed;
+    void setAutoCorrectArmed(boolean b) {{ autoCorrectArmed = b; }}
     void hideAccentCompass() {{}}
     void showToastPill(String s, int ms) {{}}
     void setClipboardChip(String p, String f) {{ clipPrev = p; clipFull = f; }}
@@ -974,6 +979,9 @@ public class TestV3 {{
             }}
 
             Prefs.scriptMode = CjkEngine.SCRIPT_LATIN;
+            d.setActiveScriptMode(CjkEngine.SCRIPT_LATIN);
+            // Quick English transposition check ("teh" -> "the") when 9 languages are loaded
+            assertEq(d.autoCorrectWord("teh", "in", "all", false), "the", "English transposition teh -> the");
             System.out.println("JAVA_9LANG_CJK_OK count=" + d.getIndexedWordCount());
             return;
         }}
@@ -1157,6 +1165,48 @@ public class TestV3 {{
         assertEq(s.hudView.previewCol, -1, "Zero visual column highlight leakage on password field");
         s.onPullDigitCommit(4);
         assertEq(s.conn.buf.toString(), "5", "Pull-down digit still commits '5' cleanly in password field");
+        s.onStartInput(norm, false);
+
+        // 5e. v3.4.1 Force Auto-Correct on Space (On/Off toggle + accents/transposition/neighbor-key + instant Backspace undo!)
+        Prefs.learn = false;
+        Prefs.autoCorrect = false;
+        s.conn.reset("");
+        s.onStartInput(norm, false);
+        typeAsciiPhrase(s, "bonjout ");
+        assertEq(s.conn.buf.toString(), "Bonjout ", "Auto-correct OFF keeps literal physical typing");
+
+        Prefs.autoCorrect = true;
+        s.conn.reset("");
+        s.onStartInput(norm, false);
+        typeAsciiPhrase(s, "deja tres content ");
+        assertEq(s.conn.buf.toString(), "Déjà très content ", "Auto-correct ON fixes missing accents & preserves valid words");
+
+        s.conn.reset("");
+        s.onStartInput(norm, false);
+        typeAsciiPhrase(s, "bonjout mreci bonjur mercii la lune ");
+        assertEq(s.conn.buf.toString(), "Bonjour merci bonjour merci la lune ",
+                "Auto-correct ON fixes neighbor-key, transposition, omitted & doubled letters without touching 'la lune'");
+
+        // Instant Backspace undo right after Space restores raw word AND suppresses re-correction on next Space!
+        s.conn.reset("");
+        s.onStartInput(norm, false);
+        typeAsciiPhrase(s, "bonjout");
+        assertEq(s.hudView.autoCorrectArmed, true, "HUD center pill highlights armed auto-correction before Space");
+        typeAsciiPhrase(s, " ");
+        assertEq(s.conn.buf.toString(), "Bonjour ", "Auto-corrected on first Space");
+        s.onKeyDown(KeyEvent.KEYCODE_DEL, new KeyEvent(14));
+        assertEq(s.conn.buf.toString(), "Bonjout", "Single Backspace immediately undoes auto-correction back to raw word");
+        typeAsciiPhrase(s, " ");
+        assertEq(s.conn.buf.toString(), "Bonjout ", "Pressing Space after Backspace-undo keeps user's literal word!");
+
+        // Never auto-correct inside password fields even when Force Auto-Correct is ON!
+        s.conn.reset("");
+        s.onStartInput(pwField, false);
+        typeAsciiPhrase(s, "bonjout ");
+        assertEq(s.conn.buf.toString(), "bonjout ", "Zero auto-correction inside password fields");
+
+        Prefs.autoCorrect = false;
+        Prefs.learn = true;
         s.onStartInput(norm, false);
 
         // 6. Clipboard: EXTRA_IS_SENSITIVE, image/empty clear, and 3-min monotonic expiry

@@ -51,6 +51,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
     private Button speedKeyBtn;
     private Button learnWordsBtn;
     private Button swapYzBtn;
+    private Button autoCorrectBtn;
     private Button autoContractBtn;
     private EditText testBox;
     private float dp;
@@ -107,7 +108,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(this);
-        title.setText("P26 TouchSuite v3.4.0");
+        title.setText("P26 TouchSuite v3.4.1");
         title.setTextColor(0xFFF8FAFC);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
@@ -310,6 +311,12 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
                     clearTestFocus(root);
                     Prefs.setSwipeWordDelete(this, val);
                     Prefs.pushToDaemon(this, true);
+                });
+        autoCorrectBtn = addTogglePill(card, getString(R.string.toggle_auto_correct),
+                () -> Prefs.getAutoCorrect(this), val -> {
+                    clearTestFocus(root);
+                    Prefs.setAutoCorrect(this, val);
+                    P26InputMethodService.notifyUiPrefsChanged(this);
                 });
         autoContractBtn = addTogglePill(card, getString(R.string.toggle_auto_contractions),
                 () -> Prefs.getAutoContractions(this), val -> {
@@ -768,7 +775,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
     private void refreshToggleButtons() {
         Button[] btns = {
             hideSysImeBtn, enterFnBtn, pullDigitBtn, spaceCursorBtn,
-            wordDeleteBtn, autoContractBtn, learnWordsBtn, speedKeyBtn, swapYzBtn
+            wordDeleteBtn, autoCorrectBtn, autoContractBtn, learnWordsBtn, speedKeyBtn, swapYzBtn
         };
         for (Button b : btns) {
             if (b == null || !(b.getTag() instanceof Object[])) continue;

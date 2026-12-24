@@ -9,9 +9,9 @@
     <string name="tile_pending_fmt">待機中 (%1$s)</string>
     <string name="key_space">空白</string>
     <string name="dashboard_subtitle">BlackBerry Passport エディション • 9言語対応 &amp; セキュアIPC</string>
-    <string name="badge_connected_fmt">● p26-touchd v3.4.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
+    <string name="badge_connected_fmt">● p26-touchd v3.4.1 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• 自動切替: ON</string>
-    <string name="badge_waiting">○ p26-touchd v3.4.0 待機中 — Root/Shizuku 自動起動または deploy_adb.sh</string>
+    <string name="badge_waiting">○ p26-touchd v3.4.1 待機中 — Root/Shizuku 自動起動または deploy_adb.sh</string>
     <string name="test_box_hint">テスト欄：両手入力、スワイプ、空白長押し=カーソル、⌫←単語削除、↵+Q..P…</string>
     <string name="btn_my_words">📖 単語帳</string>
     <string name="btn_speedkeys">⚡ 短縮キー</string>
@@ -41,6 +41,7 @@
     <string name="toggle_pull_digits">1段目（Q..P）から下へ ↓ スライドして数字 1..0 を入力</string>
     <string name="toggle_space_cursor">iPhone風 2Dカーソルトラックパッド（スペース長押し + キー上をスライド）</string>
     <string name="toggle_word_delete">⌫ バックスペースから左へ ← スライドして単語削除（→ で戻す）</string>
+    <string name="toggle_auto_correct">スペースキーで自動補正を強制（タイプミス・隣接キー・アクセント — ⌫ で戻す）</string>
     <string name="toggle_auto_contractions">英語・仏語の自動アポストロフィ (dont → don\'t, cest → c\'est)</string>
     <string name="toggle_learn_words_fmt">個人単語とフレーズの自動学習（%1$d 語・%2$d フレーズ）</string>
     <string name="toggle_speedkeys">入力欄外での SpeedKeys（文字キー長押し または ミュート+文字）</string>

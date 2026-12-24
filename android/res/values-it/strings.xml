@@ -9,9 +9,9 @@
     <string name="tile_pending_fmt">In attesa (%1$s)</string>
     <string name="key_space">SPAZIO</string>
     <string name="dashboard_subtitle">Edizione BlackBerry Passport • 9 Lingue e IPC Sicuro</string>
-    <string name="badge_connected_fmt">● p26-touchd v3.4.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
+    <string name="badge_connected_fmt">● p26-touchd v3.4.1 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• Contesto: ON</string>
-    <string name="badge_waiting">○ Daemon p26-touchd v3.4.0 in attesa — avvio auto Root/Shizuku o deploy_adb.sh</string>
+    <string name="badge_waiting">○ Daemon p26-touchd v3.4.1 in attesa — avvio auto Root/Shizuku o deploy_adb.sh</string>
     <string name="test_box_hint">Area test: 2 pollici, Swipe, Tieni Spazio=Cursore, ⌫← cancella o ↵+Q..P…</string>
     <string name="btn_my_words">📖 Le mie parole</string>
     <string name="btn_speedkeys">⚡ SpeedKeys</string>
@@ -41,6 +41,7 @@
     <string name="toggle_pull_digits">Scorri ↓ dalla 1ª riga (Q..P) per inserire le cifre 1..0</string>
     <string name="toggle_space_cursor">Cursore Trackpad 2D stile iPhone (Tieni Spazio + scorri sui tasti)</string>
     <string name="toggle_word_delete">Scorri ← da ⌫ Cancella per eliminare parola per parola (→ annulla)</string>
+    <string name="toggle_auto_correct">Forza correzione automatica con Spazio (errori e accenti — ⌫ annulla)</string>
     <string name="toggle_auto_contractions">Apostrofi automatici (FR/EN: cest → c\'est, dont → don\'t)</string>
     <string name="toggle_learn_words_fmt">Apprendimento automatico parole e frasi (%1$d parole, %2$d frasi)</string>
     <string name="toggle_speedkeys">SpeedKeys BlackBerry fuori dal testo (Tieni premuta lettera o Mute+Lettera)</string>

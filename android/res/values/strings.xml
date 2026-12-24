@@ -9,9 +9,9 @@
     <string name="tile_pending_fmt">Pending (%1$s)</string>
     <string name="key_space">SPACE</string>
     <string name="dashboard_subtitle">BlackBerry Passport Edition • 9 Languages &amp; Secure IPC</string>
-    <string name="badge_connected_fmt">● p26-touchd v3.4.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
+    <string name="badge_connected_fmt">● p26-touchd v3.4.1 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• Context: ON</string>
-    <string name="badge_waiting">○ Daemon p26-touchd v3.4.0 waiting — auto-start via Root/Shizuku or deploy_adb.sh</string>
+    <string name="badge_waiting">○ Daemon p26-touchd v3.4.1 waiting — auto-start via Root/Shizuku or deploy_adb.sh</string>
     <string name="test_box_hint">Test area: 2-thumb typing, Swipe word, Hold Space=Cursor, ⌫← delete or ↵+Q..P…</string>
     <string name="btn_my_words">📖 My Words</string>
     <string name="btn_speedkeys">⚡ SpeedKeys</string>
@@ -41,6 +41,7 @@
     <string name="toggle_pull_digits">Swipe down ↓ on top row (Q..P) to insert 1..0 digits</string>
     <string name="toggle_space_cursor">iPhone-style 2D Cursor Trackpad (Hold Space + glide across keys)</string>
     <string name="toggle_word_delete">Swipe left ← from ⌫ Backspace to delete word by word (→ to undo)</string>
+    <string name="toggle_auto_correct">Force Auto-Correct on Space (typos, neighbor keys &amp; accents — ⌫ to undo)</string>
     <string name="toggle_auto_contractions">Smart apostrophes (im → I\'m, dont → don\'t, cest → c\'est)</string>
     <string name="toggle_learn_words_fmt">Auto-learn personal words &amp; phrases (%1$d words, %2$d phrases)</string>
     <string name="toggle_speedkeys">BlackBerry SpeedKeys outside text (Long-press letter or Mute+Letter)</string>

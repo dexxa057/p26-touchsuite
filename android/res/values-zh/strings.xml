@@ -9,9 +9,9 @@
     <string name="tile_pending_fmt">等待连接 (%1$s)</string>
     <string name="key_space">空格</string>
     <string name="dashboard_subtitle">BlackBerry Passport 纯净版 • 9 种语言与安全通信</string>
-    <string name="badge_connected_fmt">● p26-touchd v3.4.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
+    <string name="badge_connected_fmt">● p26-touchd v3.4.1 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• 上下文: 开启</string>
-    <string name="badge_waiting">○ 守护进程 p26-touchd v3.4.0 等待启动 — 支持 Root/Shizuku 自启或 deploy_adb.sh</string>
+    <string name="badge_waiting">○ 守护进程 p26-touchd v3.4.1 等待启动 — 支持 Root/Shizuku 自启或 deploy_adb.sh</string>
     <string name="test_box_hint">测试区：双拇指打字、滑行输入、长按空格=2D光标、⌫←删词 或 ↵+Q..P…</string>
     <string name="btn_my_words">📖 我的词库</string>
     <string name="btn_speedkeys">⚡ 快捷键</string>
@@ -41,6 +41,7 @@
     <string name="toggle_pull_digits">从第一排按键（Q..P）垂直下滑 ↓ 输入数字 1..0</string>
     <string name="toggle_space_cursor">iPhone 式 2D 光标触控板（长按空格键 + 在键盘表面滑动移光标）</string>
     <string name="toggle_word_delete">从 ⌫ 退格键向左滑 ← 逐词删除（右滑 → 恢复误删词）</string>
+    <string name="toggle_auto_correct">空格键强制自动纠错（拼写错误、邻键误触与重音符号 — 按 ⌫ 撤销）</string>
     <string name="toggle_auto_contractions">法语/英语智能撇号（dont → don\'t, cest → c\'est）</string>
     <string name="toggle_learn_words_fmt">自动学习个人词汇与常用短语（已学 %1$d 词，%2$d 组搭配）</string>
     <string name="toggle_speedkeys">非输入状态快捷键 SpeedKeys（长按字母或 静音键+字母 启动应用）</string>
