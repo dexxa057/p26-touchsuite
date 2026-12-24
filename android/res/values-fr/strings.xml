@@ -9,9 +9,9 @@
     <string name="tile_pending_fmt">En attente (%1$s)</string>
     <string name="key_space">ESPACE</string>
     <string name="dashboard_subtitle">Édition BlackBerry Passport • 9 Langues (Latin + CJK) &amp; Sécurisée</string>
-    <string name="badge_connected_fmt">● p26-touchd v3.4.1 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
+    <string name="badge_connected_fmt">● p26-touchd v3.5.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• Contexte: ON</string>
-    <string name="badge_waiting">○ Daemon p26-touchd v3.4.1 en attente — démarrage auto Root/Shizuku ou deploy_adb.sh</string>
+    <string name="badge_waiting">○ Daemon p26-touchd v3.5.0 en attente — démarrage auto Root/Shizuku ou deploy_adb.sh</string>
     <string name="test_box_hint">Zone test : Frappe 2 pouces, Swipe, Maintiens Espace=Curseur, ⌫← ou ↵+Q..P…</string>
     <string name="btn_my_words">📖 Mes Mots</string>
     <string name="btn_speedkeys">⚡ SpeedKeys</string>
@@ -41,7 +41,7 @@
     <string name="toggle_pull_digits">Glisser ↓ depuis la 1ʳᵉ ligne (Q..P) pour insérer les chiffres 1..0</string>
     <string name="toggle_space_cursor">Curseur Trackpad 2D façon iPhone (Maintenir Espace + glisser sur les touches)</string>
     <string name="toggle_word_delete">Glisser ← depuis ⌫ Retour pour supprimer mot par mot (→ pour annuler)</string>
-    <string name="toggle_auto_correct">Forcer l\'auto-correction sur Espace (fautes, touches voisines &amp; accents — ⌫ annule)</string>
+    <string name="toggle_auto_correct">Auto-correction sur Espace (fautes, espaces oubliés &amp; accents — ⌫ annule)</string>
     <string name="toggle_auto_contractions">Apostrophes auto FR/EN (cest → c\'est, jai → j\'ai, dont → don\'t)</string>
     <string name="toggle_learn_words_fmt">Apprentissage auto des mots &amp; suites de phrases (%1$d mots, %2$d suites)</string>
     <string name="toggle_speedkeys">SpeedKeys BlackBerry hors saisie (Appui long lettre ou Mute+Lettre)</string>

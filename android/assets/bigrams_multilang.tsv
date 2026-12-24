@@ -188,7 +188,7 @@ fr	demain	matin,soir,après-midi,à,si,pour
 fr	aujourd'hui	je,et,c'est,pour,à
 fr	hier	soir,matin,après-midi,et
 fr	ceci	est,dit,n'est
-en	__START__	i,the,hello,hi,thanks,can
+en	__START__	I,the,hello,hi,thanks,can
 en	__MID__	and,is,to,the,for,in
 en	i don't	know,think,have,want,need,see
 en	how are	you,things,they
@@ -199,7 +199,7 @@ en	going to	be,the,do,get,make,see
 en	want to	go,do,see,know,make,be
 en	need to	get,go,do,check,make,see
 en	a lot	of,for,better,more
-en	of course	i,you,we,it
+en	of course	I,you,we,it
 en	i	am,have,will,think,don't,can,want,need
 en	i'm	going,not,in,on,sorry,good,here,sure
 en	i'll	be,let,see,check,send,do
@@ -218,14 +218,14 @@ en	this	is,morning,week,evening,one,time
 en	there	is,are,was,were
 en	what	is,are,do,time,about,happened
 en	how	are,much,about,is,many,long
-en	when	you,i,we,is,are
+en	when	you,I,we,is,are
 en	where	are,is,do,did
 en	why	not,is,are,did,do
 en	who	is,are,was
-en	can	you,i,we,be,see,get
+en	can	you,I,we,be,see,get
 en	could	you,be,have,not
 en	would	be,like,you,love,have
-en	should	be,have,we,i
+en	should	be,have,we,I
 en	will	be,do,have,let,see,send
 en	do	you,not,it,that,we
 en	don't	know,have,think,worry,want,need
@@ -238,7 +238,7 @@ en	have	a,to,you,been,not,the,any
 en	has	been,a,not,to
 en	not	sure,yet,working,good,a,only
 en	very	good,much,nice,well,happy
-en	so	much,good,sorry,far,i,we
+en	so	much,good,sorry,far,I,we
 en	too	much,late,bad,many,long
 en	good	morning,night,idea,luck,evening,job
 en	great	thanks,job,idea,to,day
@@ -248,9 +248,9 @@ en	thanks	for,a,again,so
 en	hello	how,there,everyone
 en	hi	how,there,everyone
 en	please	let,send,check,find
-en	sorry	for,about,i,to
-en	yes	i,it,please,that's,of,we
-en	no	problem,worries,thanks,i,need
+en	sorry	for,about,I,to
+en	yes	I,it,please,that's,of,we
+en	no	problem,worries,thanks,I,need
 en	see	you,if,what,the
 en	let	me,us,him,them
 en	going	to,home,well,on
@@ -467,3 +467,77 @@ ja	すみません	が,でした
 ja	大丈夫	です,ですか
 ja	どう	ですか,して,ぞ,も
 ja	何	か,を,が,時
+en	i am	going,not,in,so,sorry,here,sure,ready
+en	i have	a,to,been,no,not,the,some
+en	i was	thinking,just,in,going,not,wondering
+en	i think	it,that,I,we,you,so,it's
+en	i can	do,see,send,make,help,get
+en	i will	be,let,send,do,try,check
+en	i just	wanted,got,saw,need,sent
+en	i would	like,love,be,prefer
+en	would like	to,a,the
+en	can you	please,send,help,check,let,tell
+en	do you	have,want,know,think,need,like
+en	are you	still,going,free,sure,ready,okay
+en	if you	want,need,have,can,are,like
+en	it was	a,great,good,nice,not,very
+en	there is	a,no,nothing,something,one
+en	there are	some,many,two,no,a
+en	at least	one,a,we,I,it
+en	right now	I,it,we,and,but
+en	as well	as,and
+en	looking forward	to
+en	forward to	seeing,hearing,it,your
+en	let's	go,see,do,try,make,get
+en	i'd	like,love,be,rather,prefer,say
+en	we're	going,in,not,on,almost,ready
+en	they're	going,not,in,very,all
+en	won't	be,have,work,let,take
+en	can't	wait,find,see,believe,make,get
+en	couldn't	find,get,make,be,see
+en	wouldn't	be,have,work,mind
+en	shouldn't	be,have,take
+en	haven't	seen,got,had,been,heard
+en	isn't	it,working,that,there,a
+en	wasn't	sure,able,there,that,a
+en	here's	the,a,what,my
+en	there's	a,no,nothing,something
+en	what's	up,going,the,your,new,wrong
+en	am	going,not,in,here,so,sure
+en	been	a,working,busy,there,good,waiting
+en	just	a,wanted,got,to,let,in,checking
+en	know	if,what,how,that,about,where
+en	think	it,that,so,I,it's,we,about
+en	want	to,a,you,me,it
+en	need	to,a,any,some,your,more
+en	like	to,a,the,that,it,this
+en	make	sure,it,a,sense,the
+en	get	it,the,a,back,some,to
+en	got	it,a,the,to,back
+en	take	a,care,your,it,the
+en	give	me,you,it,us,a
+en	tell	me,you,us,them
+en	send	me,you,it,the,a
+en	check	it,the,out,your,if
+en	try	to,it,again,the
+en	work	on,for,with,well,today,tomorrow
+en	works	great,well,for,fine,now
+en	working	on,now,well,great,fine
+en	still	have,not,working,in,need,waiting
+en	already	have,done,sent,in,got
+en	really	good,nice,great,like,appreciate,sorry
+en	much	better,more,for,appreciated
+en	more	than,about,time,info
+en	about	the,it,that,this,your,to
+en	after	the,that,work,all
+en	before	the,you,I,we,it
+en	because	I,it,of,it's,we,you
+en	but	I,it,it's,not,we,the
+en	and	I,the,it,then,we,you
+en	or	not,something,maybe,if
+en	if	you,it,I,we,there,that's
+fr	à bientôt	et,bonne,bon
+fr	avec plaisir	et,pour,à
+fr	pas encore	eu,vu,reçu,fait
+fr	je viens	de,d'arriver,te,vous
+fr	viens de	voir,recevoir,finir,rentrer

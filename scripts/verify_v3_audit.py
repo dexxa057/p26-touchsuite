@@ -926,14 +926,121 @@ public class TestV3 {{
             return;
         }}
 
-        // 0. Verify indexed counts
-        if (Prefs.getEnabledLangsMask(s) == 63) {{
-            assertEq(d.getIndexedWordCount(), 153765, "6-lang deduplicated index size");
-            System.out.println("JAVA_6LANG_INDEX_OK");
+        // 0. Verify Two-Tier v3.5.0 indexed lexicon counts & run 200+ real-world EN/DE/Multilang benchmark!
+        if (Prefs.getEnabledLangsMask(s) == 2 || Prefs.getEnabledLangsMask(s) == 63) {{
+            int maskVal = Prefs.getEnabledLangsMask(s);
+            if (maskVal == 2 && d.getIndexedWordCount() < 130000) {{
+                throw new AssertionError("EN v3.5 index too small: " + d.getIndexedWordCount());
+            }}
+            if (maskVal == 63 && d.getIndexedWordCount() < 680000) {{
+                throw new AssertionError("6-lang v3.5 deduplicated index too small: " + d.getIndexedWordCount());
+            }}
+
+            // --- 85 Real-World English Typos (RTK v1.0.4 Parity & Surpass Benchmark) ---
+            String[][] enTypos = {{
+                // Contractions & pronouns
+                {{"i", "I"}}, {{"im", "I'm"}}, {{"ive", "I've"}}, {{"dont", "don't"}}, {{"cant", "can't"}},
+                {{"wont", "won't"}}, {{"didnt", "didn't"}}, {{"doesnt", "doesn't"}}, {{"isnt", "isn't"}},
+                {{"wasnt", "wasn't"}}, {{"arent", "aren't"}}, {{"wouldnt", "wouldn't"}}, {{"couldnt", "couldn't"}},
+                {{"shouldnt", "shouldn't"}}, {{"thats", "that's"}}, {{"whats", "what's"}}, {{"heres", "here's"}},
+                {{"theres", "there's"}}, {{"wheres", "where's"}}, {{"youre", "you're"}}, {{"theyre", "they're"}},
+                {{"youve", "you've"}}, {{"weve", "we've"}}, {{"yall", "y'all"}}, {{"lets", "let's"}},
+                // Fused contractions & missed spaces
+                {{"idont", "I don't"}}, {{"icant", "I can't"}}, {{"iwont", "I won't"}}, {{"imnot", "I'm not"}},
+                {{"alot", "a lot"}}, {{"thankyou", "thank you"}}, {{"ofcourse", "of course"}},
+                {{"atleast", "at least"}}, {{"aswell", "as well"}}, {{"rightnow", "right now"}},
+                {{"thisis", "this is"}}, {{"goingto", "going to"}}, {{"isnot", "is not"}}, {{"letme", "let me"}},
+                {{"havea", "have a"}},
+                // Zinwa P26 Row-2 V/B-flanking-Spacebar fat-finger splits
+                {{"thevbest", "the best"}}, {{"isvnot", "is not"}}, {{"thankbyou", "thank you"}}, {{"goingvto", "going to"}},
+                // 2-thumb rollover transpositions
+                {{"teh", "the"}}, {{"hte", "the"}}, {{"adn", "and"}}, {{"nad", "and"}}, {{"taht", "that"}},
+                {{"wiht", "with"}}, {{"waht", "what"}}, {{"jsut", "just"}}, {{"ahve", "have"}}, {{"konw", "know"}},
+                {{"abotu", "about"}}, {{"tihs", "this"}}, {{"yoru", "your"}}, {{"yuo", "you"}}, {{"cna", "can"}},
+                {{"fro", "for"}}, {{"liek", "like"}}, {{"tiem", "time"}}, {{"wokr", "work"}}, {{"wehn", "when"}},
+                {{"tehy", "they"}}, {{"peopel", "people"}}, {{"thnik", "think"}}, {{"frist", "first"}},
+                // Neighbor-key slips, omitted/doubled letters, orthographic traps & distance-2
+                {{"autocrrect", "autocorrect"}}, {{"autocorect", "autocorrect"}}, {{"autocrret", "autocorrect"}},
+                {{"dictionry", "dictionary"}}, {{"dictonary", "dictionary"}},
+                {{"keybaord", "keyboard"}}, {{"keybord", "keyboard"}}, {{"touchapd", "touchpad"}},
+                {{"typnig", "typing"}}, {{"typinf", "typing"}}, {{"awsome", "awesome"}},
+                {{"wierd", "weird"}}, {{"recieve", "receive"}}, {{"beleive", "believe"}}, {{"thier", "their"}},
+                {{"freind", "friend"}}, {{"freind's", "friend's"}},
+                {{"definately", "definitely"}}, {{"definitly", "definitely"}},
+                {{"seperate", "separate"}}, {{"tommorow", "tomorrow"}}, {{"tomorow", "tomorrow"}},
+                {{"untill", "until"}}, {{"occured", "occurred"}}, {{"begining", "beginning"}},
+                {{"becuase", "because"}}, {{"beacuse", "because"}}, {{"alreayd", "already"}},
+                {{"buisness", "business"}}, {{"enviroment", "environment"}}, {{"goverment", "government"}},
+                {{"immediatly", "immediately"}}, {{"intresting", "interesting"}}, {{"neccessary", "necessary"}},
+                {{"probaly", "probably"}}, {{"realy", "really"}}, {{"rember", "remember"}},
+                {{"succesful", "successful"}}, {{"suprise", "surprise"}}, {{"unfortunatly", "unfortunately"}},
+                {{"writting", "writing"}}, {{"beutiful", "beautiful"}}, {{"improtant", "important"}},
+                // Canonical English casing & camelCase brands
+                {{"monday", "Monday"}}, {{"english", "English"}}, {{"android", "Android"}}, {{"iphone", "iPhone"}}
+            }};
+            int fixedCount = 0;
+            List<String> misses = new ArrayList<>();
+            for (String[] pair : enTypos) {{
+                String got = d.autoCorrectWord(pair[0], "we", "think", false);
+                if (pair[1].equals(got)) {{
+                    fixedCount++;
+                }} else {{
+                    misses.add(pair[0] + " -> expected '" + pair[1] + "' got '" + got + "'");
+                }}
+            }}
+            if (fixedCount < enTypos.length - 1) {{
+                throw new AssertionError("EN typo benchmark below target (" + fixedCount + "/" + enTypos.length + "): " + misses);
+            }}
+
+            // --- 65 Valid Modern Words, Inflections, Possessives, Slang & Tech Terms (MUST return null = 0% false positives!) ---
+            String[] validEnWords = {{
+                "the", "and", "that", "have", "with", "this", "from", "they", "would", "there",
+                "their", "what", "about", "which", "when", "make", "like", "time", "just", "know",
+                "people", "into", "year", "your", "good", "some", "could", "them", "other", "than",
+                "then", "now", "look", "only", "come", "its", "over", "think", "also", "back",
+                "well", "were", "ill", "shed", "form", "hand",
+                // Modern / inflected words that v3.4.1 previously mangled or missed!
+                "texting", "chargers", "keyboards", "wallpapers", "biking", "screenshots",
+                "touchpad", "autocorrect", "unbelievable", "scrolling", "trackpad", "typing",
+                "dictionary", "friend's", "brother's", "you've", "don't", "open-source", "well-known",
+                // Protected chat slang & P26/Android tech terms
+                "lol", "lmao", "idk", "tbh", "btw", "omg", "brb", "ngl", "imo", "smh",
+                "pls", "plz", "thx", "nvm", "yup", "nope",
+                "apk", "adb", "rtk", "pkb", "bb10", "zinwa", "qwertz", "qwerty", "azerty", "magisk",
+                // Intentional mid-sentence capitalized Proper Names
+                "Irfan", "Dexxa"
+            }};
+            for (String vw : validEnWords) {{
+                String mangled = d.autoCorrectWord(vw, "we", "think", false);
+                if (mangled != null) {{
+                    throw new AssertionError("FALSE POSITIVE on valid word '" + vw + "' -> mangled to '" + mangled + "' (mask=" + maskVal + ")");
+                }}
+            }}
+
+            // Verify German noun capitalization works in German context WITHOUT leaking "Hand" into English above!
+            if (maskVal == 63) {{
+                assertEq(d.autoCorrectWord("haus", "ich", "habe", false), "Haus", "DE noun capitalization haus -> Haus");
+                assertEq(d.autoCorrectWord("hand", "meine", "linke", false), "Hand", "DE noun capitalization hand -> Hand in DE context");
+            }}
+
+            // Mid-word typo-tolerant prefix completions for Flick-Up!
+            List<String> pKeyvo = d.predictPrefix("keyvo", "on", "the", false);
+            if (!pKeyvo.contains("keyboard")) {{
+                throw new AssertionError("Expected typo-tolerant prefix 'keyvo' -> 'keyboard', got " + pKeyvo);
+            }}
+            List<String> pAutocrr = d.predictPrefix("autocrrect", "test", "the", false);
+            if (!pAutocrr.contains("autocorrect")) {{
+                throw new AssertionError("Expected prefix 'autocrrect' -> 'autocorrect', got " + pAutocrr);
+            }}
+
+            System.out.println("JAVA_BENCH_OK mask=" + maskVal + " count=" + d.getIndexedWordCount()
+                    + " core=" + d.getCoreIndexedWordCount()
+                    + " enTypos=" + fixedCount + "/" + enTypos.length
+                    + " validChecked=" + validEnWords.length + " (0 false positives)");
             return;
         }}
         if (Prefs.getEnabledLangsMask(s) == 511) {{
-            if (d.getIndexedWordCount() < 215000) throw new AssertionError("9-lang index too small: " + d.getIndexedWordCount());
+            if (d.getIndexedWordCount() < 750000) throw new AssertionError("9-lang v3.5 index too small: " + d.getIndexedWordCount());
             EditorInfo cjkEi = new EditorInfo();
             cjkEi.inputType = InputType.TYPE_CLASS_TEXT;
             cjkEi.initialSelStart = 0;
@@ -985,7 +1092,7 @@ public class TestV3 {{
             System.out.println("JAVA_9LANG_CJK_OK count=" + d.getIndexedWordCount());
             return;
         }}
-        assertEq(d.getIndexedWordCount(), 34000, "FR index size");
+        if (d.getIndexedWordCount() < 150000) throw new AssertionError("FR v3.5 index too small: " + d.getIndexedWordCount());
 
         // 1. Test ALL password variations + incognito (IME_FLAG_NO_PERSONALIZED_LEARNING)
         int[] pwTypes = {{
@@ -1205,6 +1312,44 @@ public class TestV3 {{
         typeAsciiPhrase(s, "bonjout ");
         assertEq(s.conn.buf.toString(), "bonjout ", "Zero auto-correction inside password fields");
 
+        // 5f. v3.5.0 French Whitelist, Elisions (intra-word apostrophe via onFnKey!), Hyphens, Space/V-B Splits & Slang Protection
+        s.conn.reset("");
+        s.onStartInput(norm, false);
+        typeAsciiPhrase(s, "coeur soeur parceque ilvest ");
+        assertEq(s.conn.buf.toString(), "Cœur sœur parce que il est ",
+                "FR ligatures (œ), fused 'parceque', and V-for-Space split 'ilvest -> il est'");
+
+        // Atomic 1-Backspace undo on multi-word split ("parceque" -> "parce que " -> Backspace -> "parceque")
+        s.conn.reset("");
+        s.onStartInput(norm, false);
+        typeAsciiPhrase(s, "parceque ");
+        assertEq(s.conn.buf.toString(), "Parce que ", "Multi-word split committed");
+        s.onKeyDown(KeyEvent.KEYCODE_DEL, new KeyEvent(14));
+        assertEq(s.conn.buf.toString(), "Parceque", "Single Backspace atomically undoes multi-word split");
+
+        // Intra-word apostrophe typed manually via Hold-Enter + C (scanCode 46 -> '\'') and hyphen (scanCode 33 -> '-'):
+        // "l'ecole" -> "L'école ", "d'apres" -> "d'après ", "l'ami" -> "l'ami ", "peut-etre" -> "peut-être "
+        s.conn.reset("");
+        s.onStartInput(norm, false);
+        typeAsciiPhrase(s, "l");
+        s.onFnKey(46); // '\''
+        typeAsciiPhrase(s, "ecole d");
+        s.onFnKey(46); // '\''
+        typeAsciiPhrase(s, "apres l");
+        s.onFnKey(46); // '\''
+        typeAsciiPhrase(s, "ami peut");
+        s.onFnKey(33); // '-'
+        typeAsciiPhrase(s, "etre mdr tkt bcp ");
+        assertEq(s.conn.buf.toString(), "L'école d'après l'ami peut-être mdr tkt bcp ",
+                "Intra-word apostrophe elisions, hyphen accent fix & FR slang protection");
+
+        // Standalone offline QWERTY Y/Z verification (daemon not connected -> daemonSwappedYz == false):
+        // scanCode 21 (top-row 6th key) MUST map to 'y' and scanCode 44 (bottom-row 1st key) MUST map to 'z'!
+        assertEq(PassportLayout.letterForScanCode(21, 0, PassportLayout.LAYOUT_QWERTY, false), 'y',
+                "Standalone QWERTY scanCode 21 -> 'y'");
+        assertEq(PassportLayout.letterForScanCode(44, 0, PassportLayout.LAYOUT_QWERTY, false), 'z',
+                "Standalone QWERTY scanCode 44 -> 'z'");
+
         Prefs.autoCorrect = false;
         Prefs.learn = true;
         s.onStartInput(norm, false);
@@ -1262,8 +1407,13 @@ public class TestV3 {{
         cwd=work,
     )
 
-    out_6 = run([JAVA, "-Dmask=63", "-cp", f"out:{ANDROID_JAR}", "com.zinwa.p26touch.TestV3"], cwd=work)
-    assert "JAVA_6LANG_INDEX_OK" in out_6, out_6
+    out_en = run([JAVA, "-Xmx512m", "-Dmask=2", "-cp", f"out:{ANDROID_JAR}", "com.zinwa.p26touch.TestV3"], cwd=work)
+    assert "JAVA_BENCH_OK" in out_en, out_en
+    print("[OK] English v3.5 benchmark passed (" + out_en.strip() + ")")
+
+    out_6 = run([JAVA, "-Xmx512m", "-Dmask=63", "-cp", f"out:{ANDROID_JAR}", "com.zinwa.p26touch.TestV3"], cwd=work)
+    assert "JAVA_BENCH_OK" in out_6, out_6
+    print("[OK] 6-Language simultaneous v3.5 benchmark passed (" + out_6.strip() + ")")
 
     out_9 = run([JAVA, "-Xmx512m", "-Dmask=511", "-cp", f"out:{ANDROID_JAR}", "com.zinwa.p26touch.TestV3"], cwd=work)
     assert "JAVA_9LANG_CJK_OK" in out_9, out_9

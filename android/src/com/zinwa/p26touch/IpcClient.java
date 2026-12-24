@@ -106,7 +106,7 @@ public final class IpcClient {
     }
     public int getOverrideMode() { return getEffectiveOverrideMode(); }
     public int getProfile() { return profile; }
-    public boolean getDaemonSwapYz() { return swapYz; }
+    public boolean getDaemonSwapYz() { return connected && swapYz; }
 
     public void sendImeState(boolean active, boolean glideEnabled, boolean sensitive) {
         String cmd = "IME " + (active ? 1 : 0) + " " + (glideEnabled ? 1 : 0) + " " + (sensitive ? 1 : 0) + "\n";

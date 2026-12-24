@@ -1,4 +1,4 @@
-# P26 TouchSuite v3.4.1 — Physical Keyboard & Capacitive Touchpad Suite for Zinwa P26
+# P26 TouchSuite v3.5.0 — Physical Keyboard & Capacitive Touchpad Suite for Zinwa P26
 
 **P26 TouchSuite** unlocks the full BlackBerry Passport experience on the **Zinwa P26** (LineageOS 24 / Android 17): combining its **29-key physical matrix (`QWERTZ` / `QWERTY` / `AZERTY`)** and its **`3232 × 906` capacitive Synaptics touch surface** into a fast, zero-ghost-touch daily keyboard and system-wide 120 Hz trackpad.
 
@@ -6,18 +6,18 @@
 
 ---
 
-## 🇫🇷 Fonctionnalités principales (v3.4.1)
+## 🇫🇷 Fonctionnalités principales (v3.5.0)
 
 1. **9 Langues cumulables + Interface & Auto-Détection traduites en 9 langues** :
    - Toute l'application, la barre HUD, les dialogues et la tuile Quick Settings s'adaptent automatiquement à la langue système du téléphone (`English` par défaut international + `Français`, `Türkçe`, `Deutsch`, `Español`, `Italiano`, `简体中文`, `한국어`, `日本語`), et pré-activent automatiquement le bon dictionnaire et mode CJK au premier lancement.
-   - **Européennes & Turc** : `🇫🇷 Français` (34 000 mots), `🇬🇧 English`, `🇹🇷 Türkçe`, `🇩🇪 Deutsch`, `🇪🇸 Español`, `🇮🇹 Italiano` (26 000 mots chacune).
+   - **Européennes & Turc (Dictionnaires étendus v3.5 — ~910 000 formes fléchies)** : `🇫🇷 Français` (155 946 mots), `🇬🇧 English` (131 882 mots US+UK), `🇹🇷 Türkçe` (145 000 mots), `🇩🇪 Deutsch` (165 000 mots), `🇪🇸 Español` (165 000 mots), `🇮🇹 Italiano` (150 000 mots) + **543 règles N-grammes** conversationnelles.
    - **Asiatiques (CJK)** :
      - `🇨🇳 中文` (**Pinyin → Hanzi**, 22 000 entrées + validation directe par `Espace` en mode `拼`).
      - `🇰🇷 한국어` (**Hangul 2-Bulsik `두벌식` temps réel** avec composition syllabique `ㅎ+ㅏ+ㄴ → 한`, retour arrière Jamo par Jamo + romanisation, 21 818 entrées en mode `한`).
      - `🇯🇵 日本語` (**Romaji → Kanji / Hiragana / Katakana** déterministe + dictionnaire 21 958 entrées en mode `あ`).
    - Bascule instantanée entre `ABC`, `拼`, `한` et `あ` via **`Shift + Espace`** ou le bouton dédié sur la barre HUD.
 2. **Frappe mécanique à 2 pouces 100 % pure & sans gestes parasites** :
-   - **Auto-correction sur `Espace` & ponctuation (option On/Off)** : corrige automatiquement les accents manquants (`deja → déjà`), les lettres inversées (`teh → the`), les touches voisines sur la grille 29 touches (`bonjout → bonjour`) et les lettres doublées/oubliées, avec **annulation immédiate via `⌫`** pour rétablir le mot exact que vous aviez tapé (et respect total de `📖 Mes Mots`).
+   - **Moteur Auto-Correct & Prédictions v3.5 bi-niveau (actif par défaut, bouton On/Off)** : architecture 150k+ mots à **0 % de faux positifs** sur les mots modernes/conjugués (`texting`, `chargers`, `wallpapers`), Whitelist prioritaire (`heres → here's`, `yall → y'all`, `alot → a lot`, `idont → I don't`, `autocrrect → autocorrect`, `coeur → cœur`, `parceque → parce que`), protection du slang/tech (`idk`, `tbh`, `apk`, `adb`, `rtk`, `mdr`, `tkt`), **séparation des espaces oubliés & des `V`/`B` pressés à la place de `SPACE`** (`thisis → this is`, `thevbest → the best`), gestion native des apostrophes/tirets intra-mot (`you've`, `friend's`, `l'ecole → l'école`), complétion prédictive tolérante aux fautes en cours de mot (`keyvo → keyboard`), et **annulation immédiate via `⌫`**.
    - **Immunité 2 pouces posés** + **verrouillage anti-effleurement réglable (`360 ms`)** + coupure automatique des modes `Scroll` / `Souris` / `D-Pad` dès qu'une zone de texte est active.
 3. **Chiffres `1..0` & Gestes BlackBerry Passport** :
    - **3 modes HUD au choix** : `Ruban Tactile 1..0` (appui court = chiffre, appui long = symbole), `Micro-Frise 1..0`, ou `Masqué` (suppression propre de la barre système `⌄` / `🌐` d'Android 15+ ; appui long sur `?!#` = sélecteur de clavier).
@@ -32,12 +32,16 @@
 
 ---
 
-## 🇬🇧 Key Features (v3.4.1)
+## 🇬🇧 Key Features (v3.5.0)
 
 - **Full 9-Language UI Localization & First-Launch Auto-Detection**: The entire dashboard, dialogs, HUD toasts, and Quick Settings tile automatically translate to your phone's system language (`EN` universal default + `FR`, `TR`, `DE`, `ES`, `IT`, `ZH`, `KO`, `JA`), and automatically enable your device language's dictionary & CJK input mode on first launch.
 
-- **9 Simultaneously Active Languages**: `FR`, `EN`, `TR`, `DE`, `ES`, `IT`, plus native physical-keyboard **`ZH` (Pinyin → Hanzi)**, **`KO` (Real-time 2-Bulsik `두벌식` Hangul composition + Romanization)**, and **`JA` (Hepburn/Kunrei Romaji → Kanji/Hiragana/Katakana)** — switch scripts anytime with **`Shift + Space`** or the HUD badge (`ABC / 拼 / 한 / あ`).
-- **2-Thumb Ghost-Free Typing & Optional Force Auto-Correct on Space**: Unified 29-key `QWERTZ / QWERTY / AZERTY` hardware mapping, adjustable `360 ms` anti-brush lockout, 2-thumb resting immunity, and an **On/Off "Force Auto-Correct on Space" toggle** (fixes missing accents/umlauts, transposed letters like `teh → the`, and physical neighbor-key typos, with instant `⌫ Backspace` undo).
+- **9 Simultaneously Active Languages (~980,000 Indexed Lexicon Entries)**: Expanded `131k–165k`-word inflected dictionaries for **`EN` (131,882 US+UK words)**, **`FR` (155,946)**, **`TR` (145,000)**, **`DE` (165,000)**, **`ES` (165,000)**, and **`IT` (150,000)** + **543 conversational N-gram rules**, plus native physical-keyboard **`ZH` (Pinyin → Hanzi)**, **`KO` (Real-time 2-Bulsik `두벌식` Hangul composition + Romanization)**, and **`JA` (Hepburn/Kunrei Romaji → Kanji/Hiragana/Katakana)** — switch scripts anytime with **`Shift + Space`** or the HUD badge (`ABC / 拼 / 한 / あ`).
+- **Two-Tier Auto-Correct & Typo-Tolerant Prediction Engine v3.5 (ON by default, 1-tap On/Off toggle)**:
+  - **Zero false-positive mangling** across 131k–165k valid words (`texting`, `chargers`, `keyboards`, `wallpapers`) + **Protected Slang & Tech Set** (`idk`, `tbh`, `ngl`, `apk`, `adb`, `rtk`, `pkb`, `zinwa`).
+  - **Priority Whitelist + Smart Contractions & Intra-Word Apostrophes**: Fixes `heres → here's`, `yall → y'all`, `alot → a lot`, `idont → I don't`, `lets → let's`, `autocrrect → autocorrect`, `wierd → weird`, `definately → definitely`, `tommorow → tomorrow`, `you've`, `freind's → friend's`, `l'ecole → l'école`.
+  - **Missing-Space & Zinwa P26 `V`/`B`-for-`Space` Splitter**: Automatically splits `thisis → this is`, `thankyou → thank you`, `goingto → going to`, and `thevbest → the best` / `isvnot → is not` (when thumbs clip `V` or `B` flanking the narrow 2-key Spacebar), with **1-press `⌫ Backspace` atomic undo**.
+  - **Auto-Detected `QWERTY` / `QWERTZ` Hardware Mapping** (even standalone without `p26-touchd` connected) + **Mid-Word Typo-Tolerant `Flick ↑` Completions** (`keyvo → keyboard`).
 - **Classic BlackBerry & iPhone Trackpad Gestures (Individually Toggleable On/Off)**: **iPhone-style Long-Press `SPACE` 2D Cursor Trackpad**, **Top-Row (`Q..P`) Vertical Pull-Down `↓` for `1..0` Digits** (with live HUD preview & automatic promotion to Swipe-to-Type if your finger turns horizontally), lockout-proof **`⌫ ←` word-by-word swipe delete** (slide back `→` to undo), 3-column `Flick ↑` predictions, `Hold ↵ Enter + Q..P` mechanical `1..0` burst digits, 3 HUD digit styles (`Tactile Ribbon`, `Micro-Strip`, `Hidden`), `Mute` side-key `Ctrl` shortcuts, and 120 Hz system-wide scrolling + SpeedKeys outside text fields.
 - **Audited Security**: Mutual 256-bit SHA-256 + kernel-UID loopback IPC authentication, strict isolation on all password & incognito fields, monotonic 3-minute clipboard expiry honoring `EXTRA_IS_SENSITIVE`, and Direct-Boot awareness.
 

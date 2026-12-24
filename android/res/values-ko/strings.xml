@@ -9,9 +9,9 @@
     <string name="tile_pending_fmt">대기 중 (%1$s)</string>
     <string name="key_space">공백</string>
     <string name="dashboard_subtitle">BlackBerry Passport 에디션 • 9개 언어 및 보안 IPC</string>
-    <string name="badge_connected_fmt">● p26-touchd v3.4.1 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
+    <string name="badge_connected_fmt">● p26-touchd v3.5.0 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• 컨텍스트: 켜짐</string>
-    <string name="badge_waiting">○ p26-touchd v3.4.1 대기 중 — Root/Shizuku 자동 실행 또는 deploy_adb.sh</string>
+    <string name="badge_waiting">○ p26-touchd v3.5.0 대기 중 — Root/Shizuku 자동 실행 또는 deploy_adb.sh</string>
     <string name="test_box_hint">테스트창: 양손 타이핑, 스와이프, 스페이스 길게=커서, ⌫← 단어삭제, ↵+Q..P…</string>
     <string name="btn_my_words">📖 내 단어</string>
     <string name="btn_speedkeys">⚡ 단축키</string>

@@ -550,6 +550,21 @@ public final class P26InputMethodService extends InputMethodService
     private void recordLearningIfAllowed(SentenceCtx ctx, String word) {
         if (!learningAllowed || isSensitiveField || word == null || word.isEmpty()) return;
         if (!Prefs.getLearnWords(this)) return;
+        if (word.indexOf(' ') > 0) {
+            String[] parts = word.trim().split("\\s+");
+            String p2 = (ctx != null && !ctx.atSentenceStart) ? ctx.prev2 : "";
+            String p1 = (ctx != null && !ctx.atSentenceStart) ? ctx.prev1 : "";
+            for (String part : parts) {
+                if (part.isEmpty()) continue;
+                decoder.recordTypedWord(this, part);
+                if (!p1.isEmpty()) {
+                    decoder.recordWordTransition(this, p2, p1, part);
+                }
+                p2 = p1;
+                p1 = part;
+            }
+            return;
+        }
         decoder.recordTypedWord(this, word);
         if (ctx != null && !ctx.atSentenceStart) {
             decoder.recordWordTransition(this, ctx.prev2, ctx.prev1, word);
@@ -723,9 +738,8 @@ public final class P26InputMethodService extends InputMethodService
         if (hudView != null && hudView.isSymbolsMode() && event.getRepeatCount() == 0 && mappedLetter != 0) {
             char sym = PassportLayout.symForKeyEvent(event, layoutId, daemonSwapYz);
             if (sym != 0) {
-                commitTextTracked(ic, String.valueOf(sym));
-                currentWord.setLength(0);
-                lastInsertWasAutoGlide = false;
+                commitPunctuationWithOptionalAutoCorrect(ic, String.valueOf(sym));
+                refreshPredictions();
                 return true;
             }
         }
@@ -1109,6 +1123,10 @@ public final class P26InputMethodService extends InputMethodService
         if (active) hapticTick(10);
     }
 
+    private static boolean isIntraWordConnector(char c) {
+        return c == '\'' || c == '’' || c == '-';
+    }
+
     private static boolean isAutoCorrectPunctuation(String s) {
         if (s == null || s.length() != 1) return false;
         char c = s.charAt(0);
@@ -1117,6 +1135,13 @@ public final class P26InputMethodService extends InputMethodService
 
     private void commitPunctuationWithOptionalAutoCorrect(InputConnection ic, String sym) {
         clearAutoCorrectUndo();
+        if (sym != null && sym.length() == 1 && isIntraWordConnector(sym.charAt(0))
+                && predictionsAllowed && !isSensitiveField && currentWord.length() > 0) {
+            commitTextTracked(ic, sym);
+            currentWord.append(sym.charAt(0));
+            lastInsertWasAutoGlide = false;
+            return;
+        }
         if (Prefs.getAutoCorrect(this) && transformsAllowed && !isSensitiveField
                 && currentWord.length() >= 1 && isAutoCorrectPunctuation(sym)) {
             SentenceCtx ctx = readSentenceContext();

@@ -80,8 +80,20 @@ public final class Prefs {
         sp(ctx).edit().putString("ipc_secret_hex", secretHex == null ? "" : secretHex).commit();
     }
 
+    /** Defaults to QWERTZ for DE/FR locales and standard QWERTY internationally on first install. */
+    public static int defaultLayoutForDevice() {
+        String lang = java.util.Locale.getDefault().getLanguage();
+        if (lang != null) {
+            String l = lang.toLowerCase(java.util.Locale.ROOT);
+            if ("de".equals(l) || "fr".equals(l)) {
+                return PassportLayout.LAYOUT_QWERTZ;
+            }
+        }
+        return PassportLayout.LAYOUT_QWERTY;
+    }
+
     public static int getLayout(Context ctx) {
-        return sp(ctx).getInt("layout_id", PassportLayout.LAYOUT_QWERTZ);
+        return sp(ctx).getInt("layout_id", defaultLayoutForDevice());
     }
 
     public static void setLayout(Context ctx, int layoutId) {
@@ -89,7 +101,8 @@ public final class Prefs {
     }
 
     public static boolean getSwapYz(Context ctx) {
-        return sp(ctx).getBoolean("swap_yz_qwertz", true);
+        return sp(ctx).getBoolean("swap_yz_qwertz",
+                defaultLayoutForDevice() == PassportLayout.LAYOUT_QWERTZ);
     }
 
     public static void setSwapYz(Context ctx, boolean v) {
@@ -121,7 +134,7 @@ public final class Prefs {
     }
 
     public static boolean getAutoCorrect(Context ctx) {
-        return sp(ctx).getBoolean("auto_correct_space", false);
+        return sp(ctx).getBoolean("auto_correct_space", true);
     }
 
     public static void setAutoCorrect(Context ctx, boolean v) {

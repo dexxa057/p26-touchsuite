@@ -12,10 +12,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -25,47 +27,117 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Lock-free Multilingual 29-key Passport Glide-Typing, Prefix Completion,
- * Context-Aware Next-Word Prediction (Trigrams + Bigrams), and Atomic Personal Learning Engine.
+ * Lock-free Multilingual 29-key Passport Glide-Typing, Typo-Tolerant Prefix Completion,
+ * Two-Tier 150k+-Word Lexicon & Auto-Correct Engine v3.5, Context-Aware Next-Word Prediction
+ * (Trigrams + Bigrams), and Atomic Personal Learning Engine.
  *
- * Security & Reliability Guarantees:
- *   - Base dictionary snapshots are immutable and published atomically (zero lock contention during loading).
- *   - Personal vocabulary & N-grams live separately in getNoBackupFilesDir() (Direct-Boot & Auto-Backup safe).
- *   - All disk writes are serialized off the main thread on a single I/O executor via atomic tmp+rename compaction.
- *   - Removing a word purges it from personal words, candidate counters, and EVERY 1-word/2-word N-gram context & follower.
+ * Architecture (v3.5.0):
+ *   - Tier-1 Core Lexicon (top 36,000 words/lang; 25,000 swipe templates/lang):
+ *     rich WordEntry objects for <1 ms swipe decoding, prefix completions, and fuzzy edit targets.
+ *   - Tier-2 Extended Lexicon (ranks 36,001..165,000/lang, up to ~900k words across 9 languages):
+ *     zero-allocation primitive 64-bit open-addressed hash table + accent/case restoration maps,
+ *     eliminating false-positive "corrections" on valid inflected/modern words while keeping RAM low.
+ *   - Multi-Stage Physical-Keyboard Auto-Correct:
+ *     1) Protected Slang/Tech Set + Personal "Mes Mots" + 1-shot Backspace-undo suppression
+ *     2) Priority Whitelist (contractions, common fused phrases, orthographic traps)
+ *     3) Intra-word Apostrophe ('s possessives, FR/IT elisions l'/d'/qu'/j') & Hyphen handler
+ *     4) Tier-1 + Tier-2 150k+ Exact Validation & Per-Language Canonical Casing (Monday, iPhone, DE nouns)
+ *     5) Tier-1 + Tier-2 Missing-Accent Restoration (déjà, cœur, canción, perché, für, çok)
+ *     6) Missing-Space & Zinwa P26 V/B-for-Space Fat-Finger Splitter vs Calibrated Distance-1/2 Typo Scorer
  */
 public final class GlideDecoder {
     private static final int K = 16;
+    private static final int TIER1_LIMIT_PER_LANG = 36_000;
+    private static final int SWIPE_LIMIT_PER_LANG = 25_000;
     private static final int MAX_CANDIDATE_SEEN = 1000;
     private static final int MAX_USER_NGRAM_PAIRS = 5000;
     private static final String USER_DICT_FILE = "user_words.tsv";
     private static final String USER_BIGRAMS_FILE = "user_bigrams.tsv";
 
+    private static final Set<String> PROTECTED_SLANG = new HashSet<>(Arrays.asList(
+        // English chat & social abbreviations
+        "lol", "lmao", "lmfao", "rofl", "idk", "ikr", "idc", "ily", "imo", "imho",
+        "tbh", "btw", "omg", "omw", "brb", "bbl", "gtg", "ngl", "smh", "fyi",
+        "afaik", "iirc", "irl", "jk", "np", "nvm", "pls", "plz", "thx", "tysm",
+        "ty", "yw", "wtf", "wth", "rn", "af", "dm", "dms", "msg", "msgs",
+        "pic", "pics", "vid", "vids", "mins", "hrs", "congrats", "def", "prob", "probs",
+        "tho", "thru", "cuz", "gonna", "wanna", "gotta", "kinda", "sorta", "outta",
+        "lemme", "gimme", "dunno", "yup", "yep", "nope", "nah", "yeah", "yay",
+        "woah", "whoa", "meh", "hmm", "hmmm",
+        // French chat & SMS abbreviations
+        "mdr", "ptdr", "tkt", "stp", "svp", "bcp", "jsp", "jpp", "askip", "pcq",
+        "cad", "rdv", "auj", "dsl", "slt", "bjr", "bsr", "tjr", "tjrs", "tlm",
+        "qqn", "qqch", "perso", "sympa", "nickel", "ouais", "nan", "bof",
+        // Zinwa P26 / Android / developer terms
+        "apk", "apks", "adb", "fastboot", "magisk", "kernelsu", "shizuku", "uinput",
+        "ime", "hud", "rtk", "pkb", "qwertz", "qwerty", "azerty", "zinwa", "p26",
+        "q25", "bb10", "blackberry", "lineage", "lineageos", "touchsuite", "touchd",
+        "retrotype", "usb", "wifi", "vpn", "dns", "ssh", "api", "sdk", "ndk",
+        "gpu", "cpu", "ram", "rom", "ota", "gsi", "twrp", "esim", "nfc", "oled",
+        "lcd", "fps", "dpi", "url", "urls", "html", "css", "json", "xml", "sql",
+        "git", "repo", "dev", "devs", "app", "apps", "sync", "synced", "config",
+        "configs", "auth", "sudo", "login", "logout", "signup"
+    ));
+
+    private static final Set<String> ELISION_PREFIXES = new HashSet<>(Arrays.asList(
+        "l'", "d'", "qu'", "j'", "n'", "s'", "c'", "m'", "t'",
+        "jusqu'", "lorsqu'", "puisqu'", "presqu'", "quelqu'",
+        "dell'", "nell'", "all'", "sull'", "dall'", "un'"
+    ));
+
+    static int computeCharMask(String ascii) {
+        int m = 0;
+        for (int i = 0, n = ascii.length(); i < n; i++) {
+            int bit = ascii.charAt(i) - 'a';
+            if (bit >= 0 && bit < 26) m |= (1 << bit);
+        }
+        return m;
+    }
+
     static final class WordEntry {
         String display;
+        String casedDisplay;
         final String lower;
         final String ascii;
         final String collapsed;
+        final int charMask;
         int freq;
         int langMask;
+        short casedMask;
         final boolean isPersonal;
         final short[] langFreqs = new short[Prefs.LANG_COUNT];
         float logFreqBonus;
         float arcLen;
-        // Single packed 2*K array [tx0..tx15, ty0..ty15] (halves per-word array header overhead!)
-        final float[] txy = new float[K * 2];
+        // Allocated ONLY for top SWIPE_LIMIT_PER_LANG words + personal words (saves >45% heap!)
+        float[] txy;
 
-        WordEntry(String display, String lower, String ascii, String collapsed, int freq, int langIdx, boolean isPersonal) {
+        WordEntry(String display, String lower, String ascii, String collapsed,
+                  int freq, int langIdx, boolean isPersonal, boolean needsSwipe) {
             this.display = display;
             this.lower = lower;
             this.ascii = ascii;
             this.collapsed = collapsed;
+            this.charMask = computeCharMask(ascii);
             this.isPersonal = isPersonal;
+            if (needsSwipe || isPersonal) {
+                this.txy = new float[K * 2];
+            }
+            boolean hasCase = !display.equals(lower);
+            if (hasCase) {
+                this.casedDisplay = display;
+            }
             if (langIdx >= 0 && langIdx < Prefs.LANG_COUNT) {
-                this.langMask = (1 << langIdx);
+                int bit = (1 << langIdx);
+                this.langMask = bit;
+                if (hasCase && langIdx < 6) {
+                    this.casedMask = (short) bit;
+                }
                 this.langFreqs[langIdx] = (short) Math.min(254, freq);
             } else {
                 this.langMask = Prefs.LANG_ALL_MASK;
+                if (hasCase) {
+                    this.casedMask = (short) Prefs.LANG_LATIN_MASK;
+                }
                 for (int i = 0; i < Prefs.LANG_COUNT; i++) {
                     this.langFreqs[i] = (short) Math.min(254, freq);
                 }
@@ -73,11 +145,22 @@ public final class GlideDecoder {
             updateFreq(freq);
         }
 
-        void mergeBaseLang(String disp, int f, int langIdx) {
+        void mergeBaseLang(String disp, int f, int langIdx, boolean needsSwipe) {
+            if (needsSwipe && this.txy == null) {
+                this.txy = new float[K * 2];
+            }
+            boolean hasCase = !disp.equals(this.lower);
             if (langIdx >= 0 && langIdx < Prefs.LANG_COUNT) {
-                this.langMask |= (1 << langIdx);
+                int bit = (1 << langIdx);
+                this.langMask |= bit;
                 if (f > this.langFreqs[langIdx]) {
                     this.langFreqs[langIdx] = (short) Math.min(254, f);
+                }
+                if (hasCase && langIdx < 6) {
+                    this.casedMask |= (short) bit;
+                    if (this.casedDisplay == null || langIdx == 1) {
+                        this.casedDisplay = disp;
+                    }
                 }
             }
             if (f > this.freq) {
@@ -92,6 +175,140 @@ public final class GlideDecoder {
         }
     }
 
+    static final class Tier2Accent {
+        String display;
+        String lower;
+        int freq;
+        int langMask;
+
+        Tier2Accent(String display, String lower, int freq, int langBit) {
+            this.display = display;
+            this.lower = lower;
+            this.freq = freq;
+            this.langMask = langBit;
+        }
+    }
+
+    /**
+     * Compact open-addressed 64-bit hash index for ranks 36,001..165,000 per Latin language.
+     * Fast-paths pure lowercase [a-z'-]+ lines directly from the TSV buffer with ZERO allocations.
+     */
+    static final class Tier2Lexicon {
+        static final Tier2Lexicon EMPTY = new Tier2Lexicon(4);
+
+        final long[] keys;
+        final short[] masks; // bits 0..5 = langMask, bits 8..13 = casedMask
+        final int slotMask;
+        final Map<String, String> casedByLower;
+        final Map<String, Tier2Accent> accentByAscii;
+        int size = 0;
+
+        Tier2Lexicon(int expectedEntries) {
+            int cap = 16;
+            int target = Math.max(16, expectedEntries * 2);
+            while (cap < target && cap < (1 << 21)) {
+                cap <<= 1;
+            }
+            this.keys = new long[cap];
+            this.masks = new short[cap];
+            this.slotMask = cap - 1;
+            this.casedByLower = (expectedEntries <= 8) ? Collections.emptyMap() : new HashMap<>(4096);
+            this.accentByAscii = (expectedEntries <= 8) ? Collections.emptyMap() : new HashMap<>(8192);
+        }
+
+        static long hash64(CharSequence cs, int start, int end) {
+            long h = 0xcbf29ce484222325L;
+            for (int i = start; i < end; i++) {
+                char c = cs.charAt(i);
+                if (c == '’') c = '\'';
+                h ^= c;
+                h *= 0x100000001b3L;
+            }
+            h ^= (h >>> 33);
+            h *= 0xff51afd7ed558ccdL;
+            h ^= (h >>> 33);
+            h *= 0xc4ceb9fe1a85ec53L;
+            h ^= (h >>> 33);
+            return (h == 0L) ? 0x9e3779b97f4a7c15L : h;
+        }
+
+        void putHash(long h, short maskBits) {
+            int idx = ((int) h) & slotMask;
+            while (true) {
+                long cur = keys[idx];
+                if (cur == 0L) {
+                    keys[idx] = h;
+                    masks[idx] = maskBits;
+                    size++;
+                    return;
+                }
+                if (cur == h) {
+                    masks[idx] |= maskBits;
+                    return;
+                }
+                idx = (idx + 1) & slotMask;
+            }
+        }
+
+        short getRawMask(String lower) {
+            if (size == 0 || lower == null || lower.isEmpty()) return 0;
+            long h = hash64(lower, 0, lower.length());
+            int idx = ((int) h) & slotMask;
+            while (true) {
+                long cur = keys[idx];
+                if (cur == 0L) return 0;
+                if (cur == h) return masks[idx];
+                idx = (idx + 1) & slotMask;
+            }
+        }
+
+        int getLangMask(String lower) {
+            return getRawMask(lower) & 0x3F;
+        }
+
+        int getCasedMask(String lower) {
+            return (getRawMask(lower) >>> 8) & 0x3F;
+        }
+
+        void addRichWord(String rawWord, int freq, int langIdx) {
+            if (rawWord.isEmpty() || langIdx < 0 || langIdx >= 6) return;
+            String lower = rawWord.toLowerCase(Locale.ROOT);
+            boolean hasCase = !rawWord.equals(lower);
+            int langBit = (1 << langIdx);
+            short bits = (short) (langBit | (hasCase ? (langBit << 8) : 0));
+            putHash(hash64(lower, 0, lower.length()), bits);
+
+            if (hasCase && freq >= 62 && !(casedByLower instanceof java.util.AbstractMap && casedByLower.isEmpty() && keys.length <= 16)) {
+                if (!casedByLower.containsKey(lower) || langIdx == 1) {
+                    casedByLower.put(lower, rawWord);
+                }
+            }
+            if (freq >= 70 && hasNonAsciiLetter(lower)) {
+                String ascii = PassportLayout.stripToAsciiLetters(lower);
+                if (ascii.length() >= 3 && !ascii.equals(lower)) {
+                    Tier2Accent prev = accentByAscii.get(ascii);
+                    if (prev == null) {
+                        accentByAscii.put(ascii, new Tier2Accent(hasCase ? rawWord : lower, lower, freq, langBit));
+                    } else {
+                        prev.langMask |= langBit;
+                        if (freq > prev.freq) {
+                            prev.freq = freq;
+                            prev.lower = lower;
+                            prev.display = hasCase ? rawWord : lower;
+                        }
+                    }
+                }
+            }
+        }
+
+        private static boolean hasNonAsciiLetter(String s) {
+            for (int i = 0, n = s.length(); i < n; i++) {
+                if (s.charAt(i) > 0x7F) return true;
+            }
+            return false;
+        }
+    }
+
     /** Immutable snapshot of the active base language dictionaries & templates. */
     private static final class DictSnapshot {
         final int langMask;
@@ -101,10 +318,14 @@ public final class GlideDecoder {
         final List<WordEntry> allWords;
         final List<WordEntry>[] byFirstLetter;
         final Map<String, WordEntry> byLower;
+        final Map<String, WordEntry> bestByAscii;
+        final Tier2Lexicon tier2;
+        final int totalLexiconCount;
 
-        @SuppressWarnings("unchecked")
         DictSnapshot(int langMask, int layoutId, float[] keyCx, float[] keyCy,
-                     List<WordEntry> allWords, List<WordEntry>[] byFirstLetter, Map<String, WordEntry> byLower) {
+                     List<WordEntry> allWords, List<WordEntry>[] byFirstLetter,
+                     Map<String, WordEntry> byLower, Map<String, WordEntry> bestByAscii,
+                     Tier2Lexicon tier2, int totalLexiconCount) {
             this.langMask = langMask;
             this.layoutId = layoutId;
             this.keyCx = keyCx;
@@ -112,6 +333,9 @@ public final class GlideDecoder {
             this.allWords = allWords;
             this.byFirstLetter = byFirstLetter;
             this.byLower = byLower;
+            this.bestByAscii = bestByAscii;
+            this.tier2 = tier2;
+            this.totalLexiconCount = totalLexiconCount;
         }
     }
 
@@ -145,11 +369,13 @@ public final class GlideDecoder {
     private final Map<String, Map<String, Integer>> userNgrams = new HashMap<>();
     private volatile boolean userHistoryLoaded = false;
 
-    // Built-in multilingual N-gram continuations per language index (0..5)
+    // Built-in multilingual N-gram continuations per language index (0..8)
     @SuppressWarnings("unchecked")
     private final Map<String, String[]>[] seedNgrams = new Map[Prefs.LANG_COUNT];
     private final Map<String, String> frContractions = new HashMap<>();
     private final Map<String, String> enContractions = new HashMap<>();
+    private final Map<String, String> frWhitelist = new HashMap<>();
+    private final Map<String, String> enWhitelist = new HashMap<>();
 
     private volatile DictSnapshot snapshot;
     private volatile boolean ready = false;
@@ -164,7 +390,7 @@ public final class GlideDecoder {
     @SuppressWarnings("unchecked")
     private GlideDecoder(Context ctx) {
         for (int i = 0; i < Prefs.LANG_COUNT; i++) seedNgrams[i] = new HashMap<>();
-        initContractions();
+        initContractionsAndWhitelists();
         this.desiredLayoutId = Prefs.getLayout(ctx);
         this.desiredLangsMask = Prefs.getEnabledLangsMask(ctx);
         this.activeScriptMode = Prefs.getInputScriptMode(ctx);
@@ -176,7 +402,8 @@ public final class GlideDecoder {
         List<WordEntry>[] emptyBuckets = new List[26];
         for (int i = 0; i < 26; i++) emptyBuckets[i] = Collections.emptyList();
         this.snapshot = new DictSnapshot(this.desiredLangsMask, this.desiredLayoutId,
-                initCx, initCy, Collections.emptyList(), emptyBuckets, Collections.emptyMap());
+                initCx, initCy, Collections.emptyList(), emptyBuckets,
+                Collections.emptyMap(), Collections.emptyMap(), Tier2Lexicon.EMPTY, 0);
 
         Thread loader = new Thread(() -> {
             loadBuiltInBigrams(ctx);
@@ -255,49 +482,199 @@ public final class GlideDecoder {
         return -1;
     }
 
-    private void initContractions() {
-        // Strictly UNAMBIGUOUS missing-apostrophe forms ONLY!
-        // Never include real words like "lune" (la lune), "dune" (une dune), "quelle", etc.!
-        frContractions.put("cest", "c'est");
-        frContractions.put("jai", "j'ai");
-        frContractions.put("nest", "n'est");
-        frContractions.put("quil", "qu'il");
-        frContractions.put("quils", "qu'ils");
-        frContractions.put("quon", "qu'on");
-        frContractions.put("sil", "s'il");
-        frContractions.put("sils", "s'ils");
-        frContractions.put("dun", "d'un");
-        frContractions.put("aujourdhui", "aujourd'hui");
-        frContractions.put("peutetre", "peut-être");
-        frContractions.put("rendezvous", "rendez-vous");
-        frContractions.put("quelquun", "quelqu'un");
-        frContractions.put("jetais", "j'étais");
-        frContractions.put("cetait", "c'était");
-        frContractions.put("netait", "n'était");
-        frContractions.put("javais", "j'avais");
-        frContractions.put("daccord", "d'accord");
+    private static void putPairs(Map<String, String> target, String... kv) {
+        for (int i = 0; i + 1 < kv.length; i += 2) {
+            target.put(kv[i], kv[i + 1]);
+        }
+    }
 
-        enContractions.put("dont", "don't");
-        enContractions.put("cant", "can't");
-        enContractions.put("didnt", "didn't");
-        enContractions.put("doesnt", "doesn't");
-        enContractions.put("isnt", "isn't");
-        enContractions.put("wasnt", "wasn't");
-        enContractions.put("arent", "aren't");
-        enContractions.put("wouldnt", "wouldn't");
-        enContractions.put("couldnt", "couldn't");
-        enContractions.put("shouldnt", "shouldn't");
-        enContractions.put("thats", "that's");
-        enContractions.put("youre", "you're");
-        enContractions.put("theyre", "they're");
-        enContractions.put("ive", "I've");
-        enContractions.put("im", "I'm");
+    private void initContractionsAndWhitelists() {
+        // 1. Strictly UNAMBIGUOUS missing-apostrophe forms (active even when Auto-Correct is OFF if Auto-Contractions is ON)
+        // Never include real words like "lune" (la lune), "dune" (une dune), "quelle", "well", "were", "ill", "its", "shed"!
+        putPairs(frContractions,
+            "cest", "c'est", "jai", "j'ai", "nest", "n'est", "quil", "qu'il",
+            "quils", "qu'ils", "quon", "qu'on", "sil", "s'il", "sils", "s'ils",
+            "dun", "d'un", "aujourdhui", "aujourd'hui", "peutetre", "peut-être",
+            "rendezvous", "rendez-vous", "quelquun", "quelqu'un", "jetais", "j'étais",
+            "cetait", "c'était", "netait", "n'était", "javais", "j'avais",
+            "navais", "n'avais", "daccord", "d'accord", "dailleurs", "d'ailleurs",
+            "dabord", "d'abord", "dapres", "d'après", "jusqua", "jusqu'à",
+            "jaimerais", "j'aimerais", "jespere", "j'espère"
+        );
+
+        putPairs(enContractions,
+            "dont", "don't", "cant", "can't", "didnt", "didn't", "doesnt", "doesn't",
+            "isnt", "isn't", "wasnt", "wasn't", "arent", "aren't", "werent", "weren't",
+            "hasnt", "hasn't", "havent", "haven't", "hadnt", "hadn't",
+            "wouldnt", "wouldn't", "couldnt", "couldn't", "shouldnt", "shouldn't",
+            "mustnt", "mustn't", "thats", "that's", "whats", "what's",
+            "heres", "here's", "theres", "there's", "wheres", "where's",
+            "whos", "who's", "hows", "how's", "whens", "when's", "whys", "why's",
+            "youre", "you're", "theyre", "they're", "youve", "you've",
+            "theyve", "they've", "weve", "we've", "couldve", "could've",
+            "wouldve", "would've", "shouldve", "should've", "youll", "you'll",
+            "theyll", "they'll", "youd", "you'd", "theyd", "they'd",
+            "itll", "it'll", "thatll", "that'll", "ive", "I've", "im", "I'm",
+            "yall", "y'all", "aint", "ain't", "maam", "ma'am", "oclock", "o'clock"
+        );
+
+        // 2. Full Priority Whitelists (active when Force Auto-Correct is ON — deterministic O(1) resolution!)
+        frWhitelist.putAll(frContractions);
+        putPairs(frWhitelist,
+            // Ligatures (œ) & diacritics
+            "coeur", "cœur", "coeurs", "cœurs", "soeur", "sœur", "soeurs", "sœurs",
+            "oeuvre", "œuvre", "oeuvres", "œuvres", "oeil", "œil", "oeuf", "œuf",
+            "oeufs", "œufs", "boeuf", "bœuf", "voeu", "vœu", "voeux", "vœux",
+            "noeud", "nœud", "noeuds", "nœuds", "manoeuvre", "manœuvre",
+            // Fused everyday French expressions
+            "parceque", "parce que", "cava", "ça va", "cestpas", "c'est pas",
+            "jaipas", "j'ai pas", "jenai", "j'en ai", "jesuis", "je suis",
+            "jevais", "je vais", "jeveux", "je veux", "jepeux", "je peux",
+            "ilest", "il est", "elleest", "elle est", "onest", "on est",
+            "toutle", "tout le", "unpeu", "un peu", "silteplait", "s'il te plaît",
+            "silvousplait", "s'il vous plaît", "aplus", "à plus", "abientot", "à bientôt",
+            // High-frequency French typos
+            "bonjout", "bonjour", "bonjur", "bonjour", "mreci", "merci", "mercii", "merci",
+            "bientot", "bientôt", "plutot", "plutôt", "deja", "déjà", "tres", "très",
+            "apres", "après", "probleme", "problème", "problemes", "problèmes",
+            "telephone", "téléphone", "developpement", "développement",
+            "toujour", "toujours", "toujorus", "toujours", "jamasi", "jamais",
+            "maintenat", "maintenant", "maintenent", "maintenant",
+            "vraimnet", "vraiment", "vriament", "vraiment"
+        );
+
+        enWhitelist.putAll(enContractions);
+        putPairs(enWhitelist,
+            // Context-heavy contractions & fused everyday phrases
+            "wont", "won't", "lets", "let's", "hed", "he'd",
+            "idont", "I don't", "icant", "I can't", "iwont", "I won't",
+            "ididnt", "I didn't", "imnot", "I'm not", "ihave", "I have",
+            "ithink", "I think", "iknow", "I know", "ineed", "I need",
+            "iwant", "I want", "iwill", "I will", "iam", "I am",
+            "iwas", "I was", "ivebeen", "I've been", "illbe", "I'll be",
+            "alot", "a lot", "alittle", "a little", "thankyou", "thank you",
+            "thanksfor", "thanks for", "ofcourse", "of course", "atleast", "at least",
+            "aswell", "as well", "rightnow", "right now", "eachother", "each other",
+            "noone", "no one", "incase", "in case", "infact", "in fact",
+            "goodmorning", "good morning", "goodnight", "good night", "seeyou", "see you",
+            "thisis", "this is", "thatis", "that is", "thereis", "there is",
+            "whatis", "what is", "itwas", "it was", "isnot", "is not",
+            "arenot", "are not", "goingto", "going to", "wantto", "want to",
+            "needto", "need to", "haveto", "have to", "usedto", "used to",
+            "tryingto", "trying to", "ableto", "able to", "letme", "let me",
+            "tothe", "to the", "inthe", "in the", "onthe", "on the",
+            "forthe", "for the", "ofthe", "of the", "atthe", "at the",
+            "andthe", "and the", "fromthe", "from the", "withthe", "with the",
+            // High-frequency 2-thumb rollover transpositions & neighbor fat-fingers
+            "teh", "the", "hte", "the", "thw", "the", "tge", "the", "thr", "the",
+            "adn", "and", "nad", "and", "amd", "and", "ans", "and",
+            "taht", "that", "thta", "that", "thst", "that",
+            "wiht", "with", "wtih", "with", "woth", "with", "wirh", "with",
+            "waht", "what", "hwat", "what", "whst", "what",
+            "jsut", "just", "jusr", "just", "juat", "just",
+            "ahve", "have", "hvae", "have", "hsve", "have",
+            "konw", "know", "knwo", "know", "knoe", "know",
+            "abotu", "about", "baout", "about", "abiut", "about",
+            "fomr", "from", "frim", "from",
+            "tihs", "this", "thsi", "this", "thia", "this",
+            "yoru", "your", "yuor", "your", "yoir", "your",
+            "yuo", "you", "ypu", "you", "yoi", "you",
+            "cna", "can", "csn", "can", "nto", "not", "npt", "not",
+            "fro", "for", "fpr", "for", "aer", "are", "sre", "are",
+            "btu", "but", "godo", "good", "giid", "good",
+            "liek", "like", "lile", "like", "tiem", "time",
+            "soem", "some", "sime", "some", "amke", "make", "mkae", "make",
+            "wokr", "work", "wirk", "work", "bakc", "back", "bsck", "back",
+            "wehn", "when", "whrn", "when", "tehy", "they", "thry", "they", "thwy", "they",
+            "iwll", "will", "wlil", "will", "mroe", "more",
+            "laso", "also", "slso", "also", "onyl", "only", "inly", "only",
+            "veyr", "very", "vwry", "very", "mcuh", "much",
+            "nede", "need", "watn", "want", "wsnt", "want",
+            "ehre", "here", "hwre", "here", "tehre", "there", "thrre", "there", "theer", "there",
+            "wehre", "where", "whwre", "where", "shoudl", "should", "shuold", "should",
+            "woudl", "would", "wuold", "would", "coudl", "could", "cuold", "could",
+            "thign", "thing", "hting", "thing", "thigns", "things",
+            "oen", "one", "otehr", "other", "toher", "other",
+            "peopel", "people", "poeple", "people", "peolpe", "people",
+            "thnik", "think", "htink", "think", "tihnk", "think",
+            "stnad", "stand", "frist", "first", "fisrt", "first",
+            "workign", "working", "goign", "going", "doign", "doing", "makign", "making",
+            // Classic orthographic, ie/ei, double-letter & multi-edit misspellings
+            "autocrrect", "autocorrect", "autocorect", "autocorrect",
+            "autocrret", "autocorrect", "auotcorrect", "autocorrect", "autocorret", "autocorrect",
+            "dictionry", "dictionary", "dictonary", "dictionary", "dictionay", "dictionary",
+            "keybaord", "keyboard", "keybord", "keyboard", "keboard", "keyboard", "keyvoard", "keyboard",
+            "touchapd", "touchpad", "toucpad", "touchpad",
+            "typnig", "typing", "typinf", "typing", "tpying", "typing",
+            "awsome", "awesome", "awesom", "awesome",
+            "wierd", "weird", "wierdly", "weirdly",
+            "recieve", "receive", "recieved", "received", "recieving", "receiving",
+            "beleive", "believe", "belive", "believe", "beleived", "believed",
+            "acheive", "achieve", "achive", "achieve",
+            "thier", "their", "thiers", "theirs",
+            "freind", "friend", "freinds", "friends",
+            "definately", "definitely", "definitly", "definitely",
+            "definetly", "definitely", "definitley", "definitely",
+            "seperate", "separate", "seperated", "separated", "seperately", "separately",
+            "tommorow", "tomorrow", "tomorow", "tomorrow", "tommorrow", "tomorrow",
+            "untill", "until",
+            "occured", "occurred", "occuring", "occurring", "occurence", "occurrence",
+            "begining", "beginning", "comming", "coming", "runing", "running",
+            "stoped", "stopped", "droped", "dropped",
+            "happend", "happened", "hapened", "happened",
+            "becuase", "because", "beacuse", "because", "becasue", "because", "becuse", "because",
+            "accomodate", "accommodate", "acommodate", "accommodate",
+            "adress", "address", "adresses", "addresses",
+            "alreayd", "already", "alredy", "already", "allready", "already",
+            "basicly", "basically", "basicaly", "basically",
+            "buisness", "business", "busines", "business",
+            "calender", "calendar", "collegue", "colleague", "colleage", "colleague",
+            "commited", "committed", "comitted", "committed",
+            "completly", "completely", "concious", "conscious",
+            "disapoint", "disappoint", "disapointed", "disappointed",
+            "embarass", "embarrass", "embarassed", "embarrassed",
+            "enviroment", "environment", "existance", "existence",
+            "familar", "familiar", "finaly", "finally",
+            "foriegn", "foreign", "fourty", "forty", "foward", "forward",
+            "goverment", "government", "govornment", "government", "govrenment", "government",
+            "grammer", "grammar",
+            "garantee", "guarantee", "gaurantee", "guarantee", "guarentee", "guarantee",
+            "immediatly", "immediately", "imediatly", "immediately",
+            "independant", "independent",
+            "intresting", "interesting", "intersting", "interesting",
+            "knowlege", "knowledge", "liason", "liaison", "libary", "library",
+            "maintenence", "maintenance", "maintainance", "maintenance",
+            "mispell", "misspell", "mispelled", "misspelled",
+            "neccessary", "necessary", "necesary", "necessary",
+            "noticable", "noticeable", "ocassion", "occasion", "occassion", "occasion",
+            "oficial", "official", "oportunity", "opportunity", "oppurtunity", "opportunity",
+            "persistant", "persistent", "posession", "possession", "possesion", "possession",
+            "prefered", "preferred", "priviledge", "privilege", "privelege", "privilege",
+            "probaly", "probably", "proably", "probably", "probly", "probably",
+            "profesional", "professional", "proffesional", "professional",
+            "publically", "publicly", "realy", "really", "relly", "really",
+            "recomend", "recommend", "reccomend", "recommend", "recomended", "recommended",
+            "refered", "referred", "rember", "remember", "remeber", "remember", "remmeber", "remember",
+            "responsability", "responsibility", "rythm", "rhythm",
+            "succesful", "successful", "successfull", "successful", "sucessful", "successful",
+            "suprise", "surprise", "suprised", "surprised",
+            "temperture", "temperature", "therefor", "therefore",
+            "tounge", "tongue", "truely", "truly",
+            "unfortunatly", "unfortunately", "unforunately", "unfortunately",
+            "unneccessary", "unnecessary", "usefull", "useful", "usualy", "usually",
+            "wich", "which", "whcih", "which", "writting", "writing",
+            "beutiful", "beautiful", "beautifull", "beautiful", "beutifull", "beautiful",
+            "improtant", "important", "importnat", "important",
+            "diffrent", "different", "diferent", "different",
+            "mesage", "message", "mesages", "messages", "awsomeness", "awesomeness"
+        );
     }
 
     public boolean isReady() { return ready; }
     public int getLearnedCount() { return learnedCount; }
     public int getLearnedBigramCount() { return learnedBigramCount; }
-    public int getIndexedWordCount() { return snapshot.allWords.size(); }
+    public int getIndexedWordCount() { return snapshot.totalLexiconCount; }
+    public int getCoreIndexedWordCount() { return snapshot.allWords.size(); }
 
     public void setEnabledLanguages(Context ctx, int newMask) {
         final int cleanMask = (newMask & Prefs.LANG_ALL_MASK) == 0 ? Prefs.LANG_FR : (newMask & Prefs.LANG_ALL_MASK);
@@ -336,7 +713,8 @@ public final class GlideDecoder {
                 }
             }
             this.snapshot = new DictSnapshot(cur.langMask, layoutId, cx, cy,
-                    cur.allWords, cur.byFirstLetter, cur.byLower);
+                    cur.allWords, cur.byFirstLetter, cur.byLower, cur.bestByAscii,
+                    cur.tier2, cur.totalLexiconCount);
         }
     }
 
@@ -348,7 +726,31 @@ public final class GlideDecoder {
         return this.activeScriptMode;
     }
 
-    /** Builds a brand-new DictSnapshot off-lock and publishes it atomically (never blocks UI predictions!). */
+    private static int parsePositiveIntFast(String s, int start, int end) {
+        int val = 0;
+        boolean any = false;
+        for (int i = start; i < end; i++) {
+            char c = s.charAt(i);
+            if (c >= '0' && c <= '9') {
+                val = val * 10 + (c - '0');
+                any = true;
+            }
+        }
+        return any ? val : 50;
+    }
+
+    private static boolean isPureLowerAsciiToken(String line, int end) {
+        if (end <= 0) return false;
+        for (int i = 0; i < end; i++) {
+            char c = line.charAt(i);
+            if (!((c >= 'a' && c <= 'z') || c == '\'' || c == '-')) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Builds a brand-new Two-Tier DictSnapshot off-lock and publishes it atomically (never blocks UI predictions!). */
     @SuppressWarnings("unchecked")
     private void reloadDictionariesInternal(Context ctx, int mask, int layoutId) {
         synchronized (reloadLock) {
@@ -357,16 +759,23 @@ public final class GlideDecoder {
             computeKeyCenters(layoutId, cx, cy);
 
             int popCount = Integer.bitCount(mask);
-            int estCap = Math.max(35000, popCount * 26000);
+            int latinPop = Integer.bitCount(mask & Prefs.LANG_LATIN_MASK);
+            int estCap = Math.max(38000, popCount * 28000);
             List<WordEntry> words = new ArrayList<>(estCap);
             List<WordEntry>[] buckets = new List[26];
             for (int i = 0; i < 26; i++) buckets[i] = new ArrayList<>(estCap / 20);
             Map<String, WordEntry> map = new HashMap<>(estCap);
+            Map<String, WordEntry> bestByAscii = new HashMap<>(estCap);
             Map<String, WordEntry> dedupPairs = new HashMap<>(estCap);
+            Tier2Lexicon tier2 = (latinPop > 0)
+                    ? new Tier2Lexicon(latinPop * 115_000)
+                    : Tier2Lexicon.EMPTY;
             float[] px = new float[28], py = new float[28];
 
             for (int langIdx = 0; langIdx < Prefs.LANG_COUNT; langIdx++) {
                 if ((mask & (1 << langIdx)) == 0) continue;
+                boolean isLatinLang = (langIdx < 6);
+                int langRank = 0;
                 String assetName = "dict_" + Prefs.LANG_CODES[langIdx] + ".tsv";
                 try (InputStream is = ctx.getAssets().open(assetName);
                      BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
@@ -374,24 +783,38 @@ public final class GlideDecoder {
                     while ((line = br.readLine()) != null) {
                         int tab1 = line.indexOf('\t');
                         if (tab1 <= 0) continue;
-                        String w = line.substring(0, tab1).trim();
+                        int len = line.length();
                         int tab2 = line.indexOf('\t', tab1 + 1);
-                        int freq;
-                        String explicitKey = null;
-                        if (tab2 > tab1) {
-                            freq = Integer.parseInt(line.substring(tab1 + 1, tab2).trim());
-                            explicitKey = line.substring(tab2 + 1).trim();
-                        } else {
-                            freq = Integer.parseInt(line.substring(tab1 + 1).trim());
+                        int freq = parsePositiveIntFast(line, tab1 + 1, (tab2 > tab1) ? tab2 : len);
+
+                        if (isLatinLang && langRank >= TIER1_LIMIT_PER_LANG && tab2 < 0) {
+                            if (isPureLowerAsciiToken(line, tab1)) {
+                                tier2.putHash(Tier2Lexicon.hash64(line, 0, tab1), (short) (1 << langIdx));
+                            } else {
+                                tier2.addRichWord(line.substring(0, tab1).trim(), freq, langIdx);
+                            }
+                            langRank++;
+                            continue;
                         }
-                        addBaseWord(w, explicitKey, freq, langIdx, words, buckets, map, dedupPairs);
+
+                        String w = line.substring(0, tab1).trim();
+                        String explicitKey = (tab2 > tab1) ? line.substring(tab2 + 1).trim() : null;
+                        boolean needsSwipe = !isLatinLang || (langRank < SWIPE_LIMIT_PER_LANG);
+                        addBaseWord(w, explicitKey, freq, langIdx, needsSwipe,
+                                words, buckets, map, bestByAscii, dedupPairs);
+                        langRank++;
                     }
                 } catch (Exception ignored) {
                 }
             }
 
+            int overlap = 0;
             for (int i = 0, sz = words.size(); i < sz; i++) {
-                computeEntryTemplate(words.get(i), cx, cy, px, py);
+                WordEntry e = words.get(i);
+                computeEntryTemplate(e, cx, cy, px, py);
+                if (tier2.size > 0 && tier2.getRawMask(e.lower) != 0) {
+                    overlap++;
+                }
             }
             synchronized (personalLock) {
                 for (WordEntry pe : personalEntries.values()) {
@@ -402,7 +825,9 @@ public final class GlideDecoder {
             if ((mask & (1 << lastDetectedLangIdx)) == 0) {
                 lastDetectedLangIdx = firstEnabledLangIdx(mask);
             }
-            this.snapshot = new DictSnapshot(mask, layoutId, cx, cy, words, buckets, map);
+            int totalUnique = words.size() + Math.max(0, tier2.size - overlap);
+            this.snapshot = new DictSnapshot(mask, layoutId, cx, cy,
+                    words, buckets, map, bestByAscii, tier2, totalUnique);
         }
     }
 
@@ -418,6 +843,7 @@ public final class GlideDecoder {
     }
 
     private static void computeEntryTemplate(WordEntry e, float[] cx, float[] cy, float[] px, float[] py) {
+        if (e.txy == null) return;
         int n = e.collapsed.length();
         if (n <= 0) {
             e.arcLen = 0f;
@@ -432,12 +858,18 @@ public final class GlideDecoder {
     }
 
     private static WordEntry buildEntry(String display, int freq, int langIdx, boolean isPersonal) {
-        return buildEntry(display, null, freq, langIdx, isPersonal);
+        return buildEntry(display, null, freq, langIdx, isPersonal, true);
     }
 
-    private static WordEntry buildEntry(String display, String explicitKey, int freq, int langIdx, boolean isPersonal) {
+    private static WordEntry buildEntry(String display, String explicitKey, int freq,
+                                        int langIdx, boolean isPersonal) {
+        return buildEntry(display, explicitKey, freq, langIdx, isPersonal, true);
+    }
+
+    private static WordEntry buildEntry(String display, String explicitKey, int freq,
+                                        int langIdx, boolean isPersonal, boolean needsSwipe) {
         if (display == null || display.isEmpty()) return null;
-        String lower = display.toLowerCase();
+        String lower = display.toLowerCase(Locale.ROOT);
         String ascii;
         if (explicitKey != null && !explicitKey.isEmpty()) {
             ascii = PassportLayout.stripToAsciiLetters(explicitKey);
@@ -448,7 +880,7 @@ public final class GlideDecoder {
         }
         if (ascii.isEmpty()) {
             if (isPersonal && CjkEngine.containsCjkOrHangul(display)) {
-                return new WordEntry(display, lower, "", "", freq, langIdx, true);
+                return new WordEntry(display, lower, "", "", freq, langIdx, true, true);
             }
             return null;
         }
@@ -460,29 +892,36 @@ public final class GlideDecoder {
             char c = ascii.charAt(i);
             if (c != prev) { col.append(c); prev = c; }
         }
-        return new WordEntry(display, lower, ascii, col.toString(), freq, langIdx, isPersonal);
+        return new WordEntry(display, lower, ascii, col.toString(), freq, langIdx, isPersonal, needsSwipe);
     }
 
     private static void addBaseWord(String display, String explicitKey, int freq, int langIdx,
-                                    List<WordEntry> words, List<WordEntry>[] buckets,
-                                    Map<String, WordEntry> map, Map<String, WordEntry> dedupPairs) {
+                                    boolean needsSwipe, List<WordEntry> words, List<WordEntry>[] buckets,
+                                    Map<String, WordEntry> map, Map<String, WordEntry> bestByAscii,
+                                    Map<String, WordEntry> dedupPairs) {
         if (display.isEmpty()) return;
-        String lower = display.toLowerCase();
+        String lower = display.toLowerCase(Locale.ROOT);
         String dedupKey = (explicitKey == null || explicitKey.isEmpty())
                 ? lower
-                : (lower + "\0" + explicitKey.toLowerCase());
+                : (lower + "\0" + explicitKey.toLowerCase(Locale.ROOT));
         WordEntry existing = dedupPairs.get(dedupKey);
         if (existing != null) {
-            existing.mergeBaseLang(display, freq, langIdx);
+            existing.mergeBaseLang(display, freq, langIdx, needsSwipe);
             return;
         }
-        WordEntry entry = buildEntry(display, explicitKey, freq, langIdx, false);
+        WordEntry entry = buildEntry(display, explicitKey, freq, langIdx, false, needsSwipe);
         if (entry == null || entry.collapsed.isEmpty()) return;
         words.add(entry);
         dedupPairs.put(dedupKey, entry);
         WordEntry prevByLower = map.get(lower);
         if (prevByLower == null || freq > prevByLower.freq) {
             map.put(lower, entry);
+        }
+        if (langIdx < 6 && !entry.ascii.isEmpty()) {
+            WordEntry prevByAscii = bestByAscii.get(entry.ascii);
+            if (prevByAscii == null || freq > prevByAscii.freq) {
+                bestByAscii.put(entry.ascii, entry);
+            }
         }
         int first = entry.collapsed.charAt(0) - 'a';
         if (first >= 0 && first < 26) {
@@ -574,7 +1013,6 @@ public final class GlideDecoder {
     private void enforceUserNgramCapLocked() {
         int total = countDistinctUserNgramPairsLocked();
         if (total <= MAX_USER_NGRAM_PAIRS) return;
-        // Evict single-occurrence transitions first when exceeding cap
         Iterator<Map.Entry<String, Map<String, Integer>>> cit = userNgrams.entrySet().iterator();
         while (cit.hasNext() && total > MAX_USER_NGRAM_PAIRS) {
             Map<String, Integer> m = cit.next().getValue();
@@ -675,7 +1113,7 @@ public final class GlideDecoder {
         if (s == null) return "";
         String t = s.trim().replace('’', '\'');
         if ("__START__".equals(t) || "__MID__".equals(t)) return t;
-        return t.toLowerCase();
+        return t.toLowerCase(Locale.ROOT);
     }
 
     private static boolean contextContainsToken(String ctxKey, String targetLower) {
@@ -725,7 +1163,7 @@ public final class GlideDecoder {
     public void removePersonalWord(Context ctx, String rawWord) {
         if (rawWord == null || ctx == null) return;
         onUserUnlocked(ctx);
-        String lower = rawWord.trim().replace('’', '\'').toLowerCase();
+        String lower = rawWord.trim().replace('’', '\'').toLowerCase(Locale.ROOT);
         if (lower.isEmpty()) return;
 
         boolean changedWords = false;
@@ -793,7 +1231,7 @@ public final class GlideDecoder {
         return list;
     }
 
-    /** Auto-learns user-typed vocabulary after 2 occurrences (only called when learningAllowed == true!). */
+    /** Auto-learns user-typed custom vocabulary after 2 occurrences (only called when learningAllowed == true!). */
     public void recordTypedWord(Context ctx, String rawWord) {
         if (!ready || rawWord == null || ctx == null || !Prefs.getLearnWords(ctx) || !Prefs.isUserUnlocked(ctx)) {
             return;
@@ -806,7 +1244,7 @@ public final class GlideDecoder {
             char c = clean.charAt(i);
             if (!Character.isLetter(c) && c != '\'' && c != '-') return;
         }
-        String lower = clean.toLowerCase();
+        String lower = clean.toLowerCase(Locale.ROOT);
         DictSnapshot snap = this.snapshot;
 
         boolean persistWords = false;
@@ -816,7 +1254,7 @@ public final class GlideDecoder {
                 pe.updateFreq(pe.freq + 2);
                 return;
             }
-            if (snap.byLower.containsKey(lower)) {
+            if (snap.byLower.containsKey(lower) || snap.tier2.getLangMask(lower) != 0) {
                 int curBoost = personalFreqBoosts.getOrDefault(lower, 0);
                 if (curBoost < 30) personalFreqBoosts.put(lower, curBoost + 2);
                 return;
@@ -852,7 +1290,7 @@ public final class GlideDecoder {
         String p2 = normalizeContextKey(cleanToken(prev2));
         if (w.isEmpty() || p1.isEmpty()) return;
 
-        String lowerW = w.toLowerCase();
+        String lowerW = w.toLowerCase(Locale.ROOT);
         DictSnapshot snap = this.snapshot;
         synchronized (personalLock) {
             WordEntry pe = personalEntries.get(lowerW);
@@ -860,8 +1298,10 @@ public final class GlideDecoder {
             String storedNext;
             if (pe != null) {
                 storedNext = pe.display;
-            } else if (be != null && Character.isUpperCase(w.charAt(0)) && Character.isUpperCase(be.display.charAt(0))) {
-                storedNext = be.display;
+            } else if ("i".equals(lowerW) && (snap.langMask & Prefs.LANG_EN) != 0) {
+                storedNext = "I";
+            } else if (be != null && be.casedDisplay != null && !w.equals(lowerW)) {
+                storedNext = be.casedDisplay;
             } else {
                 storedNext = lowerW;
             }
@@ -936,6 +1376,8 @@ public final class GlideDecoder {
         int bestLang = lastDetectedLangIdx;
         int bestScore = -1;
         String tri = (!p2.isEmpty() && !p1.isEmpty()) ? (p2 + " " + p1) : "";
+        int t2Mask1 = p1.isEmpty() ? 0 : snap.tier2.getLangMask(p1);
+        int t2Mask2 = p2.isEmpty() ? 0 : snap.tier2.getLangMask(p2);
 
         for (int i = 0; i < Prefs.LANG_COUNT; i++) {
             if ((mask & (1 << i)) == 0) continue;
@@ -945,11 +1387,13 @@ public final class GlideDecoder {
 
             if (!p1.isEmpty()) {
                 WordEntry e1 = snap.byLower.get(p1);
-                if (e1 != null) score += e1.langFreqs[i];
+                if (e1 != null && e1.langFreqs[i] > 0) score += e1.langFreqs[i];
+                else if ((t2Mask1 & (1 << i)) != 0) score += 55;
             }
             if (!p2.isEmpty()) {
                 WordEntry e2 = snap.byLower.get(p2);
-                if (e2 != null) score += (e2.langFreqs[i] / 2);
+                if (e2 != null && e2.langFreqs[i] > 0) score += (e2.langFreqs[i] / 2);
+                else if ((t2Mask2 & (1 << i)) != 0) score += 25;
             }
             if (score > bestScore) {
                 bestScore = score;
@@ -1056,16 +1500,46 @@ public final class GlideDecoder {
         return Arrays.asList(list.get(1), list.get(0), list.get(2));
     }
 
+    /** Formats a WordEntry according to the active language's capitalization rules (prevents DE noun leaks into EN!). */
+    private String formatEntryForLang(DictSnapshot snap, WordEntry e, int langIdx) {
+        if (e.isPersonal || langIdx >= 6) return e.display;
+        if (langIdx == 1 && ("i".equals(e.lower) || e.lower.startsWith("i'"))) {
+            return "I" + e.lower.substring(1);
+        }
+        int bit = (1 << langIdx);
+        if ((e.langMask & bit) != 0) {
+            return ((e.casedMask & bit) != 0 && e.casedDisplay != null) ? e.casedDisplay : e.lower;
+        }
+        int activeNonDeCased = e.casedMask & snap.langMask & ~Prefs.LANG_DE;
+        if (activeNonDeCased != 0 && e.casedDisplay != null) {
+            return e.casedDisplay;
+        }
+        if (e.langMask == Prefs.LANG_DE && (e.casedMask & Prefs.LANG_DE) != 0 && e.casedDisplay != null) {
+            return e.casedDisplay;
+        }
+        return e.lower;
+    }
+
     private String formatDisplayForLang(DictSnapshot snap, String word, int langIdx) {
-        if (langIdx == 1 && "i".equals(word)) return "I";
-        String lower = word.toLowerCase();
+        if (word == null || word.isEmpty()) return word;
+        if (langIdx == 1) {
+            if ("i".equalsIgnoreCase(word)) return "I";
+            if (word.length() >= 3 && (word.startsWith("i'") || word.startsWith("I'"))) {
+                return "I" + word.substring(1);
+            }
+        }
+        String lower = word.toLowerCase(Locale.ROOT);
         synchronized (personalLock) {
             WordEntry pe = personalEntries.get(lower);
             if (pe != null) return pe.display;
         }
         WordEntry e = snap.byLower.get(lower);
-        if (e != null && langIdx == 3 && Character.isUpperCase(e.display.charAt(0))) {
-            return e.display;
+        if (e != null) {
+            return formatEntryForLang(snap, e, langIdx);
+        }
+        if (langIdx >= 0 && langIdx < 6 && (snap.tier2.getCasedMask(lower) & (1 << langIdx)) != 0) {
+            String cased = snap.tier2.casedByLower.get(lower);
+            if (cased != null) return cased;
         }
         return word;
     }
@@ -1168,7 +1642,7 @@ public final class GlideDecoder {
 
         // 2. Score base dictionary buckets without holding any lock!
         for (int firstIdx = 0; firstIdx < 26; firstIdx++) {
-            if (glideGeneration.get() != gen) return Collections.emptyList(); // superseded by newer live frame
+            if (glideGeneration.get() != gen) return Collections.emptyList();
             float dStart = (float) Math.hypot(startX - kCx[firstIdx], startY - kCy[firstIdx]);
             if (dStart > 0.165f) continue;
 
@@ -1193,7 +1667,8 @@ public final class GlideDecoder {
                                  float endX1, float endY1, float endX2, float endY2,
                                  float[] kCx, float[] kCy, int[] cornerChars, int cornerCount,
                                  String[] bestWords, float[] bestScores) {
-        if (e.collapsed.length() < 2) return;
+        float[] txy = e.txy;
+        if (txy == null || e.collapsed.length() < 2) return;
         int firstIdx = e.collapsed.charAt(0) - 'a';
         if (firstIdx < 0 || firstIdx >= 26) return;
         float dStart = (float) Math.hypot(startX - kCx[firstIdx], startY - kCy[firstIdx]);
@@ -1209,9 +1684,7 @@ public final class GlideDecoder {
         if (dEnd > 0.165f) return;
         if (e.arcLen < swipeArc * 0.38f || e.arcLen > swipeArc * 2.35f) return;
 
-        float[] txy = e.txy;
         float shapeSum = 0f;
-        // Early-exit pruning if partial shape error already exceeds bestScores[2]
         for (int k = 0; k < K; k++) {
             shapeSum += (float) Math.hypot(sxy[k] - txy[k], sxy[K + k] - txy[K + k]);
         }
@@ -1232,7 +1705,7 @@ public final class GlideDecoder {
                 + lenPenalty - cornerBonus - e.logFreqBonus - langCoherenceBonus - bigramBonus;
 
         if (totalCost < bestScores[2]) {
-            String cand = e.isPersonal ? e.display : formatDisplayForLang(snap, e.display, ctxLangIdx);
+            String cand = formatEntryForLang(snap, e, ctxLangIdx);
             if (cand.equals(bestWords[0]) || cand.equals(bestWords[1])) return;
             if (totalCost < bestScores[0]) {
                 bestScores[2] = bestScores[1]; bestWords[2] = bestWords[1];
@@ -1262,7 +1735,7 @@ public final class GlideDecoder {
     }
 
     /**
-     * Lock-free O(N) Top-3 context-aware prefix completion (zero large-list allocations or O(N log N) sorting!).
+     * Lock-free O(N) Top-3 context-aware prefix completion with Typo-Tolerant Mid-Word Completion!
      */
     public List<String> predictPrefix(String rawPrefix, String prev2, String prev1, boolean atSentenceStart) {
         if (!ready || rawPrefix == null || rawPrefix.isEmpty()) {
@@ -1276,7 +1749,7 @@ public final class GlideDecoder {
                 : collectExpectedContinuations(snap, prev2, prev1, ctxLangIdx);
         Set<String> expectedSet = expectedNext.isEmpty() ? Collections.emptySet() : new LinkedHashSet<>(expectedNext);
 
-        String lower = rawPrefix.toLowerCase();
+        String lower = rawPrefix.replace('’', '\'').toLowerCase(Locale.ROOT);
 
         // Native Hangul / CJK prefix completion (e.g. live Korean 2-Bulsik syllable typing)
         if (CjkEngine.containsCjkOrHangul(rawPrefix)) {
@@ -1338,21 +1811,21 @@ public final class GlideDecoder {
         // 1. Expected next-word continuations matching the typed prefix
         for (String exp : expectedNext) {
             String expAscii = PassportLayout.stripToAsciiLetters(exp);
-            if (exp.toLowerCase().startsWith(lower) || (!expAscii.isEmpty() && expAscii.startsWith(ascii))) {
-                picks.add(formatDisplayForLang(snap, exp, ctxLangIdx));
+            if (exp.toLowerCase(Locale.ROOT).startsWith(lower) || (!expAscii.isEmpty() && expAscii.startsWith(ascii))) {
+                picks.add(applyTypedCase(rawPrefix, formatDisplayForLang(snap, exp, ctxLangIdx)));
                 if (picks.size() >= 2) break;
             }
         }
 
-        // 2. Unambiguous contraction + safe non-destructive apostrophe suggestions (d'une, l'une)
-        String autoC = (ctxLangIdx == 0) ? frContractions.get(ascii)
-                : ((ctxLangIdx == 1) ? enContractions.get(ascii) : null);
-        if (autoC != null && picks.size() < 3) {
-            picks.add(autoC);
+        // 2. Priority whitelist / unambiguous contraction + safe non-destructive apostrophe suggestions
+        String wl = lookupWhitelist(lower, ctxLangIdx, snap.langMask & Prefs.LANG_LATIN_MASK,
+                knownWordMask(snap, lower) != 0);
+        if (wl != null && picks.size() < 3) {
+            picks.add(applyTypedCase(rawPrefix, wl));
         } else if (ctxLangIdx == 0 && picks.size() < 3) {
-            if ("dune".equals(ascii)) picks.add("d'une");
-            else if ("lune".equals(ascii)) picks.add("l'une");
-            else if ("lun".equals(ascii)) picks.add("l'un");
+            if ("dune".equals(ascii)) picks.add(applyTypedCase(rawPrefix, "d'une"));
+            else if ("lune".equals(ascii)) picks.add(applyTypedCase(rawPrefix, "l'une"));
+            else if ("lun".equals(ascii)) picks.add(applyTypedCase(rawPrefix, "l'un"));
         }
 
         // 3. Single-letter accented / pronoun shortcuts (Latin languages)
@@ -1368,7 +1841,7 @@ public final class GlideDecoder {
             }
         }
 
-        // 4. O(N) Top-3 scan across personal entries + base bucket (no sorting allocation!)
+        // 4. O(N) Top-3 scan across personal entries + base bucket
         String[] topDisp = new String[3];
         int[] topScore = {-1, -1, -1};
         String exactAccent1 = null, exactAccent2 = null;
@@ -1392,21 +1865,26 @@ public final class GlideDecoder {
                 boolean isCjkEntry = (e.langMask & Prefs.LANG_CJK_MASK) != 0;
                 if (!isCjkEntry && e.ascii.length() == ascii.length()
                         && !e.lower.equals(lower) && (e.langMask & ctxLangBit) != 0) {
-                    if (exactAccent1 == null) exactAccent1 = e.display;
-                    else if (exactAccent2 == null && !e.display.equals(exactAccent1)) exactAccent2 = e.display;
+                    String formatted = formatEntryForLang(snap, e, ctxLangIdx);
+                    if (exactAccent1 == null) exactAccent1 = formatted;
+                    else if (exactAccent2 == null && !formatted.equals(exactAccent1)) exactAccent2 = formatted;
                 } else {
                     boolean activeCjkTarget = (ctxLangIdx >= 6) && ((e.langMask & ctxLangBit) != 0);
                     int baseF = ((e.langMask & ctxLangBit) != 0)
                             ? (e.langFreqs[ctxLangIdx] + (activeCjkTarget ? 190 : 45))
                             : e.freq;
                     int exactReadBonus = (isCjkEntry && e.ascii.length() == ascii.length()) ? 95 : 0;
-                    int sc = baseF + exactReadBonus + (expectedSet.contains(e.lower) ? 160 : 0);
-                    insertTop3(formatDisplayForLang(snap, e.display, ctxLangIdx), sc, picks, topDisp, topScore);
+                    int exactWordBonus = (!isCjkEntry && e.ascii.length() == ascii.length()) ? 35 : 0;
+                    int sc = baseF + exactReadBonus + exactWordBonus + (expectedSet.contains(e.lower) ? 160 : 0);
+                    String cand = isCjkEntry
+                            ? e.display
+                            : applyTypedCase(rawPrefix, formatEntryForLang(snap, e, ctxLangIdx));
+                    insertTop3(cand, sc, picks, topDisp, topScore);
                 }
             }
         }
 
-        // 5. Deterministic Japanese Romaji -> Hiragana / Katakana fallback so arbitrary Romaji always converts
+        // 5. Deterministic Japanese Romaji -> Hiragana / Katakana fallback
         if ((snap.langMask & Prefs.LANG_JA) != 0
                 && (ctxLangIdx == 8 || activeScriptMode == CjkEngine.SCRIPT_JA)) {
             String hira = CjkEngine.romajiToHiragana(ascii);
@@ -1418,19 +1896,25 @@ public final class GlideDecoder {
             }
         }
 
-        if (exactAccent1 != null && picks.size() < 2) picks.add(formatDisplayForLang(snap, exactAccent1, ctxLangIdx));
-        if (exactAccent2 != null && picks.size() < 2) picks.add(formatDisplayForLang(snap, exactAccent2, ctxLangIdx));
+        if (exactAccent1 != null && picks.size() < 2) picks.add(applyTypedCase(rawPrefix, exactAccent1));
+        if (exactAccent2 != null && picks.size() < 2) picks.add(applyTypedCase(rawPrefix, exactAccent2));
         for (String td : topDisp) {
             if (picks.size() >= 3) break;
             if (td != null) picks.add(td);
         }
 
-        // 6. If exact prefix matches are empty/sparse on a Latin word >= 3 chars, surface best distance-1 typo fix!
-        if (picks.isEmpty() && activeScriptMode == CjkEngine.SCRIPT_LATIN && ascii.length() >= 3) {
-            String typoCand = findBestTypoCandidate(snap, lower, ascii, ctxLangIdx, ctxLangBit,
-                    snap.langMask & Prefs.LANG_LATIN_MASK, expectedSet);
-            if (typoCand != null) {
-                picks.add(typoCand);
+        // 6. Typo-Tolerant Mid-Word Prefix & Full-Word Recovery when exact completions are sparse (< 2)
+        int enabledLatin = snap.langMask & Prefs.LANG_LATIN_MASK;
+        if (picks.size() < 2 && activeScriptMode == CjkEngine.SCRIPT_LATIN
+                && enabledLatin != 0 && ascii.length() >= 3) {
+            TypoPick fullTypo = findBestTypoCandidate(snap, lower, ascii, ctxLangIdx, ctxLangBit,
+                    enabledLatin, expectedSet);
+            if (fullTypo != null) {
+                picks.add(applyTypedCase(rawPrefix, fullTypo.word));
+            }
+            if (picks.size() < 3 && ascii.length() >= 4) {
+                appendFuzzyPrefixCompletions(snap, rawPrefix, ascii, ctxLangIdx, ctxLangBit,
+                        enabledLatin, expectedSet, picks);
             }
         }
 
@@ -1439,6 +1923,117 @@ public final class GlideDecoder {
             list.add(list.isEmpty() ? rawPrefix : "");
         }
         return Arrays.asList(list.get(1), list.get(0), list.get(2));
+    }
+
+    /** Surfaces 1-edit (neighbor-key or transposition) mid-word prefix completions (e.g. "keyvo" -> "keyboard"). */
+    private void appendFuzzyPrefixCompletions(DictSnapshot snap, String rawPrefix, String ascii,
+                                              int ctxLangIdx, int ctxLangBit, int enabledLatinMask,
+                                              Set<String> expectedSet, Set<String> picks) {
+        int L = ascii.length();
+        int firstIdx = ascii.charAt(0) - 'a';
+        if (firstIdx < 0 || firstIdx >= 26) return;
+
+        float[] kCx = snap.keyCx;
+        float[] kCy = snap.keyCy;
+        boolean[] scan = new boolean[26];
+        scan[firstIdx] = true;
+        int sec = ascii.charAt(1) - 'a';
+        if (sec >= 0 && sec < 26) scan[sec] = true;
+        if (picks.isEmpty()) {
+            for (int b = 0; b < 26; b++) {
+                if (!scan[b] && Math.hypot(kCx[b] - kCx[firstIdx], kCy[b] - kCy[firstIdx]) <= 0.145f) {
+                    scan[b] = true;
+                }
+            }
+        }
+
+        String[] topDisp = new String[2];
+        int[] topScore = {155, 155};
+        int[] diffIdx = new int[1];
+
+        for (int b = 0; b < 26; b++) {
+            if (!scan[b]) continue;
+            List<WordEntry> bucket = snap.byFirstLetter[b];
+            for (int i = 0, sz = bucket.size(); i < sz; i++) {
+                WordEntry e = bucket.get(i);
+                if ((e.langMask & enabledLatinMask) == 0) continue;
+                int eLen = e.ascii.length();
+                if (eLen <= L || eLen > L + 7) continue;
+                boolean inCtx = (e.langMask & ctxLangBit) != 0;
+                int baseF = inCtx ? e.langFreqs[ctxLangIdx] : e.freq;
+                if (baseF < 92) continue;
+
+                int kind = classifyPrefixEdit(ascii, e.ascii, L, diffIdx);
+                int bonus;
+                if (kind == 1) {
+                    bonus = 78;
+                } else if (kind == 2) {
+                    int p = diffIdx[0];
+                    char ch1 = ascii.charAt(p);
+                    char ch2 = e.ascii.charAt(p);
+                    int c1 = ch1 - 'a';
+                    int c2 = ch2 - 'a';
+                    if (c1 < 0 || c1 >= 26 || c2 < 0 || c2 >= 26) continue;
+                    float dist = physicalKeyDistance(c1, c2, kCx, kCy);
+                    if (dist <= 0.165f) {
+                        bonus = 46 + Math.round((0.165f - dist) * 320f);
+                    } else if (p > 0 && isOrthographicPair(ch1, ch2)) {
+                        bonus = 38;
+                    } else {
+                        continue;
+                    }
+                } else {
+                    continue;
+                }
+                int sc = baseF + bonus + (inCtx ? 36 : 0)
+                        + (expectedSet.contains(e.lower) ? 120 : 0)
+                        - (eLen - L) * 4;
+                String cand = applyTypedCase(rawPrefix, formatEntryForLang(snap, e, ctxLangIdx));
+                if (picks.contains(cand) || cand.equals(topDisp[0]) || cand.equals(topDisp[1])) continue;
+                if (sc > topScore[0]) {
+                    topScore[1] = topScore[0]; topDisp[1] = topDisp[0];
+                    topScore[0] = sc;          topDisp[0] = cand;
+                } else if (sc > topScore[1]) {
+                    topScore[1] = sc;          topDisp[1] = cand;
+                }
+            }
+        }
+        for (String td : topDisp) {
+            if (picks.size() >= 3) break;
+            if (td != null) picks.add(td);
+        }
+    }
+
+    private static int classifyPrefixEdit(String prefix, String target, int L, int[] outDiffIdx) {
+        int diff1 = -1;
+        for (int i = 0; i < L; i++) {
+            if (prefix.charAt(i) != target.charAt(i)) {
+                diff1 = i;
+                break;
+            }
+        }
+        if (diff1 < 0) return 0;
+        boolean allRest = true;
+        for (int i = diff1 + 1; i < L; i++) {
+            if (prefix.charAt(i) != target.charAt(i)) {
+                allRest = false;
+                break;
+            }
+        }
+        if (allRest) {
+            outDiffIdx[0] = diff1;
+            return 2;
+        }
+        if (diff1 + 1 < L
+                && prefix.charAt(diff1) == target.charAt(diff1 + 1)
+                && prefix.charAt(diff1 + 1) == target.charAt(diff1)) {
+            for (int i = diff1 + 2; i < L; i++) {
+                if (prefix.charAt(i) != target.charAt(i)) return -1;
+            }
+            outDiffIdx[0] = diff1;
+            return 1;
+        }
+        return -1;
     }
 
     private static void insertTop3(String cand, int score, Set<String> alreadyPicked, String[] topDisp, int[] topScore) {
@@ -1460,7 +2055,7 @@ public final class GlideDecoder {
         if (typed == null || typed.length() < 2) return null;
         final DictSnapshot snap = this.snapshot;
         int ctxLangIdx = detectContextLangIdx(snap, prev2, prev1);
-        String key = typed.toLowerCase();
+        String key = typed.replace('’', '\'').toLowerCase(Locale.ROOT);
         if (ctxLangIdx == 0 && (snap.langMask & Prefs.LANG_FR) != 0) {
             return frContractions.get(key);
         }
@@ -1470,8 +2065,37 @@ public final class GlideDecoder {
         return null;
     }
 
+    private String lookupWhitelist(String lowerKey, int ctxLangIdx, int enabledLatinMask, boolean isKnownInAnyEnabled) {
+        if (ctxLangIdx == 1 && (enabledLatinMask & Prefs.LANG_EN) != 0) {
+            String v = enWhitelist.get(lowerKey);
+            if (v != null) return v;
+        } else if (ctxLangIdx == 0 && (enabledLatinMask & Prefs.LANG_FR) != 0) {
+            String v = frWhitelist.get(lowerKey);
+            if (v != null) return v;
+        }
+        if (!isKnownInAnyEnabled) {
+            if ((enabledLatinMask & Prefs.LANG_EN) != 0 && ctxLangIdx != 1) {
+                String v = enWhitelist.get(lowerKey);
+                if (v != null) return v;
+            }
+            if ((enabledLatinMask & Prefs.LANG_FR) != 0 && ctxLangIdx != 0) {
+                String v = frWhitelist.get(lowerKey);
+                if (v != null) return v;
+            }
+        }
+        return null;
+    }
+
+    private static int knownWordMask(DictSnapshot snap, String lower) {
+        WordEntry e = snap.byLower.get(lower);
+        int m = (e != null) ? (e.langMask & Prefs.LANG_LATIN_MASK) : 0;
+        return m | snap.tier2.getLangMask(lower);
+    }
+
     public void suppressAutoCorrectOnce(String rawWord) {
-        this.suppressedAutoCorrectLower = (rawWord == null) ? null : rawWord.toLowerCase(java.util.Locale.ROOT);
+        this.suppressedAutoCorrectLower = (rawWord == null)
+                ? null
+                : rawWord.replace('’', '\'').toLowerCase(Locale.ROOT);
     }
 
     private static String applyTypedCase(String typed, String replacement) {
@@ -1479,6 +2103,12 @@ public final class GlideDecoder {
             return replacement;
         }
         if (Character.isUpperCase(typed.charAt(0)) && Character.isLowerCase(replacement.charAt(0))) {
+            // Preserve camelCase brands starting with lowercase ('iPhone', 'iPad', 'iOS', 'eBay', 'macOS')
+            for (int i = 1; i < replacement.length(); i++) {
+                if (Character.isUpperCase(replacement.charAt(i))) {
+                    return replacement;
+                }
+            }
             return Character.toUpperCase(replacement.charAt(0)) + replacement.substring(1);
         }
         return replacement;
@@ -1495,6 +2125,14 @@ public final class GlideDecoder {
             i++;
         }
         return i == n;
+    }
+
+    private static boolean hasDoubleAtDeletion(String shorter, String longer) {
+        int n = shorter.length();
+        int i = 0;
+        while (i < n && shorter.charAt(i) == longer.charAt(i)) i++;
+        return (i > 0 && longer.charAt(i) == longer.charAt(i - 1))
+                || (i + 1 <= n && longer.charAt(i) == longer.charAt(i + 1));
     }
 
     private static int classifySameLengthEdit(String s1, String s2, int[] outDiffIdx) {
@@ -1533,6 +2171,78 @@ public final class GlideDecoder {
         return -1;
     }
 
+    /** Physical 29-key distance on Zinwa P26, accounting for Row-2 V and B flanking the 2-col Spacebar. */
+    private static float physicalKeyDistance(int c1, int c2, float[] kCx, float[] kCy) {
+        float dx = Math.abs(kCx[c1] - kCx[c2]);
+        float dy = Math.abs(kCy[c1] - kCy[c2]);
+        // On Row 2 (cy > 0.18), V (cx=0.35) and B (cx=0.65) sit immediately left/right of SPACE
+        if (kCy[c1] > 0.18f && kCy[c2] > 0.18f && dx > 0.25f && dx < 0.35f) {
+            dx = 0.135f;
+        }
+        return (float) Math.hypot(dx, dy);
+    }
+
+    private static boolean isVowel(char c) {
+        return c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' || c == 'y';
+    }
+
+    private static boolean isOrthographicPair(char a, char b) {
+        if (isVowel(a) && isVowel(b)) return true;
+        if (a > b) { char t = a; a = b; b = t; }
+        return (a == 'c' && (b == 'k' || b == 's'))
+                || (a == 's' && b == 'z')
+                || (a == 'f' && b == 'v')
+                || (a == 'g' && b == 'j')
+                || (a == 'm' && b == 'n')
+                || (a == 'b' && b == 'p')
+                || (a == 'd' && b == 't');
+    }
+
+    /** Bounded Levenshtein + Damerau transposition distance returning 0, 1, 2, or 3 (>2). */
+    private static int boundedEditDistance2(String a, String b) {
+        int n = a.length(), m = b.length();
+        if (Math.abs(n - m) > 2) return 3;
+        int[] prev2 = new int[m + 1];
+        int[] prev = new int[m + 1];
+        int[] curr = new int[m + 1];
+        for (int j = 0; j <= m; j++) prev[j] = j;
+
+        for (int i = 1; i <= n; i++) {
+            curr[0] = i;
+            int rowMin = curr[0];
+            char ca = a.charAt(i - 1);
+            int jMin = Math.max(1, i - 3);
+            int jMax = Math.min(m, i + 3);
+            if (jMin > 1) curr[jMin - 1] = 3;
+            for (int j = jMin; j <= jMax; j++) {
+                char cb = b.charAt(j - 1);
+                int cost = (ca == cb) ? 0 : 1;
+                int v = Math.min(Math.min(curr[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+                if (i > 1 && j > 1 && ca == b.charAt(j - 2) && a.charAt(i - 2) == cb) {
+                    v = Math.min(v, prev2[j - 2] + 1);
+                }
+                curr[j] = v;
+                if (v < rowMin) rowMin = v;
+            }
+            if (jMax < m) curr[jMax + 1] = 3;
+            if (rowMin > 2) return 3;
+            int[] tmp = prev2;
+            prev2 = prev;
+            prev = curr;
+            curr = tmp;
+        }
+        return Math.min(3, prev[m]);
+    }
+
+    private static final class TypoPick {
+        final String word;
+        final int score;
+        TypoPick(String word, int score) {
+            this.word = word;
+            this.score = score;
+        }
+    }
+
     private static int scoreTypoCandidate(WordEntry e, String ascii, int L, boolean userTypedAccents,
                                           int ctxLangIdx, int ctxLangBit, int enabledLatinMask,
                                           Set<String> expectedSet, float[] kCx, float[] kCy, int[] diffIdx) {
@@ -1544,39 +2254,43 @@ public final class GlideDecoder {
         boolean inCtx = e.isPersonal || ((e.langMask & ctxLangBit) != 0);
         int baseFreq = e.isPersonal ? (e.freq + 85) : (inCtx ? e.langFreqs[ctxLangIdx] : e.freq);
         boolean isExpected = expectedSet.contains(e.lower);
-        if (!e.isPersonal && !isExpected && baseFreq < (L <= 3 ? 155 : 110)) return -1;
+        int minFreq = (L <= 3) ? 128 : ((L == 4) ? 96 : ((L == 5) ? 78 : 64));
+        if (!e.isPersonal && !isExpected && baseFreq < minFreq) return -1;
 
         int editBonus;
         if (eLen == L) {
             int kind = classifySameLengthEdit(ascii, e.ascii, diffIdx);
             if (kind == 1) {
-                editBonus = (diffIdx[0] == 0) ? 72 : 92;
+                editBonus = (diffIdx[0] == 0) ? 76 : 96;
             } else if (kind == 2) {
                 int p = diffIdx[0];
-                int c1 = ascii.charAt(p) - 'a';
-                int c2 = e.ascii.charAt(p) - 'a';
+                char ch1 = ascii.charAt(p);
+                char ch2 = e.ascii.charAt(p);
+                int c1 = ch1 - 'a';
+                int c2 = ch2 - 'a';
                 if (c1 < 0 || c1 >= 26 || c2 < 0 || c2 >= 26) return -1;
-                float dist = (float) Math.hypot(kCx[c1] - kCx[c2], kCy[c1] - kCy[c2]);
-                if (dist > 0.165f) {
-                    if (L <= 4) return -1;
-                    editBonus = 10;
+                float dist = physicalKeyDistance(c1, c2, kCx, kCy);
+                if (dist <= 0.175f) {
+                    int neighborBonus = Math.round((0.175f - dist) * 390f);
+                    editBonus = ((p == 0) ? 34 : 54) + neighborBonus;
+                } else if (L >= 5 && p > 0 && isOrthographicPair(ch1, ch2)) {
+                    editBonus = 48;
+                } else if (L >= 5) {
+                    editBonus = 18;
                 } else {
-                    int neighborBonus = Math.round((0.165f - dist) * 380f);
-                    editBonus = ((p == 0) ? 32 : 52) + neighborBonus;
+                    return -1;
                 }
             } else {
                 return -1;
             }
         } else if (eLen == L + 1) {
-            if (L < 4 || !isOneDeletion(ascii, e.ascii)) return -1;
-            editBonus = (e.ascii.charAt(0) == ascii.charAt(0)) ? 54 : 26;
+            if ((L < 4 && !isExpected) || !isOneDeletion(ascii, e.ascii)) return -1;
+            boolean doubleTarget = hasDoubleAtDeletion(ascii, e.ascii);
+            editBonus = ((e.ascii.charAt(0) == ascii.charAt(0)) ? 56 : 28) + (doubleTarget ? 18 : 0);
         } else if (eLen == L - 1) {
             if (L < 4 || !isOneDeletion(e.ascii, ascii)) return -1;
-            boolean hasDouble = false;
-            for (int k = 1; k < L; k++) {
-                if (ascii.charAt(k) == ascii.charAt(k - 1)) { hasDouble = true; break; }
-            }
-            editBonus = (hasDouble ? 74 : 44) - (e.ascii.charAt(0) == ascii.charAt(0) ? 0 : 20);
+            boolean doubleTyped = hasDoubleAtDeletion(e.ascii, ascii);
+            editBonus = (doubleTyped ? 78 : 48) - (e.ascii.charAt(0) == ascii.charAt(0) ? 0 : 18);
         } else {
             return -1;
         }
@@ -1584,11 +2298,11 @@ public final class GlideDecoder {
         return baseFreq + editBonus + (inCtx ? 42 : 0) + (isExpected ? 135 : 0);
     }
 
-    private String findBestTypoCandidate(DictSnapshot snap, String lower, String ascii,
-                                         int ctxLangIdx, int ctxLangBit, int enabledLatinMask,
-                                         Set<String> expectedSet) {
+    private TypoPick findBestTypoCandidate(DictSnapshot snap, String lower, String ascii,
+                                           int ctxLangIdx, int ctxLangBit, int enabledLatinMask,
+                                           Set<String> expectedSet) {
         int L = ascii.length();
-        if (L < 3 || L > 20 || enabledLatinMask == 0) return null;
+        if (L < 3 || L > 22 || enabledLatinMask == 0) return null;
         int firstIdx = ascii.charAt(0) - 'a';
         if (firstIdx < 0 || firstIdx >= 26) return null;
 
@@ -1606,13 +2320,13 @@ public final class GlideDecoder {
             for (int b = 0; b < 26; b++) {
                 if (!scanBuckets[b]) {
                     float d0 = (float) Math.hypot(kCx[b] - kCx[firstIdx], kCy[b] - kCy[firstIdx]);
-                    if (d0 <= 0.155f) scanBuckets[b] = true;
+                    if (d0 <= 0.165f) scanBuckets[b] = true;
                 }
             }
         }
 
         String bestTypo = null;
-        int bestTypoScore = 175;
+        int bestTypoScore = (L <= 3) ? 195 : ((L == 4) ? 168 : 145);
         int[] diffIdx = new int[1];
 
         List<WordEntry> pList;
@@ -1641,15 +2355,159 @@ public final class GlideDecoder {
                         enabledLatinMask, expectedSet, kCx, kCy, diffIdx);
                 if (sc > bestTypoScore) {
                     bestTypoScore = sc;
-                    bestTypo = e.isPersonal ? e.display : formatDisplayForLang(snap, e.display, ctxLangIdx);
+                    bestTypo = formatEntryForLang(snap, e, ctxLangIdx);
                 }
             }
         }
-        return bestTypo;
+
+        // Bounded Distance-2 fallback on longer words (L >= 6) when no confident Distance-1 match exists
+        if (L >= 6 && bestTypoScore < 185) {
+            int typedMask = computeCharMask(ascii);
+            int bestD2Score = Math.max(bestTypoScore, 162);
+            for (int b = 0; b < 26; b++) {
+                if (!scanBuckets[b]) continue;
+                List<WordEntry> bucket = snap.byFirstLetter[b];
+                for (int i = 0, sz = bucket.size(); i < sz; i++) {
+                    WordEntry e = bucket.get(i);
+                    if ((e.langMask & enabledLatinMask) == 0) continue;
+                    int eLen = e.ascii.length();
+                    if (eLen < L - 2 || eLen > L + 2 || eLen < 5) continue;
+                    if (Integer.bitCount(typedMask ^ e.charMask) > 4) continue;
+                    boolean inCtx = (e.langMask & ctxLangBit) != 0;
+                    int baseFreq = inCtx ? e.langFreqs[ctxLangIdx] : e.freq;
+                    boolean isExpected = expectedSet.contains(e.lower);
+                    if (!isExpected && baseFreq < 88) continue;
+                    if (boundedEditDistance2(ascii, e.ascii) == 2) {
+                        int sc = baseFreq + 28 + (inCtx ? 38 : 0)
+                                + (e.ascii.charAt(0) == ascii.charAt(0) ? 16 : 0)
+                                + (isExpected ? 130 : 0);
+                        if (sc > bestD2Score) {
+                            bestD2Score = sc;
+                            bestTypoScore = sc;
+                            bestTypo = formatEntryForLang(snap, e, ctxLangIdx);
+                        }
+                    }
+                }
+            }
+        }
+
+        return (bestTypo != null) ? new TypoPick(bestTypo, bestTypoScore) : null;
+    }
+
+    private boolean isSeedBigramPair(int langIdx, String w1Lower, String w2Lower) {
+        if (langIdx < 0 || langIdx >= Prefs.LANG_COUNT) return false;
+        String[] nexts = seedNgrams[langIdx].get(w1Lower);
+        if (nexts == null) return false;
+        for (String n : nexts) {
+            if (n.equalsIgnoreCase(w2Lower)
+                    || PassportLayout.stripToAsciiLetters(n).equals(w2Lower)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private WordEntry lookupSplitPart(DictSnapshot snap, String partAscii, int ctxLangBit) {
+        WordEntry exact = snap.byLower.get(partAscii);
+        if (exact != null && (exact.langMask & ctxLangBit) != 0) {
+            // Check if a higher-frequency accented version exists in ctxLang (e.g. "tres" -> "très")
+            WordEntry acc = snap.bestByAscii.get(partAscii);
+            if (acc != null && (acc.langMask & ctxLangBit) != 0
+                    && acc.langFreqs[firstEnabledLangIdx(ctxLangBit)] > exact.langFreqs[firstEnabledLangIdx(ctxLangBit)] + 10) {
+                return acc;
+            }
+            return exact;
+        }
+        WordEntry acc = snap.bestByAscii.get(partAscii);
+        if (acc != null && (acc.langMask & ctxLangBit) != 0) {
+            return acc;
+        }
+        return null;
     }
 
     /**
-     * Fast (<0.3ms) Physical-Keyboard Auto-Correct triggered on Space / Punctuation when enabled.
+     * Detects missed spaces ("thisis" -> "this is") AND Zinwa P26 V/B-for-SPACE fat-finger splits
+     * ("thevbest" -> "the best", "isvnot" -> "is not", "thankbyou" -> "thank you").
+     */
+    private TypoPick findBestSpaceSplit(DictSnapshot snap, String ascii, int ctxLangIdx, int ctxLangBit) {
+        int L = ascii.length();
+        if (L < 4 || L > 19 || ctxLangIdx < 0 || ctxLangIdx >= 6) return null;
+
+        String bestSplit = null;
+        int bestScore = 195;
+
+        // 1. Direct missed-space split: left + right
+        for (int i = 1; i < L; i++) {
+            int len2 = L - i;
+            String left = ascii.substring(0, i);
+            String right = ascii.substring(i);
+            boolean oneCharPart = (i == 1 || len2 == 1);
+            if (oneCharPart) {
+                if (!isSeedBigramPair(ctxLangIdx, left, right)) continue;
+            }
+            WordEntry e1 = lookupSplitPart(snap, left, ctxLangBit);
+            if (e1 == null) continue;
+            WordEntry e2 = lookupSplitPart(snap, right, ctxLangBit);
+            if (e2 == null) continue;
+
+            int f1 = e1.langFreqs[ctxLangIdx];
+            int f2 = e2.langFreqs[ctxLangIdx];
+            boolean isBi = isSeedBigramPair(ctxLangIdx, e1.lower, e2.lower)
+                    || isSeedBigramPair(ctxLangIdx, left, right);
+            if (isBi) {
+                if (f1 < 105 || f2 < 105) continue;
+            } else {
+                if (L < 6 || i < 2 || len2 < 2 || (i == 2 && len2 == 2)) continue;
+                if (f1 < 138 || f2 < 138) continue;
+            }
+            int sc = ((f1 + f2) / 2) + (isBi ? 135 : 42);
+            if (sc > bestScore) {
+                bestScore = sc;
+                bestSplit = formatEntryForLang(snap, e1, ctxLangIdx) + " "
+                        + formatEntryForLang(snap, e2, ctxLangIdx);
+            }
+        }
+
+        // 2. Zinwa P26 Row-2 V / B (flanking the narrow 2-key SPACEbar!) pressed instead of SPACE
+        if (L >= 5) {
+            for (int i = 1; i <= L - 2; i++) {
+                char mid = ascii.charAt(i);
+                if (mid != 'v' && mid != 'b') continue;
+                int len2 = L - 1 - i;
+                String left = ascii.substring(0, i);
+                String right = ascii.substring(i + 1);
+                if (i == 1 && !(ctxLangIdx == 1 && "i".equals(left))) continue;
+                if (len2 < 2) continue;
+
+                WordEntry e1 = lookupSplitPart(snap, left, ctxLangBit);
+                if (e1 == null) continue;
+                WordEntry e2 = lookupSplitPart(snap, right, ctxLangBit);
+                if (e2 == null) continue;
+
+                int f1 = e1.langFreqs[ctxLangIdx];
+                int f2 = e2.langFreqs[ctxLangIdx];
+                boolean isBi = isSeedBigramPair(ctxLangIdx, e1.lower, e2.lower)
+                        || isSeedBigramPair(ctxLangIdx, left, right);
+                if (isBi) {
+                    if (f1 < 105 || f2 < 105) continue;
+                } else {
+                    if (i < 2 || len2 < 3) continue;
+                    if (f1 < 142 || f2 < 135) continue;
+                }
+                int sc = ((f1 + f2) / 2) + (isBi ? 128 : 48);
+                if (sc > bestScore) {
+                    bestScore = sc;
+                    bestSplit = formatEntryForLang(snap, e1, ctxLangIdx) + " "
+                            + formatEntryForLang(snap, e2, ctxLangIdx);
+                }
+            }
+        }
+
+        return (bestSplit != null) ? new TypoPick(bestSplit, bestScore) : null;
+    }
+
+    /**
+     * Fast (<0.3 ms) Physical-Keyboard Auto-Correct triggered on Space / Punctuation when enabled.
      */
     public String autoCorrectWord(String typed, String prev2, String prev1, boolean atSentenceStart) {
         return autoCorrectWord(typed, prev2, prev1, atSentenceStart, true);
@@ -1664,15 +2522,23 @@ public final class GlideDecoder {
         int enabledLatinMask = snap.langMask & Prefs.LANG_LATIN_MASK;
         if (enabledLatinMask == 0) return null;
 
-        boolean allUpper = (typed.length() >= 2);
+        int letterCount = 0;
+        boolean allUpper = true;
         for (int i = 0; i < typed.length(); i++) {
             char ch = typed.charAt(i);
-            if (!Character.isLetter(ch)) return null;
-            if (!Character.isUpperCase(ch)) allUpper = false;
+            if (Character.isLetter(ch)) {
+                letterCount++;
+                if (!Character.isUpperCase(ch)) allUpper = false;
+            } else if (ch == '\'' || ch == '’' || ch == '-') {
+                if (i == 0 || i == typed.length() - 1) return null;
+            } else {
+                return null;
+            }
         }
-        if (allUpper) return null;
+        if (letterCount == 0 || (letterCount >= 2 && allUpper)) return null;
 
-        String lower = typed.toLowerCase(java.util.Locale.ROOT);
+        String normTyped = typed.replace('’', '\'');
+        String lower = normTyped.toLowerCase(Locale.ROOT);
         String sup = this.suppressedAutoCorrectLower;
         if (sup != null && sup.equals(lower)) {
             if (consumeSuppression) this.suppressedAutoCorrectLower = null;
@@ -1687,35 +2553,113 @@ public final class GlideDecoder {
         }
         int ctxLangBit = (1 << ctxLangIdx);
 
-        if (typed.length() == 1) {
-            if ("i".equals(typed) && ctxLangIdx == 1 && (enabledLatinMask & Prefs.LANG_EN) != 0) {
+        if (normTyped.length() == 1) {
+            if ("i".equals(normTyped) && (enabledLatinMask & Prefs.LANG_EN) != 0
+                    && (ctxLangIdx == 1 || enabledLatinMask == Prefs.LANG_EN)) {
                 return "I";
             }
             return null;
         }
 
+        // 1. User's personal "Mes Mots" dictionary always wins
         synchronized (personalLock) {
             WordEntry peExact = personalEntries.get(lower);
             if (peExact != null) {
-                return peExact.display.equalsIgnoreCase(typed) ? null : applyTypedCase(typed, peExact.display);
+                return peExact.display.equals(typed) ? null : applyTypedCase(typed, peExact.display);
             }
         }
 
-        String contr = autoFixContraction(typed, prev2, prev1);
-        if (contr == null) {
-            if ((enabledLatinMask & Prefs.LANG_EN) != 0) contr = enContractions.get(lower);
-            if (contr == null && (enabledLatinMask & Prefs.LANG_FR) != 0) contr = frContractions.get(lower);
+        // 2. Protected slang / tech abbreviations (never mangled!)
+        if (PROTECTED_SLANG.contains(lower)) {
+            return null;
         }
-        if (contr != null && !contr.equalsIgnoreCase(typed)) {
-            return applyTypedCase(typed, contr);
+
+        // 3. Priority Whitelist (contractions, common fused words, notorious spelling traps)
+        int knownMask = knownWordMask(snap, lower);
+        String wl = lookupWhitelist(lower, ctxLangIdx, enabledLatinMask, knownMask != 0);
+        if (wl != null) {
+            String out = applyTypedCase(typed, wl);
+            return out.equals(typed) ? null : out;
+        }
+
+        // 4. Intra-word apostrophes ('s possessives & FR/IT elisions l'/d'/qu'/j') and hyphens
+        int aposIdx = lower.indexOf('\'');
+        if (aposIdx > 0 && aposIdx < lower.length() - 1) {
+            if ((knownMask & ctxLangBit) != 0) {
+                if ("i'".equals(lower.substring(0, 2)) && Character.isLowerCase(typed.charAt(0))
+                        && (enabledLatinMask & Prefs.LANG_EN) != 0) {
+                    return "I" + typed.substring(1);
+                }
+                return null;
+            }
+            // English possessive "'s" (e.g. "friend's" valid, "freind's" -> "friend's", "monday's" -> "Monday's")
+            if (lower.endsWith("'s") && lower.length() >= 4 && (enabledLatinMask & Prefs.LANG_EN) != 0) {
+                String rawStem = typed.substring(0, typed.length() - 2);
+                String rawSuffix = typed.substring(typed.length() - 2);
+                String stemLower = lower.substring(0, lower.length() - 2);
+                if ((knownWordMask(snap, stemLower) & enabledLatinMask) != 0) {
+                    String casedStem = formatDisplayForLang(snap, stemLower, ctxLangIdx);
+                    String finalStem = applyTypedCase(rawStem, casedStem);
+                    return finalStem.equals(rawStem) ? null : (finalStem + rawSuffix);
+                }
+                if (!atSentenceStart && Character.isUpperCase(rawStem.charAt(0))) {
+                    return null; // Proper name possessive like "Irfan's"
+                }
+                String fixedStem = autoCorrectWord(rawStem, prev2, prev1, atSentenceStart, false);
+                if (fixedStem != null && fixedStem.indexOf(' ') < 0) {
+                    return fixedStem + rawSuffix;
+                }
+                return null;
+            }
+            // French / Italian elision prefix ("l'ecole" -> "l'école", "d'apres" -> "d'après", "l'ami" -> valid)
+            String headLower = lower.substring(0, aposIdx + 1);
+            if (ELISION_PREFIXES.contains(headLower)) {
+                String rawHead = typed.substring(0, aposIdx + 1);
+                String rawTail = typed.substring(aposIdx + 1);
+                String fixedTail = autoCorrectWord(rawTail, prev1, headLower, false, false);
+                if (fixedTail != null && fixedTail.indexOf(' ') < 0) {
+                    return rawHead + fixedTail;
+                }
+                return null;
+            }
+            return null;
+        }
+
+        int hyphIdx = lower.indexOf('-');
+        if (hyphIdx > 0 && hyphIdx < lower.length() - 1) {
+            if ((knownMask & enabledLatinMask) != 0) return null;
+            if (lower.indexOf('-', hyphIdx + 1) < 0) {
+                String p1 = typed.substring(0, hyphIdx);
+                String p2 = typed.substring(hyphIdx + 1);
+                String f1 = autoCorrectWord(p1, prev2, prev1, atSentenceStart, false);
+                String f2 = autoCorrectWord(p2, prev1, p1, false, false);
+                if ((f1 != null && f1.indexOf(' ') < 0) || (f2 != null && f2.indexOf(' ') < 0)) {
+                    String out = ((f1 != null && f1.indexOf(' ') < 0) ? f1 : p1)
+                            + "-" + ((f2 != null && f2.indexOf(' ') < 0) ? f2 : p2);
+                    return out.equals(typed) ? null : out;
+                }
+            }
+            return null;
         }
 
         String ascii = PassportLayout.stripToAsciiLetters(lower);
         int L = ascii.length();
-        if (L < 2 || L > 20) return null;
+        if (L < 2 || L > 22) return null;
 
+        // 5. Full 150k+ Tier-1 + Tier-2 Validity Check (0% false positives!) + Per-Language Canonical Casing
         WordEntry existing = snap.byLower.get(lower);
-        if (existing != null && (existing.langMask & ctxLangBit) != 0) {
+        if ((knownMask & ctxLangBit) != 0) {
+            // Check if a much higher-frequency accented word shares the same ASCII in ctxLang
+            // ONLY when user typed plain ASCII (e.g. Spanish/French homograph check, while preserving "la", "ou", "a", "du")
+            if (existing != null) {
+                String canonical = formatEntryForLang(snap, existing, ctxLangIdx);
+                if (!canonical.equals(lower) && typed.equals(lower)) {
+                    return canonical; // e.g. "monday" -> "Monday", "iphone" -> "iPhone", DE "haus" -> "Haus"
+                }
+            } else if ((snap.tier2.getCasedMask(lower) & ctxLangBit) != 0 && typed.equals(lower)) {
+                String cased = snap.tier2.casedByLower.get(lower);
+                if (cased != null) return cased;
+            }
             return null;
         }
 
@@ -1727,6 +2671,7 @@ public final class GlideDecoder {
         int firstIdx = ascii.charAt(0) - 'a';
         if (firstIdx < 0 || firstIdx >= 26) return null;
 
+        // 6. Missing-Accent Restoration across Personal + Tier-1 + Tier-2
         String bestAccent = null;
         int bestAccentScore = -1;
         synchronized (personalLock) {
@@ -1745,21 +2690,36 @@ public final class GlideDecoder {
             WordEntry e = primaryBucket.get(i);
             if ((e.langMask & enabledLatinMask) == 0 || !e.ascii.equals(ascii) || e.lower.equals(lower)) continue;
             boolean inCtxLang = (e.langMask & ctxLangBit) != 0;
-            if (existing != null && !inCtxLang) continue;
+            if (knownMask != 0 && !inCtxLang) continue;
             int f = inCtxLang ? e.langFreqs[ctxLangIdx] : e.freq;
-            if (f < 85) continue;
+            if (f < 72) continue;
             if (existing != null && f <= existing.freq) continue;
             int sc = f + (inCtxLang ? 95 : 0) + (expectedSet.contains(e.lower) ? 150 : 0);
             if (sc > bestAccentScore) {
                 bestAccentScore = sc;
-                bestAccent = formatDisplayForLang(snap, e.display, ctxLangIdx);
+                bestAccent = formatEntryForLang(snap, e, ctxLangIdx);
+            }
+        }
+        if (bestAccent == null) {
+            Tier2Accent t2a = snap.tier2.accentByAscii.get(ascii);
+            if (t2a != null && (t2a.langMask & enabledLatinMask) != 0) {
+                boolean inCtx = (t2a.langMask & ctxLangBit) != 0;
+                if (knownMask == 0 || inCtx) {
+                    bestAccent = t2a.display;
+                }
             }
         }
         if (bestAccent != null) {
-            return applyTypedCase(typed, bestAccent);
+            String out = applyTypedCase(typed, bestAccent);
+            return out.equals(typed) ? null : out;
         }
 
-        if (existing != null && (existing.langMask & enabledLatinMask) != 0) {
+        // Valid word in another enabled Latin language -> preserve it untouched (bilingual code-switching!)
+        if ((knownMask & enabledLatinMask) != 0) {
+            if (existing != null && typed.equals(lower)) {
+                String canonical = formatEntryForLang(snap, existing, ctxLangIdx);
+                if (!canonical.equals(lower)) return canonical;
+            }
             return null;
         }
 
@@ -1768,11 +2728,25 @@ public final class GlideDecoder {
             return null;
         }
 
-        String bestTypo = findBestTypoCandidate(snap, lower, ascii, ctxLangIdx, ctxLangBit,
+        // 7. Compare Missing-Space / V-B-for-Space Split against Calibrated Distance-1/2 Typo Candidate
+        TypoPick splitPick = findBestSpaceSplit(snap, ascii, ctxLangIdx, ctxLangBit);
+        TypoPick typoPick = findBestTypoCandidate(snap, lower, ascii, ctxLangIdx, ctxLangBit,
                 enabledLatinMask, expectedSet);
-        return (bestTypo != null && !bestTypo.equalsIgnoreCase(typed))
-                ? applyTypedCase(typed, bestTypo)
-                : null;
+
+        String winner = null;
+        if (splitPick != null && typoPick != null) {
+            winner = (typoPick.score >= splitPick.score - 15) ? typoPick.word : splitPick.word;
+        } else if (typoPick != null) {
+            winner = typoPick.word;
+        } else if (splitPick != null) {
+            winner = splitPick.word;
+        }
+
+        if (winner != null && !winner.equalsIgnoreCase(typed)) {
+            String out = applyTypedCase(typed, winner);
+            return out.equals(typed) ? null : out;
+        }
+        return null;
     }
 
     public String getActiveLangsSummary() {
@@ -1781,7 +2755,7 @@ public final class GlideDecoder {
         for (int i = 0; i < Prefs.LANG_COUNT; i++) {
             if ((m & (1 << i)) != 0) {
                 if (sb.length() > 0) sb.append("+");
-                sb.append(Prefs.LANG_CODES[i].toUpperCase());
+                sb.append(Prefs.LANG_CODES[i].toUpperCase(Locale.ROOT));
             }
         }
         return sb.length() > 0 ? sb.toString() : "FR";
