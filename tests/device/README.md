@@ -64,7 +64,7 @@ adb -s "$SERIAL" uninstall local.p26.benchmark
 
 Le résultat WORDS donne le nombre de tracés synthétiques et les réussites au premier choix ou parmi les trois candidats. Six mots par langue latine active sont tracés deux fois, avec et sans décalages. Chaque lancement mesure un processus neuf, avec 60 passages de chauffe et 200 mesures du même tracé de 10 points. Vérifier la présence de `SWIPE` et du code final `-1` dans chaque sortie.
 
-## Extension v3.7.1
+## Comparaison v3.7.1 et v3.7.2
 
 Le banc de frappe comprend 1 500 essais. Les quatre séries TR, DE, ES et IT utilisent chacune 300 variantes générées, avec une pause demandée de 8 ms par touche. La série d’édition contient une vérification de « merci abi a demain ». Les séries FR et FR + EN conservent leurs temporisations longues pour les essais de la touche Entrée.
 
@@ -72,7 +72,7 @@ Pour comparer les deux versions de Swipe, conserver les sorties de chaque versio
 
 ```bash
 bench="$(mktemp -d)"
-for version in 370 371; do
+for version in 371 372; do
     bash tests/device/bench/build.sh "$APKS/$version.apk" "$bench"
     adb -s "$SERIAL" install -t -r --no-incremental "$bench/benchmark.apk"
     for mask in 1 3 63 511 2 4 8 16 32 64 128 256; do
@@ -85,4 +85,34 @@ python3 tests/device/bench/report.py "$bench"
 
 Pour chaque langue seule, SAMPLE donne les résultats sur 600 entrées tirées de manière reproductible parmi les 20 000 premières, limitées aux séquences de 3 à 12 lettres. Chaque mot suit les centres des touches puis une variante avec perturbation. Les lectures explicites des dictionnaires fournissent les positions pour les trois langues asiatiques. Les dictionnaires servent ici de source des trajectoires idéales. Cette mesure favorise les mots connus du moteur et ne mesure pas la reconnaissance de gestes spontanés. Les indicateurs path50 et path95 portent sur ces parcours variés. Les temps p50_ms et p95_ms utilisent le tracé fixe historique.
 
-Pour la v3.7.1, le banc active et désactive la présélection native sur 2 500 tracés aléatoires par masque puis compare les listes ordonnées. Un écart, l’absence de la bibliothèque ou un nombre insuffisant de résultats non vides fait échouer la série.
+Pour les deux versions, le banc active et désactive la présélection native sur 2 500 tracés aléatoires par masque puis compare les listes ordonnées. Un écart, l’absence de la bibliothèque ou un nombre insuffisant de résultats non vides fait échouer la série.
+
+Le répertoire de mesure intègre les premières entrées des dictionnaires sources comme données de test sous des noms distincts. Le DEX exécuté et les index de production viennent de l’APK signé. En v3.7.2, `early_ms` mesure le temps depuis la demande de chargement du décodeur jusqu’au retour de la première liste après « je ». Le masque de langues change, la requête reste fixe. Ce temps exclut le lancement du processus et le dessin de la barre. `load_ms` inclut les dictionnaires, le Swipe et les lectures. Un argument `-e quick 1` limite le banc au démarrage. Sur un ancien DEX, `early_ms=0` indique l’absence de ce signal.
+
+## Vérification des mises à jour hors ligne
+
+Le banc utilise un paquet de test distinct sans permission réseau ni droit d’installation. Il génère deux clés temporaires et plusieurs APK fictifs. Il teste le tri des versions, les métadonnées, les redirections autorisées, les erreurs de taille, d’empreinte, de signature, de paquet et de version ainsi que l’annulation et le nettoyage du cache. Définir `SERIAL` pour un téléphone de test ou un émulateur Android 15.
+
+```bash
+out="$(mktemp -d)"
+bash tests/device/updates/build.sh "$out"
+adb -s "$SERIAL" install -t --no-incremental "$out/updates.apk"
+adb -s "$SERIAL" shell am instrument -w -r local.p26.updates/com.zinwa.p26touch.UpdateTests
+adb -s "$SERIAL" uninstall local.p26.updates
+```
+
+Le résultat attendu est `PASS 29 updater checks` avec le code final `-1`. Pour le parcours complet, utiliser un émulateur isolé et une compilation de test portant un numéro et un code de version inférieurs à ceux de la publication stable. La signature doit être identique. Vérifier le report, le retour par le bouton **Mises à jour**, le téléchargement, le refus et la confirmation de l’installation Android. Comparer ensuite l’empreinte du paquet installé avec celle de la publication. Ne pas distribuer cette compilation de test.
+
+## Latence des prédictions sur le DEX de production
+
+La commande suivante utilise les fichiers `eval_*.tsv` décrits dans [la préparation des données](../models-v372.md). Le troisième argument du script les place uniquement dans le paquet temporaire. Le test sans permission exécute la méthode de prédiction du DEX de production, avec l’historique et sans les groupes de mots. Les durées excluent la création des lignes de test, le dessin de la barre et la lecture dans l’éditeur. Les compteurs de réussite doivent être identiques à ceux de la JVM sur le même lot.
+
+```bash
+bench="$(mktemp -d)"
+bash tests/device/bench/build.sh dist/P26TouchSuite.apk "$bench" "$DATA"
+adb -s "$SERIAL" install -t --no-incremental "$bench/benchmark.apk"
+for mask in 1 2 4 8 16 32 64 128 256; do
+    adb -s "$SERIAL" shell am instrument -w -r -e predictions 1 -e mask "$mask" local.p26.benchmark/.Measure
+done
+adb -s "$SERIAL" uninstall local.p26.benchmark
+```

@@ -68,6 +68,9 @@ public final class HudCandidateView extends View {
     private final Path trailPath = new Path();
     private final RectF tmpRect = new RectF();
 
+    private String[] pressedWords;
+    private int pressedAlternate;
+    private String pressedWord;
     private String alternateWord;
     private int alternateColumn=-1;
     private String[] candidates = {"", "", ""};
@@ -284,6 +287,7 @@ public final class HudCandidateView extends View {
             alternateWord=applyCase(picks.alternate);
         }
         if (list == null || list.isEmpty()) {
+            pressedWords=null;
             candidates = new String[]{"", "", ""};
         } else if (list.size() == 1) {
             candidates = new String[]{"", applyCase(list.get(0)), ""};
@@ -619,10 +623,12 @@ public final class HudCandidateView extends View {
                 textPaint.setColor(0xFFCBD5E1);
                 textPaint.setTextSize(13.8f * dp);
             }
-            String word = candidates[i] != null ? candidates[i] : "";
+            String word = pressedWords==null?getCandidateAt(i):pressedWords[i];
+            int slot=pressedWords==null?alternateColumn:pressedAlternate;
+            String alt=pressedWords==null?alternateWord:pressedWord;
             if (!word.isEmpty()) {
                 canvas.drawText(ellipsize(word, 13), tmpRect.centerX(), h * 0.60f, textPaint);
-                canvas.drawText(i==alternateColumn ? "↑   ⏱ "+ellipsize(alternateWord,10) : "↑",
+                canvas.drawText(i==slot ? "↑   ⏱ "+ellipsize(alt,10) : "↑",
                         tmpRect.centerX(), 10.5f * dp, subTextPaint);
             }
         }
@@ -664,6 +670,17 @@ public final class HudCandidateView extends View {
         int predH = contentH - dStripH;
 
         int action = event.getActionMasked();
+        // Pin the displayed words while a finger is down. Resolve the same
+        // alternate even if a background dictionary finishes in the meantime.
+        String[] pinned=pressedWords;
+        if(action==MotionEvent.ACTION_DOWN) {
+            pressedWords=!symbolsMode && y<predH ? candidates : null;
+            pressedAlternate=alternateColumn;
+            pressedWord=alternateWord;
+        } else if(action==MotionEvent.ACTION_CANCEL || action==MotionEvent.ACTION_UP) {
+            pressedWords=null;
+            invalidate();
+        }
 
         // Handle touch on the bottom aligned 1..0 strip (short tap = digit, long press = symbol!)
         if (!symbolsMode && dStripH > 0 && y >= predH && y <= contentH) {
@@ -759,7 +776,8 @@ public final class HudCandidateView extends View {
                 return true;
             }
             boolean held=event.getEventTime()-event.getDownTime()>=android.view.ViewConfiguration.getLongPressTimeout();
-            String word=held && col==alternateColumn ? alternateWord : getCandidateAt(col);
+            if(pinned==null)return true;
+            String word=held && col==pressedAlternate ? pressedWord : pinned[col];
             if (!word.isEmpty()) listener.onPickPrediction(col, word);
         }
         return true;

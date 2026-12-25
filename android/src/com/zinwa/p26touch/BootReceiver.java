@@ -16,6 +16,10 @@ public final class BootReceiver extends BroadcastReceiver {
         if (Intent.ACTION_USER_UNLOCKED.equals(action)) {
             GlideDecoder.get(context).onUserUnlocked(context);
         }
+        if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(action) && Prefs.isUserUnlocked(context)) {
+            // Drop the installed APK even when automatic release checks are disabled.
+            UpdateRelease.clean(context, null);
+        }
         final PendingResult pr = goAsync();
         DaemonLauncher.ensureRunningAsync(context, pr::finish);
     }

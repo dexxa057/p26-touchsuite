@@ -16,19 +16,21 @@ def read(folder,version,mask):
     assert values[0][0]==12*min(6,mask.bit_count())
     assert len(values)==1+(mask.bit_count()==1)
     if mask.bit_count()==1: assert values[1][0]==1200
-    if version==371:
+    if version>=372:
+        assert 0<int(row['early_ms'])<=int(row['load_ms'])
+    if version>=371:
         assert ' exact=2500 ' in line and 'Java_p50=' in line
     return row,values
 
 
-def report(folder):
-    totals={370:[0]*3,371:[0]*3}
+def report(folder,previous=371,current=372):
+    totals={previous:[0]*3,current:[0]*3}
     for mask,label in MASKS.items():
-        a,old=read(folder,370,mask)
-        b,new=read(folder,371,mask)
+        a,old=read(folder,previous,mask)
+        b,new=read(folder,current,mask)
         assert a['core']==b['core']
         if mask.bit_count()==1:
-            for v,rows in ((370,old),(371,new)):
+            for v,rows in ((previous,old),(current,new)):
                 for j,n in enumerate(rows[1]): totals[v][j]+=n
         print(label,a['load_ms'],b['load_ms'],a['p50_ms'],b['p50_ms'],b['p95_ms'],old[-1],new[-1])
         if old!=new: print('Changed recognition counts',label,old,new)
@@ -36,4 +38,6 @@ def report(folder):
 
 
 if __name__=='__main__':
-    report(Path(sys.argv[1]))
+    folder=Path(sys.argv[1])
+    if (folder/'372-1.txt').is_file(): report(folder)
+    else: report(folder,370,371)

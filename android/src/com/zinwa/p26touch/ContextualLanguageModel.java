@@ -44,6 +44,14 @@ public final class ContextualLanguageModel {
         if(ctx==null) return EMPTY;
         try {
             ContextualLanguageModel m=new ContextualLanguageModel();
+            if(asset.startsWith("lm_")) {
+                m.supplement=NextRanker.Index.load(ctx,asset.substring(3,5));
+                if(m.supplement!=null) {
+                    m.pairs=m.supplement.pairs;
+                    m.contexts=m.supplement.n;
+                    return m;
+                }
+            }
             ByteBuffer b=m.data=ModelData.open(ctx,asset);
             for(byte v:MAGIC) if(b.get()!=v) return EMPTY;
             int n=b.getInt(), c=m.contexts=b.getInt(), e=m.pairs=b.getInt();
@@ -69,7 +77,7 @@ public final class ContextualLanguageModel {
             m.edges=m.followers+4*sum;
             m.probabilities=m.edges+8*e;
             if(m.probabilities+e!=b.limit()) return EMPTY;
-            if(asset.startsWith("lm_")) m.supplement=NextRanker.Index.load(ctx,asset.substring(3,5));
+
             return m;
         } catch(Exception e) { return EMPTY; }
     }
@@ -104,6 +112,10 @@ public final class ContextualLanguageModel {
     /** Appends up to maxAdd statistical/curated next-word continuations for ctxNorm into out. */
     public void appendContinuations(int langIdx, String ctxNorm, Set<String> out, int maxAdd) {
         if (contexts == 0 || ctxNorm == null || ctxNorm.isEmpty() || langIdx < 0 || langIdx >= Prefs.LANG_COUNT) return;
+        if(supplement!=null) {
+            supplement.append(ctxNorm,out,maxAdd);
+            return;
+        }
         int idx = ModelData.find(data,keys,contexts, makeCtxKey(langIdx, ctxNorm));
         if (idx < 0) return;
         int off = offsets[idx];
@@ -124,6 +136,12 @@ public final class ContextualLanguageModel {
         if (pairs == 0 || prev1Norm == null || prev1Norm.isEmpty()
                 || candLower == null || candLower.isEmpty() || langIdx < 0 || langIdx >= Prefs.LANG_COUNT) {
             return 0;
+        }
+        if(supplement!=null) {
+            int bi=supplement.prob(prev1Norm,candLower);
+            if(prev2Norm==null || prev2Norm.isEmpty())return bi;
+            int tri=supplement.prob(prev2Norm+" "+prev1Norm,candLower);
+            return tri==0 ? bi : Math.max(bi,Math.min(255,tri+25));
         }
         int best = 0;
         if (prev2Norm != null && !prev2Norm.isEmpty()) {

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_title">Güncellemeler</string>
+    <string name="update_auto">Uygulama açıldığında GitHub üzerinden kontrol et</string>
+    <string name="update_info">GitHub hesabı olmadan kararlı sürümleri ara. Yazdıkların cihazda kalır.</string>
+    <string name="update_check">Kontrol et</string>
+    <string name="update_checking">Güncellemeler kontrol ediliyor…</string>
+    <string name="update_current">P26 TouchSuite güncel.</string>
+    <string name="update_unavailable">Kontrol edilemedi. Daha sonra tekrar dene.</string>
+    <string name="update_offer">P26 TouchSuite v%1$s hazır (%2$s). Android kurulum için onay isteyecek.</string>
+    <string name="update_download">İndir</string>
+    <string name="update_later">Daha sonra</string>
+    <string name="update_progress">v%1$s indiriliyor · %2$d%%</string>
+    <string name="update_failed">İndirme kesildi. Bağlantını ve boş alanı kontrol et.</string>
+    <string name="update_invalid">Dosya doğrulanamadı. Kurulum yapılmadı.</string>
+    <string name="update_ready">%1$s sürümü doğrulandı. Android yükleyicisi açılsın mı?</string>
+    <string name="update_install">Yükle</string>
+    <string name="update_permission">%1$s sürümü doğrulandı. Android ayarlarında P26 TouchSuite için uygulama yükleme izni ver, ardından güncellemeyi onaylamak için geri dön.</string>
+    <string name="update_settings">Ayarlar</string>
+    <string name="update_blocked">Android, yükleyiciyi veya ayarları açamadı.</string>
+</resources>

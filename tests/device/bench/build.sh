@@ -10,6 +10,8 @@ export PATH="$JAVA_HOME/bin:$PATH"
 sdk="${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}"
 bt="$sdk/build-tools/35.0.0"
 lib="$sdk/platforms/android-35/android.jar"
+eval_dir=""
+if [[ -n "${3:-}" ]]; then eval_dir="$(cd "$3" && pwd)"; fi
 mkdir -p "$out"
 cd "$out"
 tmp="$(mktemp -d "$PWD/bench.XXXXXXXX")"
@@ -21,12 +23,20 @@ cd "$tmp"
 mkdir gen classes
 "$bt/apksigner" verify "$apk"
 unzip -q "$apk" 'assets/*' -x 'assets/p26-touchd'
+for f in "$root"/android/assets/dict_*.tsv; do
+    head -n 20000 "$f" > "assets/sample_$(basename "$f")"
+done
 "$bt/aapt2" compile --dir "$root/android/res" -o res.zip
 "$bt/aapt2" link -0 bin -0 idx -I "$lib" --manifest "$root/android/AndroidManifest.xml" --java gen -o api.apk res.zip
-# Compile against the current Java signatures. Only Measure goes into the benchmark DEX.
-javac --release 11 -encoding UTF-8 -cp "$lib" -d classes "$src/Measure.java" \
+if [[ -n "$eval_dir" ]]; then
+    for lang in fr en tr de es it zh ko ja; do
+        cp "$eval_dir/eval_$lang.tsv" assets/
+    done
+fi
+# Compile against the current Java signatures. Only the test drivers go into the benchmark DEX.
+javac --release 11 -encoding UTF-8 -cp "$lib" -d classes "$src/Measure.java" "$src/PredictionTrials.java" \
     "$root"/android/src/com/zinwa/p26touch/*.java gen/com/zinwa/p26touch/R.java
-"$bt/d8" --min-api 33 --lib "$lib" --classpath classes --output . classes/local/p26/benchmark/Measure.class
+"$bt/d8" --min-api 33 --lib "$lib" --classpath classes --output . classes/local/p26/benchmark/Measure.class classes/com/zinwa/p26touch/PredictionTrials.class
 "$bt/aapt2" link -0 bin -0 idx -I "$lib" --manifest "$src/AndroidManifest.xml" -A assets -o tmp.apk
 unzip -p "$apk" classes.dex > classes2.dex
 zip -q tmp.apk classes.dex classes2.dex

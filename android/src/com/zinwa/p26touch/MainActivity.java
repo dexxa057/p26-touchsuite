@@ -37,6 +37,7 @@ import java.util.List;
  *   - Toggles for Accent Joystick, SpeedKeys, Y<->Z, Edge-Back, Auto-Contractions & Dictionary learning
  */
 public final class MainActivity extends Activity implements IpcClient.Listener {
+    private AppUpdates updates;
     private TextView statusBadge;
     private RadarView radarView;
     private final Button[] layoutBtns = new Button[3];
@@ -65,6 +66,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        updates = new AppUpdates(this);
         dp = getResources().getDisplayMetrics().density;
         IpcClient.get().init(this);
         GlideDecoder.get(this).onUserUnlocked(this);
@@ -108,7 +110,11 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(this);
-        title.setText("P26 TouchSuite v3.7.1");
+        try {
+            title.setText("P26 TouchSuite v" + UpdateRelease.installed(this).versionName);
+        } catch (PackageManager.NameNotFoundException e) {
+            title.setText(R.string.app_name);
+        }
         title.setTextColor(0xFFF8FAFC);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
@@ -119,7 +125,12 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
         subTitle.setTextColor(0xFF94A3B8);
         subTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         titleCol.addView(subTitle);
-        headerRow.addView(titleCol);
+        headerRow.addView(titleCol, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        Button checkUpdates = actionButton(getString(R.string.update_title), 0xFF151C28, 0xFF34465E,
+                v -> updates.open());
+        checkUpdates.setMaxWidth(dpInt(116));
+        headerRow.addView(checkUpdates);
         root.addView(headerRow);
 
         statusBadge = new TextView(this);
@@ -685,13 +696,21 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
         IpcClient.get().addListener(this);
         Prefs.pushToDaemon(this, true);
         updateLearnedButtonLabel();
+        updates.resume();
     }
 
     @Override
     protected void onPause() {
+        updates.pause();
         Prefs.pushToDaemon(this, false);
         IpcClient.get().removeListener(this);
         super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        updates.destroy();
+        super.onDestroy();
     }
 
     @Override

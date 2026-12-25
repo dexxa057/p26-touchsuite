@@ -601,12 +601,14 @@ public final class P26InputMethodService extends InputMethodService
             String[] parts = word.trim().split("\\s+");
             String p2 = (ctx != null && !ctx.atSentenceStart) ? ctx.prev2 : "";
             String p1 = (ctx != null && !ctx.atSentenceStart) ? ctx.prev1 : "";
+            String history=ctx==null || ctx.atSentenceStart ? "" : ctx.history;
             for (String part : parts) {
                 if (part.isEmpty()) continue;
                 decoder.recordTypedWord(this, part);
                 if (!p1.isEmpty()) {
-                    decoder.recordWordTransition(this, p2, p1, part);
+                    decoder.recordWordTransition(this, p2, p1, part, history);
                 }
+                history=history.isEmpty()?p1+" "+part:history+" "+part;
                 p2 = p1;
                 p1 = part;
             }
@@ -614,7 +616,7 @@ public final class P26InputMethodService extends InputMethodService
         }
         decoder.recordTypedWord(this, word);
         if (ctx != null && !ctx.atSentenceStart) {
-            decoder.recordWordTransition(this, ctx.prev2, ctx.prev1, word);
+            decoder.recordWordTransition(this, ctx.prev2, ctx.prev1, word,ctx.history);
         }
     }
 
@@ -1833,10 +1835,11 @@ public final class P26InputMethodService extends InputMethodService
         hangulComposer.reset();
         if(confirmSwipe && adaptive()) decoder.confirmTrace(this,word,traceStartX,traceStartY,traceRight);
         if(!replaced.isEmpty()) confirmMotor(replaced,word);
-        if(replaced.isEmpty() && !lastInsertWasAutoGlide && word.indexOf(' ')>0 && transformsAllowed) {
+        if(replaced.isEmpty() && !lastInsertWasAutoGlide &&
+                (word.indexOf(' ')>0 || (!addSpace && word.length()>1)) && transformsAllowed) {
             lastAutoCorrectedCommitted=word+(addSpace ? " " : "");
             lastAutoCorrectedRaw="";
-            undoAnchor=ctx.prev1.isEmpty() ? "" : ctx.prev1+" ";
+            undoAnchor=ctx.prev1.isEmpty() ? "" : ctx.prev1+(addSpace ? " " : "");
             lastRefusalKey=mayLearn() ? GlideDecoder.refusalKey(ctx.prev1,"",word) : null;
             learnAfterEdit=ctx;
             learnTarget=word;
@@ -2016,7 +2019,15 @@ public final class P26InputMethodService extends InputMethodService
                 if (CjkEngine.isHanzi(prevCp) || CjkEngine.isKana(prevCp)) {
                     String twoChar = before.subSequence(end - p1CharLen - Character.charCount(prevCp), end).toString();
                     String oneChar = before.subSequence(end - p1CharLen, end).toString();
-                    return new SentenceCtx(oneChar, twoChar, false, false, false);
+                    SentenceCtx result=new SentenceCtx(oneChar,twoChar,false,false,false);
+                    int start=end;
+                    for(int i=0;i<14 && start>0;i++) {
+                        int cp=Character.codePointBefore(before,start);
+                        if(!CjkEngine.isHanzi(cp) && !CjkEngine.isKana(cp))break;
+                        start-=Character.charCount(cp);
+                    }
+                    result.history=before.subSequence(start,end).toString();
+                    return result;
                 }
             }
             return new SentenceCtx("", before.subSequence(end - p1CharLen, end).toString(), false, false, false);
@@ -2086,7 +2097,7 @@ public final class P26InputMethodService extends InputMethodService
         } else {
             hudView.setAutoCorrectArmed(false);
             List<String> next = decoder.predictNextWords(ctx.prev2,ctx.prev1,ctx.atSentenceStart,
-                    ctx.history,Prefs.getPhrases(this));
+                    ctx.history,Prefs.getPhrases(this),mayLearn());
             if(next instanceof NextRanker.Picks && mayLearn() && decoder.hasRefusals()) {
                 NextRanker.Picks words=(NextRanker.Picks)next;
                 if(decoder.refusalPenalty(GlideDecoder.refusalKey(ctx.prev1,"",words.get(words.slot)))>0) {

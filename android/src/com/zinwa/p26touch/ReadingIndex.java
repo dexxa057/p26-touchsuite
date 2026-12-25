@@ -4,7 +4,8 @@ import java.util.*;
 
 /** Segment a complete reading, keeping the best path to each boundary. */
 final class ReadingIndex {
-    private final Map<String,List<GlideDecoder.WordEntry>> readings = new HashMap<>();
+    private final int[] heads, next;
+    private final GlideDecoder.WordEntry[] entries;
     private static final Map<String,String> KANA = Map.ofEntries(
             Map.entry("ha","は"),Map.entry("wa","は"),Map.entry("ni","に"),Map.entry("wo","を"),
             Map.entry("ga","が"),Map.entry("de","で"),Map.entry("mo","も"),Map.entry("no","の"),
@@ -22,9 +23,18 @@ final class ReadingIndex {
     }
 
     ReadingIndex(List<GlideDecoder.WordEntry> words) {
-        for(GlideDecoder.WordEntry w:words) {
-            if ((w.langMask & (Prefs.LANG_ZH|Prefs.LANG_JA))==0) continue;
-            readings.computeIfAbsent(w.ascii,k->new ArrayList<>(1)).add(w);
+        int n=0;
+        for(GlideDecoder.WordEntry w:words) if((w.langMask&(Prefs.LANG_ZH|Prefs.LANG_JA))!=0)n++;
+        heads=new int[2*Integer.highestOneBit(Math.max(1,n))];
+        next=new int[n+1];
+        entries=new GlideDecoder.WordEntry[n+1];
+        for(int i=words.size()-1;i>=0 && n>0;i--) {
+            GlideDecoder.WordEntry w=words.get(i);
+            if((w.langMask&(Prefs.LANG_ZH|Prefs.LANG_JA))==0) continue;
+            int bucket=w.ascii.hashCode()&(heads.length-1);
+            entries[n]=w;
+            next[n]=heads[bucket];
+            heads[bucket]=n--;
         }
     }
 
@@ -47,9 +57,10 @@ final class ReadingIndex {
                 String segment=key.substring(i,j);
                 String pick=forms.get(segment);
                 int score=pick==null ? Integer.MIN_VALUE : 242+transition(model,lang,context,pick);
-                for(GlideDecoder.WordEntry e:readings.getOrDefault(segment,Collections.emptyList())) {
-                    if((e.langMask & (1<<lang))==0) continue;
-                    int candidate=e.langFreqs[lang]+transition(model,lang,context,e.display);
+                for(int k=heads[segment.hashCode()&(heads.length-1)];k!=0;k=next[k]) {
+                    GlideDecoder.WordEntry e=entries[k];
+                    if((e.langMask & (1<<lang))==0 || !e.ascii.equals(segment)) continue;
+                    int candidate=e.freqIn(lang)+transition(model,lang,context,e.display);
                     if(candidate>score) { pick=e.display; score=candidate; }
                 }
                 if(pick==null) continue;
@@ -63,13 +74,40 @@ final class ReadingIndex {
         return result[key.length()];
     }
 
+    static String continuation(String text,int lang,GlideDecoder.WordMap words,NextRanker.Index index) {
+        String previous="",last="";
+        for(int i=0;i<text.length();) {
+            int end=Math.min(text.length(),i+7);
+            while(end>i+1) {
+                GlideDecoder.WordEntry word=words.get(text.substring(i,end));
+                if(word!=null && (word.langMask&(1<<lang))!=0) break;
+                end--;
+            }
+            previous=last;
+            last=text.substring(i,end);
+            i=end;
+        }
+        String pair=previous.isEmpty()?null:index.lexical(previous+" "+last);
+        return pair!=null?pair:index.lexical(last);
+    }
+
+    private static final String[] ABILITY={"있어","있다","있어요","있습니다","있을까요","없어","없다","없어요","없습니다"};
     static String korean(String text) {
         if(text.length()<3) return null;
-        for(String suffix:new String[]{"할수있어요","할수있다","할수없다","갈수있어","할수있어","할수있습니다","갈수있어요","볼수있어","할수없어요","갈수없다","갈수있다"}) {
-            if(text.endsWith(suffix)) {
-                int i=text.length()-suffix.length()+1;
-                return text.substring(0,i)+" 수 "+text.substring(i+1);
-            }
+        for(String suffix:ABILITY) {
+            int i=text.length()-suffix.length()-1;
+            if(i<1 || text.charAt(i)!='수' || !text.endsWith(suffix)) continue;
+            char verb=text.charAt(i-1);
+            if(verb>='가' && verb<='힣' && (verb-'가')%28==8)
+                return text.substring(0,i)+" 수 "+suffix;
+        }
+        if(text.endsWith("로")) {
+            int boundary=text.length()-(text.endsWith("으로")?2:1);
+            int c=text.charAt(boundary-1)-'가';
+            if(c<0 || c>'힣'-'가')return null;
+            boolean needsEu=c%28!=0 && c%28!=8;
+            if(needsEu!=text.endsWith("으로")) return text.substring(0,boundary)+(needsEu?"으로":"로");
+            return null;
         }
         if(text.equals("잘지내세요")) return "잘 지내세요";
         if(text.equals("안녕하세요여러분")) return "안녕하세요 여러분";

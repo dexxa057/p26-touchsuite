@@ -13,10 +13,13 @@ import java.util.Locale;
 
 public final class Measure extends Instrumentation {
     private int mask;
+    private boolean quick,predictions;
 
     public void onCreate(Bundle args) {
         super.onCreate(args);
         mask = Integer.parseInt(args.getString("mask","1"));
+        predictions = "1".equals(args.getString("predictions"));
+        quick = "1".equals(args.getString("quick"));
         start();
     }
 
@@ -29,7 +32,7 @@ public final class Measure extends Instrumentation {
         java.util.List<String> entries=new java.util.ArrayList<>();
         if(sweep) {
             int lang=Integer.numberOfTrailingZeros(mask);
-            String name="dict_"+Prefs.LANG_CODES[lang]+".tsv";
+            String name="sample_dict_"+Prefs.LANG_CODES[lang]+".tsv";
             try(java.io.BufferedReader reader=new java.io.BufferedReader(new java.io.InputStreamReader(
                     getTargetContext().getAssets().open(name),java.nio.charset.StandardCharsets.UTF_8))) {
                 for(int i=0;i<20000;i++) {
@@ -139,10 +142,28 @@ public final class Measure extends Instrumentation {
             Prefs.setEnabledLangsMask(c, mask);
             long start = SystemClock.elapsedRealtime();
             GlideDecoder d = GlideDecoder.get(c);
+            long early=0;
+            try {
+                while (!d.areSuggestionsReady() && SystemClock.elapsedRealtime()-start<60000) SystemClock.sleep(1);
+                if (d.predictNextWords("", "je",false).isEmpty()) throw new AssertionError("Missing early prediction");
+                early=SystemClock.elapsedRealtime()-start;
+            } catch (NoSuchMethodError previous) {
+                // Older release DEX files only expose full dictionary readiness.
+            }
             while (!d.isReady() && SystemClock.elapsedRealtime()-start < 60000) SystemClock.sleep(10);
             if (!d.isReady() || d.getCoreIndexedWordCount() < (mask>=64 && mask<511 ? 18000 : 30000))
                 throw new AssertionError("Dictionary not ready");
             long load = SystemClock.elapsedRealtime()-start;
+            if(predictions) {
+                result.putString("stream",com.zinwa.p26touch.PredictionTrials.run(c,d,mask));
+                finish(Activity.RESULT_OK,result);
+                return;
+            }
+            if(quick) {
+                result.putString("stream","START mask="+mask+" early_ms="+early+" load_ms="+load+"\n");
+                finish(Activity.RESULT_OK,result);
+                return;
+            }
             float[] x = {.15f,.1f,.05f,.24f,.45f,.68f,.85f,.72f,.55f,.45f};
             float[] y = {.14f,.14f,.14f,.14f,.14f,.14f,.14f,.095f,.05f,.05f};
             long[] times = new long[200];
@@ -158,8 +179,8 @@ public final class Measure extends Instrumentation {
             Arrays.sort(times);
             if (hits==0) throw new AssertionError("Empty result");
             result.putString("stream", String.format(Locale.ROOT,
-                    "SWIPE mask=%d core=%d load_ms=%d candidates=%d p50_ms=%.3f p95_ms=%.3f p99_ms=%.3f%s\n",
-                    mask,d.getCoreIndexedWordCount(),load,hits,times[99]/1e6,times[189]/1e6,times[197]/1e6,wordTrials(d,false)+(Integer.bitCount(mask)==1 ? wordTrials(d,true) : "")+" heapMiB="+
+                    "SWIPE mask=%d core=%d early_ms=%d load_ms=%d candidates=%d p50_ms=%.3f p95_ms=%.3f p99_ms=%.3f%s\n",
+                    mask,d.getCoreIndexedWordCount(),early,load,hits,times[99]/1e6,times[189]/1e6,times[197]/1e6,wordTrials(d,false)+(Integer.bitCount(mask)==1 ? wordTrials(d,true) : "")+" heapMiB="+
                     ((Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())>>20)+compare(d,x,y)));
             rc = Activity.RESULT_OK;
         } catch (Throwable e) {

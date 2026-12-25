@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_title">업데이트</string>
+    <string name="update_auto">앱을 열 때 GitHub에서 업데이트 확인</string>
+    <string name="update_info">GitHub 계정 없이 안정 버전을 확인합니다. 입력 내용은 기기에만 저장됩니다.</string>
+    <string name="update_check">지금 확인</string>
+    <string name="update_checking">업데이트 확인 중…</string>
+    <string name="update_current">P26 TouchSuite가 최신 버전입니다.</string>
+    <string name="update_unavailable">업데이트를 확인할 수 없습니다. 나중에 다시 시도하세요.</string>
+    <string name="update_offer">P26 TouchSuite v%1$s 버전이 있습니다(%2$s). 설치 전에 Android에서 확인을 요청합니다.</string>
+    <string name="update_download">다운로드</string>
+    <string name="update_later">나중에</string>
+    <string name="update_progress">v%1$s 다운로드 중 · %2$d%%</string>
+    <string name="update_failed">다운로드가 중단되었습니다. 네트워크 연결과 저장 공간을 확인하세요.</string>
+    <string name="update_invalid">파일 검증에 실패했습니다. 설치된 항목이 없습니다.</string>
+    <string name="update_ready">%1$s 버전을 검증했습니다. Android 설치 프로그램을 여시겠습니까?</string>
+    <string name="update_install">설치</string>
+    <string name="update_permission">%1$s 버전을 검증했습니다. Android 설정에서 P26 TouchSuite의 앱 설치를 허용한 후 돌아와 업데이트를 확인하세요.</string>
+    <string name="update_settings">설정 열기</string>
+    <string name="update_blocked">Android에서 설치 프로그램 또는 설정을 열 수 없습니다.</string>
+</resources>

@@ -11,3 +11,14 @@ Wikipedia source and adapted aggregate tables licensed under CC BY-SA 3.0
 https://creativecommons.org/licenses/by-sa/3.0/
 The software license does not replace the data licenses.
 Tatoeba credits and licenses for lm_*.bin and ranking examples in TATOEBA.txt.
+
+P26 v3.7.2 context_*.idx and rank_*.idx combine the credits above with
+aggregated vocabulary and transitions, pruned, quantized and reindexed.
+MASSIVE 1.1, Amazon.com, Inc. or its affiliates, CC BY 4.0
+https://huggingface.co/datasets/AmazonScience/massive
+https://creativecommons.org/licenses/by/4.0/
+FitzGerald et al. (2022), MASSIVE
+https://arxiv.org/abs/2204.08582
+Includes adaptations of SLURP, Bastianelli et al. (2020), CC BY 4.0
+https://github.com/pswietojanski/slurp
+https://aclanthology.org/2020.emnlp-main.588/

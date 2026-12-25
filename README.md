@@ -1,8 +1,20 @@
-# P26 TouchSuite v3.7.1 — Physical Keyboard & Capacitive Touchpad Suite for Zinwa P26
+# P26 TouchSuite v3.7.2 — Physical Keyboard & Capacitive Touchpad Suite for Zinwa P26
 
 **P26 TouchSuite** unlocks the full BlackBerry Passport experience on the **Zinwa P26** (LineageOS 24 / Android 17): combining its **29-key physical matrix (`QWERTZ` / `QWERTY` / `AZERTY`)** and its **`3232 × 906` capacitive Synaptics touch surface** into a fast, zero-ghost-touch daily keyboard and system-wide 120 Hz trackpad.
 
 > 📥 **Download / Téléchargement :** Grab **`P26TouchSuite.apk`** (and optional **`P26-TouchSuite-Magisk.zip`** for root auto-boot) from the [**Latest GitHub Release**](https://github.com/dexxa057/p26-touchsuite/releases/latest).
+
+### v3.7.2
+
+**Français** — Ouvrir le tableau de bord pour voir si une version stable est disponible. **Télécharger** récupère l’APK sans compte GitHub. **Plus tard** reporte le rappel d’une journée. Android demande confirmation avant l’installation. Le bouton **Mises à jour** donne accès au contrôle manuel et au réglage des vérifications automatiques.
+
+- La saisie et la prédiction fonctionnent hors ligne dans neuf langues. La première suggestion est disponible pendant le chargement des dictionnaires. Les index binaires font passer l’APK de 54,07 à 37,65 Mo.
+- Le classement utilise un ensemble d’arbres par langue, des requêtes courtes et jusqu’à huit mots de contexte. Les expressions apprises localement perdent du poids avec le temps. Les suggestions chinoises et japonaises peuvent contenir plusieurs caractères.
+- Le Swipe tient compte d’une pause sur une lettre doublée. Un appui maintient la proposition sous le doigt pendant le rafraîchissement du dictionnaire. Les [mesures sur le P26](tests/validation-v372.md) détaillent la vitesse, les neuf langues et les objectifs à poursuivre.
+
+**English** — Open the dashboard to check for a stable update. Choose **Download** or **Later**. No GitHub account is required. Android asks before installing. The **Updates** button also offers manual checks and a switch for automatic checks.
+
+Typing stays offline. The APK includes nine language-specific rankers and compact binary dictionaries. Word suggestions start before the entire Swipe index is ready. Short queries, recent language history, local phrase learning and repeated letters in Swipe contribute to the new predictions. See [measurements](tests/validation-v372.md), [training and licenses](tests/models-v372.md) and [in-app updates](#updates).
 
 ### v3.7.1
 
@@ -46,11 +58,11 @@ The keyboard now waits for context before changing ambiguous words. It preserves
 
 ---
 
-## 🇫🇷 Fonctionnalités principales (v3.7.1)
+## 🇫🇷 Fonctionnalités principales (v3.7.2)
 
 1. **9 Langues cumulables + Interface & Auto-Détection traduites en 9 langues** :
    - Toute l'application, la barre HUD, les dialogues et la tuile Quick Settings s'adaptent automatiquement à la langue système du téléphone (`English` par défaut international + `Français`, `Türkçe`, `Deutsch`, `Español`, `Italiano`, `简体中文`, `한국어`, `日本語`), et pré-activent automatiquement le bon dictionnaire et mode CJK au premier lancement.
-   - **Européennes & Turc (Dictionnaires étendus + Modèle de Langue Contextuel v3.7 — ~910 000 formes + 101 081 transitions de base et 934 431 transitions de corpus pour ces six langues)** : `🇫🇷 Français` (155 946 mots), `🇬🇧 English` (131 882 mots US+UK), `🇹🇷 Türkçe` (145 000 mots), `🇩🇪 Deutsch` (165 000 mots), `🇪🇸 Español` (165 000 mots), `🇮🇹 Italiano` (150 000 mots) + **correcteur orthographique multilingue simultané intégré (`P26SpellCheckerService`)** éliminant les faux soulignements rouges Android.
+   - **Européennes & Turc (Dictionnaires étendus + Modèle de Langue Contextuel v3.7 — ~910 000 formes + 101 081 transitions de base et 934 431 transitions de corpus pour ces six langues)** : `🇫🇷 Français` (155 946 mots), `🇬🇧 English` (131 882 mots US+UK), `🇹🇷 Türkçe` (145 000 mots), `🇩🇪 Deutsch` (165 000 mots), `🇪🇸 Español` (165 000 mots), `🇮🇹 Italiano` (150 000 mots) + **correcteur orthographique multilingue simultané intégré (`P26SpellCheckerService`)** pour la vérification orthographique Android.
    - **Asiatiques (CJK)** :
      - `🇨🇳 中文` (**Pinyin → Hanzi**, 22 000 entrées + validation directe par `Espace` en mode `拼`).
      - `🇰🇷 한국어` (**Hangul 2-Bulsik `두벌식` temps réel** avec composition syllabique `ㅎ+ㅏ+ㄴ → 한`, retour arrière Jamo par Jamo + romanisation, 21 818 entrées en mode `한`).
@@ -75,12 +87,12 @@ The keyboard now waits for context before changing ambiguous words. It preserves
 
 ---
 
-## 🇬🇧 Key Features (v3.7.1)
+## 🇬🇧 Key Features (v3.7.2)
 
 - **Full 9-Language UI Localization & First-Launch Auto-Detection**: The entire dashboard, dialogs, HUD toasts, and Quick Settings tile automatically translate to your phone's system language (`EN` universal default + `FR`, `TR`, `DE`, `ES`, `IT`, `ZH`, `KO`, `JA`), and automatically enable your device language's dictionary & CJK input mode on first launch.
 
-- **9 Simultaneously Active Languages (~980,000 Indexed Lexicon Entries + 101,081 Base + 1,041,637 Corpus Transitions + Built-in Multilingual `P26SpellCheckerService`)**: Expanded `131k–165k`-word inflected dictionaries for **`EN` (131,882 US+UK words)**, **`FR` (155,946)**, **`TR` (145,000)**, **`DE` (165,000)**, **`ES` (165,000)**, and **`IT` (150,000)** with zero false red spellcheck underlines, plus native physical-keyboard **`ZH` (Pinyin → Hanzi)**, **`KO` (Real-time 2-Bulsik `두벌식` Hangul composition + Romanization)**, and **`JA` (Hepburn/Kunrei Romaji → Kanji/Hiragana/Katakana)** — switch scripts anytime with **`Shift + Space`** or the HUD badge (`ABC / 拼 / 한 / あ`).
-- **Hybrid Contextual Language Model, Morpho-Syntactic Agreement & Deferred Correction Engine v3.7.1 (ON by default, 1-tap On/Off toggle)**:
+- **9 Simultaneously Active Languages (931,004 Indexed Lexicon Entries + 101,081 Base + 3,348,594 Corpus Transitions + Built-in Multilingual `P26SpellCheckerService`)**: Expanded `131k–165k`-word inflected dictionaries for **`EN` (131,882 US+UK words)**, **`FR` (155,946)**, **`TR` (145,000)**, **`DE` (165,000)**, **`ES` (165,000)**, and **`IT` (150,000)** with integrated spell checking, plus native physical-keyboard **`ZH` (Pinyin → Hanzi)**, **`KO` (Real-time 2-Bulsik `두벌식` Hangul composition + Romanization)**, and **`JA` (Hepburn/Kunrei Romaji → Kanji/Hiragana/Katakana)** — switch scripts anytime with **`Shift + Space`** or the HUD badge (`ABC / 拼 / 한 / あ`).
+- **Hybrid Contextual Language Model, Morpho-Syntactic Agreement & Deferred Correction Engine v3.7.2 (ON by default, 1-tap On/Off toggle)**:
   - **101,081-Transition Quantized Binary N-gram LM + Number-Agreed Next-Word Predictions** (`ngrams_v36.bin`; e.g. `keyboard → is` vs `keyboards → are`, `maison → est` vs `maisons → sont`).
   - **Contextual Real-Word Error Decoding & Deferred Corrections**: Fixes `this us → this is`, `a apple / a hour → an apple / an hour` (preserving `a user`), `its working well → it's working well` (preserving `its battery`), `your welcome! → you're welcome!` (preserving `your phone`), `their going home → they're going home` (preserving `their house`), `don t → don't`, plus full French paradigm-verified agreement (`je vais mangé → je vais manger`, `il aurais du le corrigé → il aurait dû le corriger`, `elle est arrivé → elle est arrivée`, `des probleme → des problèmes`, `a cote → à côté`, `des que → dès que`, `peut etre → peut-être`).
   - **Dictionary checks** for existing words (`texting`, `chargers`, `keyboards`, `wallpapers`) + **Protected Slang & Tech Set** (`idk`, `tbh`, `ngl`, `apk`, `adb`, `rtk`, `pkb`, `zinwa`).
@@ -106,6 +118,18 @@ Ensure Capacitive Touch Mode is enabled in LineageOS Settings (*Settings → Sys
   ./scripts/deploy_adb.sh
   ```
 
+<a id="updates"></a>
+
+### Mises à jour dans l’application · In-app updates
+
+**Français** — Depuis la v3.7.2, ouvrir le tableau de bord lance une vérification des versions stables sur GitHub, sans compte. Les vérifications réussies sont réutilisées pendant 15 minutes dans le même processus. **Plus tard** reporte le rappel pour cette version de 24 heures. Le bouton **Mises à jour** permet de la retrouver, de vérifier manuellement ou de couper les contrôles automatiques. La saisie et le démarrage du téléphone ne lancent aucune requête de mise à jour. Android attribue les permissions Internet et de demande d’installation à l’ensemble de l’application. Les requêtes adressées à GitHub ne contiennent ni frappe ni dictionnaire personnel.
+
+Choisir **Télécharger** pour obtenir l’APK. L’application contrôle sa taille, son empreinte SHA-256, son nom de paquet, sa version et son certificat de signature. Si Android demande l’autorisation d’installer depuis cette source, ouvrir **Réglages** et revenir pour confirmer. Seule l’application est mise à jour. Le module Magisk ou KernelSU éventuel reste indépendant. La v3.7.1 publiée ne possède pas encore ce bouton et nécessite une première mise à niveau manuelle.
+
+**English** — Starting with v3.7.2, opening the dashboard checks public GitHub releases without signing in. Successful checks are reused for 15 minutes in the same process. **Later** snoozes the same version for 24 hours. Open **Updates** to return to the offer, check manually or disable automatic checks. Typing and device boot never trigger update requests. The Internet and install-request permissions apply to the entire app. Update requests to GitHub carry no keystrokes or personal dictionary data.
+
+**Download** fetches only the APK. The app verifies the size, SHA-256, package, version and signing certificate. Android may ask you to allow installs from this source before you confirm. The optional Magisk or KernelSU module is separate. Users of the published v3.7.1 need one manual upgrade to get this feature.
+
 ---
 
 ## 🛠 Building from Source / Compilation
@@ -128,6 +152,6 @@ Outputs are generated in `dist/`:
 
 The code is released under the [MIT License](LICENSE).
 
-The nine `lm_*.bin` models contain aggregated, quantized statistics derived from [Tatoeba](https://en.wiki.tatoeba.org/articles/show/using-the-tatoeba-corpus) sentences. See [contributors, changes and source checksums](android/assets/TATOEBA.txt) and the [CC BY 2.0 FR license](https://creativecommons.org/licenses/by/2.0/fr/).
+The nine `context_*.idx` models include the statistics from `lm_*.bin` and contain aggregated, quantized statistics derived from [Tatoeba](https://en.wiki.tatoeba.org/articles/show/using-the-tatoeba-corpus) sentences. See [contributors, changes and source checksums](android/assets/TATOEBA.txt) and the [CC BY 2.0 FR license](https://creativecommons.org/licenses/by/2.0/fr/).
 
-The supplemental `next_*.idx` tables use [OpenAssistant OASST1](https://huggingface.co/datasets/OpenAssistant/oasst1) and [Wikipedia contributors](https://huggingface.co/datasets/wikimedia/wikipedia). See the [data notices](android/assets/CONTEXT.txt), [Apache 2.0 license](android/assets/OASST-LICENSE.txt), [CC BY-SA 3.0 license](https://creativecommons.org/licenses/by-sa/3.0/) and [training procedure](tests/models-v371.md).
+The context tables and rankers also draw on [MASSIVE 1.1](https://huggingface.co/datasets/AmazonScience/massive) and [SLURP](https://github.com/pswietojanski/slurp) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The supplemental `next_*.idx` source tables use [OpenAssistant OASST1](https://huggingface.co/datasets/OpenAssistant/oasst1) and [Wikipedia contributors](https://huggingface.co/datasets/wikimedia/wikipedia). See the [data notices](android/assets/CONTEXT.txt), [Apache 2.0 license](android/assets/OASST-LICENSE.txt), [CC BY-SA 3.0 license](https://creativecommons.org/licenses/by-sa/3.0/) and [training procedure](tests/models-v372.md).

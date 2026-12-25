@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_title">Updates</string>
+    <string name="update_auto">Beim Öffnen der App auf GitHub nach Updates suchen</string>
+    <string name="update_info">Stabile Versionen ohne GitHub-Konto finden. Deine Eingaben bleiben auf dem Gerät.</string>
+    <string name="update_check">Jetzt prüfen</string>
+    <string name="update_checking">Suche nach Updates…</string>
+    <string name="update_current">P26 TouchSuite ist aktuell.</string>
+    <string name="update_unavailable">Prüfung nicht möglich. Versuche es später erneut.</string>
+    <string name="update_offer">P26 TouchSuite v%1$s ist verfügbar (%2$s). Android fragt vor der Installation nach deiner Bestätigung.</string>
+    <string name="update_download">Herunterladen</string>
+    <string name="update_later">Später</string>
+    <string name="update_progress">Download von v%1$s · %2$d%%</string>
+    <string name="update_failed">Download unterbrochen. Prüfe Verbindung und Speicherplatz.</string>
+    <string name="update_invalid">Dateiprüfung fehlgeschlagen. Es wurde nichts installiert.</string>
+    <string name="update_ready">Version %1$s wurde geprüft. Android-Installation starten?</string>
+    <string name="update_install">Installieren</string>
+    <string name="update_permission">Version %1$s wurde geprüft. Erlaube in den Android-Einstellungen Installationen durch P26 TouchSuite und kehre zur Bestätigung zurück.</string>
+    <string name="update_settings">Einstellungen</string>
+    <string name="update_blocked">Android konnte weder das Installationsprogramm noch die Einstellungen öffnen.</string>
+</resources>

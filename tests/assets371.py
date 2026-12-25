@@ -35,6 +35,12 @@ def validate(data):
     data[pool:].decode()
     return pairs
 
+with ZipFile(dist/'P26TouchSuite.apk') as package:
+    if 'assets/lexicon.idx' in package.namelist():
+        import runpy
+        runpy.run_path(str(root/'tests/assets372.py'))
+        raise SystemExit(0)
+
 total=0
 with ZipFile(dist/'P26TouchSuite.apk') as apk:
     assert apk.testzip() is None

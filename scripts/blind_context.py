@@ -25,6 +25,8 @@ def evaluate(pair):
                     ' '.join(tokens[max(i-8,0):i]),source])+'\n')
     # Replay the first test block in exactly the original order. Only
     # fingerprints 3..12 are eligible, as 0..2 are used for fitting.
+    new_block="--next" in sys.argv[3:]
+    limit=24000 if new_block else 12000
     extra=[]
     skip=set()
     for source,doc in sentences(src,lang):
@@ -36,9 +38,10 @@ def evaluate(pair):
             skip.add(h)
             if len(reserved)<10000: reserved.add(h)
             else: extra.append((t,h,source))
-            if len(extra)==12000: break
-        if len(extra)==12000: break
-    assert len(reserved)==10000 and len(extra)==12000
+            if len(extra)==limit: break
+        if len(extra)==limit: break
+    assert len(reserved)==10000 and len(extra)==limit
+    previous={h for _,h,_ in extra[:12000]}
     seen=set()
     with bz2.open(src/f'{code}.tsv.bz2','rt') as f:
         for line in f:
@@ -51,9 +54,15 @@ def evaluate(pair):
                 reserved.add(h)
                 continue
             if h[0]<3 or h in reserved: continue
+            if new_block and len(samples)>=5000 and h in previous:continue
             pick(t,h,'tatoeba')
             reserved.add(h)
-            if len(samples)==5000: break
+            if len(samples)==(10000 if new_block else 5000): break
+    if new_block:
+        # Exclude every sentence eligible for the first two supplementary
+        # evaluations, including overlaps between Tatoeba and Wikipedia.
+        samples=samples[5000:]
+        extra=extra[12000:]
     n=len(samples)
     for t,h,source in extra:
         if h in reserved: continue

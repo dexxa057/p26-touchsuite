@@ -27,7 +27,10 @@ public class Predictions {
             if(row.length>=5 && row[4].equals("chat")) { chat++; if(hit) chat3++; }
             count++;
         }
-        if (count!=10000 && (mask==128 ? count<500 : count!=1000)) throw new AssertionError("Missing validation phrases");
+        String file=Path.of(args[0]).getFileName().toString();
+        boolean invalidCount=file.startsWith("assistant_") ? count<50 :
+                file.startsWith("held_") ? count!=10000 : count!=(mask==128?664:1000);
+        if (invalidCount) throw new AssertionError("Missing validation phrases");
         System.out.printf("n=%d top1=%d top3=%d chat=%d/%d saved=%d/%d%n", count, top1, top3,chat3,chat,saved,keys);
     }
 }
