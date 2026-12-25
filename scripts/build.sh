@@ -6,8 +6,8 @@ DIST_DIR="$ROOT_DIR/dist"
 KEYSTORE_DIR="$ROOT_DIR/.keystore"
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/p26-touchsuite-build.XXXXXXXX")"
 trap 'rm -rf "$WORK_DIR"' EXIT
-APP_VERSION="3.7.0"
-APP_VERSION_CODE="15"
+APP_VERSION="3.7.1"
+APP_VERSION_CODE="16"
 
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home}"
 export PATH="$JAVA_HOME/bin:$PATH"
@@ -40,13 +40,16 @@ echo "==> [1/4] Compilation du daemon ARM64 p26-touchd v${APP_VERSION} (C++20 / 
 
 # Embarquer le binaire ARM64 dans les assets de l'APK pour le démarrage auto (Root / Shizuku)
 cp "$DIST_DIR/p26-touchd" "$ROOT_DIR/android/assets/p26-touchd"
+mkdir -p "$WORK_DIR/lib/arm64-v8a"
+"$NDK_CLANG" -shared -fPIC -O3 -std=c++20 -Wall -Werror -static-libstdc++ -Wl,-z,max-page-size=16384 "$ROOT_DIR/daemon/swipe_filter.cpp" -o "$WORK_DIR/lib/arm64-v8a/libp26swipe.so"
+"$NDK_STRIP" "$WORK_DIR/lib/arm64-v8a/libp26swipe.so"
 
 echo "==> [2/4] Compilation des ressources, du logo adaptatif et du code Android (SDK 35, zéro dépréciation)..."
 "$BUILD_TOOLS/aapt2" compile \
     --dir "$ROOT_DIR/android/res" \
     -o "$WORK_DIR/res.zip"
 
-"$BUILD_TOOLS/aapt2" link \
+"$BUILD_TOOLS/aapt2" link -0 bin -0 idx \
     -I "$ANDROID_JAR" \
     --manifest "$ROOT_DIR/android/AndroidManifest.xml" \
     -A "$ROOT_DIR/android/assets" \
@@ -77,6 +80,7 @@ done < <(find "$WORK_DIR/classes" -name "*.class" -print0)
     "${CLASS_FILES[@]}"
 
 (cd "$WORK_DIR/dex" && zip -q "$WORK_DIR/unsigned.apk" classes.dex)
+(cd "$WORK_DIR" && zip -q unsigned.apk lib/arm64-v8a/libp26swipe.so)
 
 "$BUILD_TOOLS/zipalign" -f -p 4 "$WORK_DIR/unsigned.apk" "$WORK_DIR/aligned.apk"
 

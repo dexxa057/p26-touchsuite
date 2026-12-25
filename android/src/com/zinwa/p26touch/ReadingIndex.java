@@ -11,9 +11,15 @@ final class ReadingIndex {
             Map.entry("desu","です"),Map.entry("deshita","でした"),Map.entry("tabemasu","食べます"),
             Map.entry("tabemashita","食べました"),Map.entry("tabenai","食べない"),Map.entry("ikimasu","行きます"),
             Map.entry("ikimashita","行きました"),Map.entry("mimashita","見ました"),Map.entry("shimasu","します"),
-            Map.entry("watashi","私"),Map.entry("ashita","明日"),Map.entry("tokyo","東京"));
-    private static final Map<String,String> HAN = Map.of("wo","我","ni","你","hen","很","hao","好",
-            "ma","吗","ai","爱","zhongguo","中国","nihao","你好","women","我们","shi","是");
+            Map.entry("watashi","私"),Map.entry("ashita","明日"),Map.entry("tokyo","東京"),
+            Map.entry("kara","から"),Map.entry("made","まで"),Map.entry("kyou","今日"),
+            Map.entry("kaerimasu","帰ります"),Map.entry("desuka","ですか"),Map.entry("arigatougozaimasu","ありがとうございます"));
+    private static final Map<String,String> HAN = new HashMap<>(Map.of("wo","我","ni","你","hen","很","hao","好",
+            "ma","吗","ai","爱","zhongguo","中国","nihao","你好","women","我们","shi","是"));
+    static {
+        HAN.putAll(Map.of("jintian","今天","mingtian","明天","zenme","怎么","qu","去",
+                "xuexiao","学校","beijing","北京","zaijian","再见","keyi","可以","shenme","什么"));
+    }
 
     ReadingIndex(List<GlideDecoder.WordEntry> words) {
         for(GlideDecoder.WordEntry w:words) {
@@ -59,7 +65,7 @@ final class ReadingIndex {
 
     static String korean(String text) {
         if(text.length()<3) return null;
-        for(String suffix:new String[]{"할수있어요","할수있다","할수없다","갈수있어","할수있어","할수있습니다"}) {
+        for(String suffix:new String[]{"할수있어요","할수있다","할수없다","갈수있어","할수있어","할수있습니다","갈수있어요","볼수있어","할수없어요","갈수없다","갈수있다"}) {
             if(text.endsWith(suffix)) {
                 int i=text.length()-suffix.length()+1;
                 return text.substring(0,i)+" 수 "+text.substring(i+1);

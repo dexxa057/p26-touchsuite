@@ -1,0 +1,13 @@
+P26 next_*.idx — tokenization, deduplication, weighted aggregation,
+selection of 2–9-grams, quantization and indexing. No original documents.
+OpenAssistant contributors, OASST1, Apache License 2.0 (OASST-LICENSE.txt)
+https://huggingface.co/datasets/OpenAssistant/oasst1
+Wikipedia contributors, 2023-11-01 snapshots, shard 00000 of each language
+https://huggingface.co/datasets/wikimedia/wikipedia/tree/b04c8d1ceb2f5cd4588862100d08de323dccfbaa
+https://fr.wikipedia.org/ https://en.wikipedia.org/ https://tr.wikipedia.org/
+https://de.wikipedia.org/ https://it.wikipedia.org/ https://es.wikipedia.org/
+https://zh.wikipedia.org/ https://ja.wikipedia.org/ https://ko.wikipedia.org/
+Wikipedia source and adapted aggregate tables licensed under CC BY-SA 3.0
+https://creativecommons.org/licenses/by-sa/3.0/
+The software license does not replace the data licenses.
+Tatoeba credits and licenses for lm_*.bin and ranking examples in TATOEBA.txt.

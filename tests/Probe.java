@@ -6,8 +6,8 @@ public class Probe {
     public static void main(String[] args) throws Exception {
         Prefs.learn = false;
         Prefs.autoCorrect = true;
-        Prefs.layout = PassportLayout.LAYOUT_QWERTZ;
-        Prefs.swapYz = true;
+        Prefs.layout = Integer.getInteger("layout",PassportLayout.LAYOUT_QWERTZ);
+        Prefs.swapYz = Prefs.layout == PassportLayout.LAYOUT_QWERTZ;
         P26InputMethodService ime = new P26InputMethodService();
         for (int i=0; i<2000 && !ime.decoder.isReady(); i++) Thread.sleep(10);
         if (!ime.decoder.isReady()) throw new AssertionError("Decoder timeout");

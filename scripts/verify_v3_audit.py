@@ -526,8 +526,16 @@ def prepare_java(work: Path):
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/ContextDecision.java", work / "ContextDecision.java")
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/GlideDecoder.java", work / "GlideDecoder.java")
 
-    for extra in ("Polyglot","ReadingIndex","MotorProfile"):
+    for extra in ("Polyglot","ReadingIndex","MotorProfile","NextRanker","ModelData"):
         shutil.copy2(ROOT / ("android/src/com/zinwa/p26touch/"+extra+".java"), work / (extra+".java"))
+    data = work / "ModelData.java"
+    src = data.read_text().replace("import android.content.res.AssetFileDescriptor;", "")
+    data.write_text(src[:src.index("        try (AssetFileDescriptor")] + """
+        try (FileInputStream stream=new FileInputStream("android/assets/"+asset)) {
+            return stream.getChannel().map(FileChannel.MapMode.READ_ONLY,0,stream.getChannel().size());
+        }
+    }
+""" + src[src.index("    static int find"):])
     # Minimal host stubs for Context, SystemClock, ClipData/ClipDescription/ClipboardManager, KeyEvent
     (work / "Context.java").write_text("""
 package android.content;
@@ -664,6 +672,8 @@ class Prefs {{
     static int profile=1;
     static boolean adaptive, marks;
     static int getProfile(Context c) {{ return profile; }}
+    static String shortcuts="";
+    static String getShortcuts(Context c) {{ return shortcuts; }}
     static boolean getPhrases(Context c) {{ return true; }}
     static boolean getAdaptive(Context c) {{ return adaptive; }}
     static boolean getSpanishMarks(Context c) {{ return marks; }}
@@ -1639,7 +1649,7 @@ public class TestV3 {{
         [JAVAC, "--release", "11", "-encoding", "UTF-8", "-cp", ANDROID_JAR, "-d", "out",
          "Context.java", "SystemClock.java", "EditorInfo.java", "ExtractedText.java", "ExtractedTextRequest.java",
          "KeyEvent.java", "PassportLayout.java", "CjkEngine.java", "ContextualLanguageModel.java",
-         "GlideDecoder.java", "Polyglot.java", "ReadingIndex.java", "MotorProfile.java", "ContextDecision.java", "TestV3.java", "Perf.java"],
+         "GlideDecoder.java", "Polyglot.java", "ReadingIndex.java", "MotorProfile.java", "NextRanker.java", "ModelData.java", "ContextDecision.java", "TestV3.java", "Perf.java"],
         cwd=work,
     )
 

@@ -68,6 +68,8 @@ public final class HudCandidateView extends View {
     private final Path trailPath = new Path();
     private final RectF tmpRect = new RectF();
 
+    private String alternateWord;
+    private int alternateColumn=-1;
     private String[] candidates = {"", "", ""};
     private int shiftState = SHIFT_OFF;
     private boolean symbolsMode = false;
@@ -274,6 +276,13 @@ public final class HudCandidateView extends View {
     }
 
     public void setCandidates(List<String> list) {
+        alternateColumn=-1;
+        alternateWord=null;
+        if(list instanceof NextRanker.Picks) {
+            NextRanker.Picks picks=(NextRanker.Picks)list;
+            alternateColumn=picks.slot;
+            alternateWord=applyCase(picks.alternate);
+        }
         if (list == null || list.isEmpty()) {
             candidates = new String[]{"", "", ""};
         } else if (list.size() == 1) {
@@ -292,6 +301,8 @@ public final class HudCandidateView extends View {
 
     public void setGlideCandidates(List<String> top3) {
         if (top3 == null || top3.isEmpty()) return;
+        alternateColumn=-1;
+        alternateWord=null;
         String c1 = top3.get(0);
         String c0 = top3.size() >= 2 ? top3.get(1) : "";
         String c2 = top3.size() >= 3 ? top3.get(2) : "";
@@ -611,7 +622,8 @@ public final class HudCandidateView extends View {
             String word = candidates[i] != null ? candidates[i] : "";
             if (!word.isEmpty()) {
                 canvas.drawText(ellipsize(word, 13), tmpRect.centerX(), h * 0.60f, textPaint);
-                canvas.drawText("↑", tmpRect.centerX(), 10.5f * dp, subTextPaint);
+                canvas.drawText(i==alternateColumn ? "↑   ⏱ "+ellipsize(alternateWord,10) : "↑",
+                        tmpRect.centerX(), 10.5f * dp, subTextPaint);
             }
         }
     }
@@ -746,7 +758,8 @@ public final class HudCandidateView extends View {
                 listener.onPasteClipboard(clipFullText);
                 return true;
             }
-            String word = getCandidateAt(col);
+            boolean held=event.getEventTime()-event.getDownTime()>=android.view.ViewConfiguration.getLongPressTimeout();
+            String word=held && col==alternateColumn ? alternateWord : getCandidateAt(col);
             if (!word.isEmpty()) listener.onPickPrediction(col, word);
         }
         return true;

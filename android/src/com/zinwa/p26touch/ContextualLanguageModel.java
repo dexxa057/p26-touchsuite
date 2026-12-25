@@ -1,9 +1,7 @@
 package com.zinwa.p26touch;
 
 import android.content.Context;
-import java.io.BufferedInputStream;
-import java.io.DataInputStream;
-import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collections;
@@ -33,96 +31,51 @@ public final class ContextualLanguageModel {
         int getFreqInLang(String lower, int langIdx);
     }
 
-    static final ContextualLanguageModel EMPTY = new ContextualLanguageModel(
-            new String[0], new long[0], new int[0], new byte[0], new int[0], new long[0], new byte[0]);
+    static final ContextualLanguageModel EMPTY = new ContextualLanguageModel();
+    private ByteBuffer data;
+    private String[] pool;
+    private int[] offsets;
+    private int contexts, pairs, keys, counts, followers, edges, probabilities;
+    NextRanker.Index supplement;
 
-    private final String[] pool;
-    private final long[] ctxKeys;
-    private final int[] ctxOffsets;
-    private final byte[] ctxCounts;
-    private final int[] followerIds;
-    private final long[] pairKeys;
-    private final byte[] pairProbs;
+    public static ContextualLanguageModel load(Context ctx) { return load(ctx,ASSET_FILE); }
 
-    private ContextualLanguageModel(String[] pool, long[] ctxKeys, int[] ctxOffsets,
-                                    byte[] ctxCounts, int[] followerIds,
-                                    long[] pairKeys, byte[] pairProbs) {
-        this.pool = pool;
-        this.ctxKeys = ctxKeys;
-        this.ctxOffsets = ctxOffsets;
-        this.ctxCounts = ctxCounts;
-        this.followerIds = followerIds;
-        this.pairKeys = pairKeys;
-        this.pairProbs = pairProbs;
+    static ContextualLanguageModel load(Context ctx,String asset) {
+        if(ctx==null) return EMPTY;
+        try {
+            ContextualLanguageModel m=new ContextualLanguageModel();
+            ByteBuffer b=m.data=ModelData.open(ctx,asset);
+            for(byte v:MAGIC) if(b.get()!=v) return EMPTY;
+            int n=b.getInt(), c=m.contexts=b.getInt(), e=m.pairs=b.getInt();
+            if(n<0 || n>200000 || c<0 || c>200000 || e<0 || e>1000000) return EMPTY;
+            m.pool=new String[n];
+            byte[] buf=new byte[255];
+            for(int i=0;i<n;i++) {
+                int len=b.get() & 255;
+                b.get(buf,0,len);
+                m.pool[i]=new String(buf,0,len,StandardCharsets.UTF_8);
+            }
+            m.keys=b.position();
+            m.counts=m.keys+c*8;
+            m.followers=m.counts+c;
+            int sum=0;
+            m.offsets=new int[c];
+            for(int i=0;i<c;i++) {
+                m.offsets[i]=sum;
+                sum+=b.get(m.counts+i)&255;
+            }
+            // The curated model has fewer HUD followers than scored pairs.
+            if(sum>e) return EMPTY;
+            m.edges=m.followers+4*sum;
+            m.probabilities=m.edges+8*e;
+            if(m.probabilities+e!=b.limit()) return EMPTY;
+            if(asset.startsWith("lm_")) m.supplement=NextRanker.Index.load(ctx,asset.substring(3,5));
+            return m;
+        } catch(Exception e) { return EMPTY; }
     }
 
-    public static ContextualLanguageModel load(Context ctx) {
-        return load(ctx, ASSET_FILE);
-    }
-
-    static ContextualLanguageModel load(Context ctx, String asset) {
-        if (ctx == null) return EMPTY;
-        try (InputStream raw = ctx.getAssets().open(asset);
-             DataInputStream in = new DataInputStream(new BufferedInputStream(raw, 32768))) {
-            byte[] hdr = new byte[8];
-            in.readFully(hdr);
-            for (int i = 0; i < 8; i++) {
-                if (hdr[i] != MAGIC[i]) return EMPTY;
-            }
-            int poolCount = in.readInt();
-            int ctxCount = in.readInt();
-            int pairCount = in.readInt();
-            if (poolCount < 0 || poolCount > 200_000
-                    || ctxCount < 0 || ctxCount > 200_000
-                    || pairCount < 0 || pairCount > 1_000_000) {
-                return EMPTY;
-            }
-
-            String[] pool = new String[poolCount];
-            byte[] strBuf = new byte[256];
-            for (int i = 0; i < poolCount; i++) {
-                int len = in.readUnsignedByte();
-                in.readFully(strBuf, 0, len);
-                pool[i] = new String(strBuf, 0, len, StandardCharsets.UTF_8);
-            }
-
-            long[] ctxKeys = new long[ctxCount];
-            for (int i = 0; i < ctxCount; i++) {
-                ctxKeys[i] = in.readLong();
-            }
-            byte[] ctxCounts = new byte[ctxCount];
-            in.readFully(ctxCounts);
-            int[] ctxOffsets = new int[ctxCount];
-            int totalFollowers = 0;
-            for (int i = 0; i < ctxCount; i++) {
-                ctxOffsets[i] = totalFollowers;
-                totalFollowers += (ctxCounts[i] & 0xFF);
-            }
-            int[] followerIds = new int[totalFollowers];
-            for (int i = 0; i < totalFollowers; i++) {
-                followerIds[i] = in.readInt();
-            }
-
-            long[] pairKeys = new long[pairCount];
-            for (int i = 0; i < pairCount; i++) {
-                pairKeys[i] = in.readLong();
-            }
-            byte[] pairProbs = new byte[pairCount];
-            in.readFully(pairProbs);
-
-            return new ContextualLanguageModel(pool, ctxKeys, ctxOffsets, ctxCounts, followerIds, pairKeys, pairProbs);
-        } catch (Exception e) {
-            return EMPTY;
-        }
-    }
-
-    public int getTransitionCount() {
-        return pairKeys.length;
-    }
-
-    public int getContextCount() {
-        return ctxKeys.length;
-    }
+    public int getTransitionCount() { return pairs; }
+    public int getContextCount() { return contexts; }
 
     static long hash64(CharSequence cs) {
         long h = 0xcbf29ce484222325L;
@@ -150,13 +103,13 @@ public final class ContextualLanguageModel {
 
     /** Appends up to maxAdd statistical/curated next-word continuations for ctxNorm into out. */
     public void appendContinuations(int langIdx, String ctxNorm, Set<String> out, int maxAdd) {
-        if (ctxKeys.length == 0 || ctxNorm == null || ctxNorm.isEmpty() || langIdx < 0 || langIdx >= Prefs.LANG_COUNT) return;
-        int idx = Arrays.binarySearch(ctxKeys, makeCtxKey(langIdx, ctxNorm));
+        if (contexts == 0 || ctxNorm == null || ctxNorm.isEmpty() || langIdx < 0 || langIdx >= Prefs.LANG_COUNT) return;
+        int idx = ModelData.find(data,keys,contexts, makeCtxKey(langIdx, ctxNorm));
         if (idx < 0) return;
-        int off = ctxOffsets[idx];
-        int cnt = Math.min(maxAdd, ctxCounts[idx] & 0xFF);
+        int off = offsets[idx];
+        int cnt = Math.min(maxAdd, data.get(counts+idx) & 0xFF);
         for (int i = 0; i < cnt; i++) {
-            int fid = followerIds[off + i];
+            int fid = data.getInt(followers+4*(off+i));
             if (fid >= 0 && fid < pool.length) {
                 out.add(pool[fid]);
             }
@@ -168,20 +121,20 @@ public final class ContextualLanguageModel {
      * Trigram (prev2 + " " + prev1 -> cand) -> Bigram (prev1 -> cand).
      */
     public int getTransitionProb(int langIdx, String prev2Norm, String prev1Norm, String candLower) {
-        if (pairKeys.length == 0 || prev1Norm == null || prev1Norm.isEmpty()
+        if (pairs == 0 || prev1Norm == null || prev1Norm.isEmpty()
                 || candLower == null || candLower.isEmpty() || langIdx < 0 || langIdx >= Prefs.LANG_COUNT) {
             return 0;
         }
         int best = 0;
         if (prev2Norm != null && !prev2Norm.isEmpty()) {
-            int triIdx = Arrays.binarySearch(pairKeys, makePairKey(langIdx, prev2Norm + " " + prev1Norm, candLower));
+            int triIdx = ModelData.find(data,edges,pairs, makePairKey(langIdx, prev2Norm + " " + prev1Norm, candLower));
             if (triIdx >= 0) {
-                best = Math.min(255, (pairProbs[triIdx] & 0xFF) + 25);
+                best = Math.min(255, (data.get(probabilities+triIdx) & 0xFF) + 25);
             }
         }
-        int biIdx = Arrays.binarySearch(pairKeys, makePairKey(langIdx, prev1Norm, candLower));
+        int biIdx = ModelData.find(data,edges,pairs, makePairKey(langIdx, prev1Norm, candLower));
         if (biIdx >= 0) {
-            int bp = pairProbs[biIdx] & 0xFF;
+            int bp = data.get(probabilities+biIdx) & 0xFF;
             if (bp > best) best = bp;
         }
         return best;

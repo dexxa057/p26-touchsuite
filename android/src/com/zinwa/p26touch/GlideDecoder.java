@@ -169,7 +169,7 @@ public final class GlideDecoder {
             this.charMask = computeCharMask(ascii);
             this.isPersonal = isPersonal;
             if (needsSwipe || isPersonal) {
-                this.txy = new float[K * 2];
+                this.txy = new float[K * 2 + 8];
             }
             boolean hasCase = !display.equals(lower);
             if (hasCase) {
@@ -196,7 +196,7 @@ public final class GlideDecoder {
 
         void mergeBaseLang(String disp, int f, int langIdx, boolean needsSwipe) {
             if (needsSwipe && this.txy == null) {
-                this.txy = new float[K * 2];
+                this.txy = new float[K * 2 + 8];
             }
             boolean hasCase = !disp.equals(this.lower);
             if (langIdx >= 0 && langIdx < Prefs.LANG_COUNT) {
@@ -250,6 +250,34 @@ public final class GlideDecoder {
         final int slotMask;
         final Map<String, String> casedByLower;
         final Map<String, Tier2Accent> accentByAscii;
+        private java.nio.ByteBuffer tail;
+        private int tailSize, activeMask;
+        private static final int HEADER=12+64*4;
+        static Tier2Lexicon open(Context ctx,int active,int pop) {
+            if(pop==0) return EMPTY;
+            try {
+                java.nio.ByteBuffer b=ModelData.open(ctx,"tail.idx");
+                if(b.getInt()!=0x544c3731) throw new IllegalArgumentException();
+                Tier2Lexicon t=new Tier2Lexicon(16);
+                t.tail=b;
+                t.tailSize=b.getInt();
+                t.activeMask=(active&63)*257;
+                int rich=b.getInt();
+                for(int i=0;i<64;i++) {
+                    int count=b.getInt();
+                    if((active&i)!=0) t.size+=count;
+                }
+                b.position(HEADER+10*t.tailSize);
+                byte[] tmp=new byte[255];
+                for(int i=0;i<rich;i++) {
+                    int lang=b.get()&255, freq=b.get()&255, len=b.get()&255;
+                    if((active&(1<<lang))==0) { b.position(b.position()+len); continue; }
+                    b.get(tmp,0,len);
+                    t.addRichWord(new String(tmp,0,len,StandardCharsets.UTF_8),freq,lang);
+                }
+                return t;
+            } catch(Exception e) { return new Tier2Lexicon(pop*115000); }
+        }
         int size = 0;
 
         Tier2Lexicon(int expectedEntries) {
@@ -302,6 +330,10 @@ public final class GlideDecoder {
         short getRawMask(String lower) {
             if (size == 0 || lower == null || lower.isEmpty()) return 0;
             long h = hash64(lower, 0, lower.length());
+            if(tail!=null) {
+                int i=ModelData.find(tail,HEADER,tailSize,h);
+                return i<0 ? 0 : (short)(tail.getShort(HEADER+8*tailSize+2*i)&activeMask);
+            }
             int idx = ((int) h) & slotMask;
             while (true) {
                 long cur = keys[idx];
@@ -325,7 +357,7 @@ public final class GlideDecoder {
             boolean hasCase = !rawWord.equals(lower);
             int langBit = (1 << langIdx);
             short bits = (short) (langBit | (hasCase ? (langBit << 8) : 0));
-            putHash(hash64(lower, 0, lower.length()), bits);
+            if(tail==null) putHash(hash64(lower, 0, lower.length()), bits);
 
             if (hasCase && freq >= 62 && !(casedByLower instanceof java.util.AbstractMap && casedByLower.isEmpty() && keys.length <= 16)) {
                 if (!casedByLower.containsKey(lower) || langIdx == 1) {
@@ -360,11 +392,21 @@ public final class GlideDecoder {
     }
 
     /** Posting lists of original bucket indices. Stable traversal preserves tie order. */
+    private static boolean loadFilter() {
+        try { System.loadLibrary("p26swipe"); return true; }
+        catch(UnsatisfiedLinkError e) { return false; }
+    }
+    private static volatile boolean useNative=loadFilter();
+    private static native boolean shortlist(java.nio.ByteBuffer packed,int[] cells,float[] path,float[] ends,
+            float start,float arc,float ceiling,float bonus,int first,int bands,long[] output);
+
     private static final class GlideIndex {
         static final int BANDS = 24;
         final int[] offsets = new int[26 * 26 * BANDS + 1];
         final int[] indices;
         final int maxBucket;
+        java.nio.ByteBuffer packed;
+
 
         static int band(float arc) { return Math.min(BANDS - 1, (int) (arc * 4)); }
 
@@ -386,12 +428,28 @@ public final class GlideDecoder {
             maxBucket = max;
             for (int i = 1; i < offsets.length; i++) offsets[i] += offsets[i - 1];
             indices = new int[offsets[offsets.length - 1]];
+            if(useNative && indices.length>0) {
+                try { packed=java.nio.ByteBuffer.allocateDirect(indices.length*80).order(java.nio.ByteOrder.nativeOrder()); }
+                catch(OutOfMemoryError ignored) { packed=null; }
+            }
             int[] cursor = offsets.clone();
             for (int first = 0; first < 26; first++) {
                 List<WordEntry> bucket = buckets[first];
                 for (int i = 0; i < bucket.size(); i++) {
                     int c = cell(first, bucket.get(i));
-                    if (c >= 0) indices[cursor[c]++] = i;
+                    if(c<0) continue;
+                    int slot=cursor[c]++;
+                    indices[slot]=i;
+                    if(packed!=null) {
+                        WordEntry w=bucket.get(i);
+                        packed.position(80*slot);
+                        packed.putFloat(w.arcLen).putFloat(w.logFreqBonus).putInt(i).putInt(w.lower.hashCode());
+                        for(int k=0;k<2*K;k++) {
+                            int q=Math.round(w.txy[k]*16384);
+                            if(q<Short.MIN_VALUE || q>Short.MAX_VALUE) { packed=null; break; }
+                            packed.putShort((short)q);
+                        }
+                    }
                 }
             }
         }
@@ -462,20 +520,23 @@ public final class GlideDecoder {
 
     List<String> adaptiveGlide(float[] x,float[] y,int n,String p2,String p1,boolean adaptive) {
         if (!adaptive || n<2) return decodeGlide(x,y,n,p2,p1);
-        int layout=snapshot.layoutId;
-        float dx=motor.offset(layout,0), dy=motor.offset(layout,1);
+        DictSnapshot snap=snapshot;
+        int layout=snap.layoutId;
+        int key=nearestKey(x[0],y[0],snap.keyCx,snap.keyCy);
+        boolean right=x[n-1]>=x[0];
+        float dx=motor.offset(layout,key,x[0],right,0), dy=motor.offset(layout,key,x[0],right,1);
         if (dx==0 && dy==0) return decodeGlide(x,y,n,p2,p1);
         float[] xx=Arrays.copyOf(x,n), yy=Arrays.copyOf(y,n);
         for (int i=0;i<n;i++) { xx[i]+=dx; yy[i]+=dy; }
         return decodeGlide(xx,yy,n,p2,p1);
     }
 
-    void confirmTrace(Context ctx,String word,float x,float y) {
+    void confirmTrace(Context ctx,String word,float x,float y,boolean right) {
         DictSnapshot snap=snapshot;
         WordEntry entry=snap.byLower.get(word.toLowerCase(Locale.ROOT));
         if(entry==null || entry.collapsed.isEmpty()) return;
         int idx=entry.collapsed.charAt(0)-'a';
-        if(motor.trace(snap.layoutId,snap.keyCx[idx]-x,snap.keyCy[idx]-y)) saveMotor(ctx);
+        if(motor.trace(snap.layoutId,idx,x,right,snap.keyCx[idx]-x,snap.keyCy[idx]-y)) saveMotor(ctx);
     }
 
     private static GlideDecoder instance;
@@ -964,9 +1025,7 @@ public final class GlideDecoder {
             Map<String, WordEntry> map = new HashMap<>(estCap);
             Map<String, WordEntry> bestByAscii = new HashMap<>(estCap);
             Map<String, WordEntry> dedupPairs = new HashMap<>(estCap);
-            Tier2Lexicon tier2 = (latinPop > 0)
-                    ? new Tier2Lexicon(latinPop * 115_000)
-                    : Tier2Lexicon.EMPTY;
+            Tier2Lexicon tier2 = Tier2Lexicon.open(ctx,mask,latinPop);
             float[] px = new float[28], py = new float[28];
 
             for (int langIdx = 0; langIdx < Prefs.LANG_COUNT; langIdx++) {
@@ -978,6 +1037,7 @@ public final class GlideDecoder {
                      BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
                     String line;
                     while ((line = br.readLine()) != null) {
+                        if(isLatinLang && langRank>=TIER1_LIMIT_PER_LANG && tier2.tail!=null) break;
                         int tab1 = line.indexOf('\t');
                         if (tab1 <= 0) continue;
                         int len = line.length();
@@ -1153,7 +1213,7 @@ public final class GlideDecoder {
     }
 
     private void loadUserDictionaryLocked(File dir) {
-        personalEntries.clear();
+        personalEntries.clear(); personalGlide=null;
         File f = new File(dir, USER_DICT_FILE);
         if (!f.exists()) {
             learnedCount = 0;
@@ -1172,7 +1232,7 @@ public final class GlideDecoder {
                 WordEntry pe = buildEntry(w, key, 224, -1, true);
                 if (pe != null) {
                     computeEntryTemplate(pe, snap.keyCx, snap.keyCy, px, py);
-                    personalEntries.put(pe.lower, pe);
+                    personalEntries.put(pe.lower, pe); personalGlide=null;
                 }
             }
         } catch (Exception ignored) {
@@ -1352,7 +1412,7 @@ public final class GlideDecoder {
         computeEntryTemplate(pe, snap.keyCx, snap.keyCy, new float[28], new float[28]);
 
         synchronized (personalLock) {
-            personalEntries.put(pe.lower, pe);
+            personalEntries.put(pe.lower, pe); personalGlide=null;
             learnedCount = personalEntries.size();
         }
         schedulePersistPersonalData(ctx, true, false);
@@ -1373,7 +1433,7 @@ public final class GlideDecoder {
         boolean changedWords = false;
         boolean changedBigrams = false;
         synchronized (personalLock) {
-            if (personalEntries.remove(lower) != null) changedWords = true;
+            if (personalEntries.remove(lower) != null) { changedWords = true; personalGlide=null; }
             personalFreqBoosts.remove(lower);
             candidateSeenCounts.remove(lower);
 
@@ -1448,7 +1508,7 @@ public final class GlideDecoder {
     public void clearAllLearning(Context ctx) {
         if (ctx == null) return;
         synchronized (personalLock) {
-            personalEntries.clear();
+            personalEntries.clear(); personalGlide=null;
             personalFreqBoosts.clear();
             refusals.clear();
             motor.clear();
@@ -1519,7 +1579,7 @@ public final class GlideDecoder {
                     WordEntry added = buildEntry(clean, 218, -1, true);
                     if (added != null) {
                         computeEntryTemplate(added, snap.keyCx, snap.keyCy, new float[28], new float[28]);
-                        personalEntries.put(lower, added);
+                        personalEntries.put(lower, added); personalGlide=null;
                         learnedCount = personalEntries.size();
                         persistWords = true;
                     }
@@ -1771,7 +1831,59 @@ public final class GlideDecoder {
 
         Set<String> picks = new LinkedHashSet<>();
         if (!p1.isEmpty()) {
-            for (String exp : collectExpectedContinuations(snap, p2, p1, langIdx)) {
+            List<String> base=collectExpectedContinuations(snap,p2,p1,langIdx);
+            ContextualLanguageModel lm=snap.languageModels[langIdx];
+            if(lm!=null && lm.supplement!=null) {
+                NextRanker ranker=new NextRanker();
+                String a=p2, b=p1;
+                if((langIdx==6 || langIdx==8) && b.length()>1) {
+                    a=b.substring(b.length()-2,b.length()-1);
+                    b=b.substring(b.length()-1);
+                }
+                ranker.vote(lm,langIdx,a,b,history,base,1);
+                if(langIdx<6 && Integer.bitCount(snap.langMask & 63)>1) {
+                    WordEntry w=snap.byLower.get(b);
+                    int primary=w==null ? 0 : w.langFreqs[langIdx];
+                    int alt=-1, strength=0;
+                    for(int i=0;i<6;i++) {
+                        if(i==langIdx || snap.languageModels[i]==null) continue;
+                        int score=w==null ? 0 : w.langFreqs[i];
+                        if(!a.isEmpty()) score+=snap.languageModels[i].getTransitionProb(i,"",a,b);
+                        if(score>strength) { alt=i; strength=score; }
+                    }
+                    if(alt>=0 && strength>Math.max(60,primary*.65)) {
+                        double share=Math.min(.83,strength/(double)(primary+strength+20));
+                        ranker.vote(snap.languageModels[alt],alt,a,b,history,
+                                collectExpectedContinuations(snap,a,b,alt),share);
+                    }
+                }
+                synchronized(personalLock) {
+                    if(!p2.isEmpty()) appendTopUserFollowersLocked(picks,p2+" "+p1,3);
+                    appendTopUserFollowersLocked(picks,p1,3);
+                }
+                // Retain attested conversational completions. A second domain
+                // can fill empty slots without pushing them out of the HUD.
+                List<String> ranked=ranker.rank(langIdx,a,b,contextLm,snap.byLower);
+                List<String> kept=new ArrayList<>(3);
+                for(String w:base) {
+                    if(lm.getTransitionProb(langIdx,a,b,w)>0 || contextLm.getTransitionProb(langIdx,a,b,w)>0)
+                        kept.add(w);
+                    if(kept.size()==3) break;
+                }
+                if(kept.size()==3) {
+                    ranked.retainAll(kept);
+                    // Preserve the established first reading in character mode.
+                    if(langIdx==6 || langIdx==8) {
+                        ranked.remove(kept.get(0));
+                        ranked.add(0,kept.get(0));
+                    }
+                } else {
+                    ranked.removeAll(kept);
+                    ranked.addAll(0,kept);
+                }
+                base=ranked;
+            }
+            for (String exp : base) {
                 picks.add(formatDisplayForLang(snap, exp, langIdx));
                 if (picks.size() >= 3) break;
             }
@@ -1825,7 +1937,17 @@ public final class GlideDecoder {
         while (list.size() < 3) {
             list.add(def[list.size()]);
         }
-        if(phrase!=null && !list.contains(phrase)) list.set(2,phrase);
+        if(phrase!=null && !list.contains(phrase)) {
+            int space=phrase.indexOf(' ');
+            String first=space<0 ? phrase : phrase.substring(0,space);
+            int slot=list.indexOf(first);
+            if(slot<0 && Polyglot.phrase(langIdx,history)!=null) slot=2;
+            if(slot>=0) {
+                String alternate=list.set(slot,phrase);
+                return new NextRanker.Picks(Arrays.asList(list.get(1),list.get(0),list.get(2)),
+                        slot==2 ? 2 : 1-slot,alternate);
+            }
+        }
         return Arrays.asList(list.get(1), list.get(0), list.get(2));
     }
 
@@ -1873,13 +1995,15 @@ public final class GlideDecoder {
         return word;
     }
 
+    private static final ThreadLocal<float[]> cumulative=ThreadLocal.withInitial(()->new float[128]);
     private static float resamplePolylinePacked(float[] px, float[] py, int n, float[] outXY) {
         if (n <= 0) return 0f;
         if (n == 1) {
             for (int k = 0; k < K; k++) { outXY[k] = px[0]; outXY[K + k] = py[0]; }
             return 0f;
         }
-        float[] cum = new float[n];
+        float[] cum = cumulative.get();
+        if (n>cum.length) cumulative.set(cum=new float[n]);
         cum[0] = 0f;
         for (int i = 1; i < n; i++) {
             cum[i] = cum[i - 1] + (float) Math.hypot(px[i] - px[i - 1], py[i] - py[i - 1]);
@@ -1903,7 +2027,50 @@ public final class GlideDecoder {
             outXY[k] = px[seg] + t * (px[seg + 1] - px[seg]);
             outXY[K + k] = py[seg] + t * (py[seg + 1] - py[seg]);
         }
+        // Four sums of four points. Triangle inequality gives a lower
+        // bound on the full distance, without changing its final score.
+        for(int i=0;i<8;i++) {
+            int k=4*i;
+            outXY[2*K+i]=(outXY[k]+outXY[k+1])+(outXY[k+2]+outXY[k+3]);
+        }
         return total;
+    }
+
+    private static final class SwipeWork {
+        float[] x=new float[128], y=new float[128], rawX=new float[128], rawY=new float[128];
+        final float[] path=new float[K*2+8], starts=new float[26], ends=new float[26], scores=new float[3];
+        final int[] corners=new int[6];
+        final String[] words=new String[3];
+        long[] bits=new long[0];
+        int used;
+        void smooth(float[] a,float[] b,int n) {
+            if(x.length<n) {
+                x=new float[n]; y=new float[n]; rawX=new float[n]; rawY=new float[n];
+                used=0;
+            }
+            int i=0;
+            while(i<used && i<n && rawX[i]==a[i] && rawY[i]==b[i]) i++;
+            for(;i<n;i++) {
+                rawX[i]=a[i]; rawY[i]=b[i];
+                x[i]=i==0 ? a[i] : .58f*a[i]+.42f*x[i-1];
+                y[i]=i==0 ? b[i] : .58f*b[i]+.42f*y[i-1];
+            }
+            used=n;
+        }
+    }
+    private final ThreadLocal<SwipeWork> swipeWork=ThreadLocal.withInitial(SwipeWork::new);
+    private List<List<WordEntry>> personalGlide;
+    private List<List<WordEntry>> personalBuckets() {
+        synchronized(personalLock) {
+            if(personalGlide==null) {
+                List<List<WordEntry>> groups=new ArrayList<>(26);
+                for(int i=0;i<26;i++) groups.add(new ArrayList<>());
+                for(WordEntry w:personalEntries.values()) if(w.collapsed.length()>=2)
+                    groups.get(w.collapsed.charAt(0)-'a').add(w);
+                personalGlide=groups;
+            }
+            return personalGlide;
+        }
     }
 
     public List<String> decodeGlide(float[] traceX, float[] traceY, int count) {
@@ -1920,23 +2087,16 @@ public final class GlideDecoder {
         int ctxLangBit = (1 << ctxLangIdx);
         Set<String> expectedSet = new LinkedHashSet<>(collectExpectedContinuations(snap, prev2, prev1, ctxLangIdx));
 
-        float[] smX = new float[count];
-        float[] smY = new float[count];
-        smX[0] = traceX[0];
-        smY[0] = traceY[0];
-        for (int i = 1; i < count; i++) {
-            smX[i] = 0.58f * traceX[i] + 0.42f * smX[i - 1];
-            smY[i] = 0.58f * traceY[i] + 0.42f * smY[i - 1];
-        }
-
-        float[] sxy = new float[K * 2];
-        float swipeArc = resamplePolylinePacked(smX, smY, count, sxy);
+        SwipeWork work=swipeWork.get();
+        work.smooth(traceX,traceY,count);
+        float[] sxy=work.path;
+        float swipeArc=resamplePolylinePacked(work.x,work.y,count,sxy);
         if (swipeArc < 0.065f) return Collections.emptyList();
 
         float[] kCx = snap.keyCx;
         float[] kCy = snap.keyCy;
 
-        int[] cornerChars = new int[6];
+        int[] cornerChars = work.corners;
         int cornerCount = 0;
         for (int k = 2; k < K - 2 && cornerCount < 6; k++) {
             float vx1 = sxy[k] - sxy[k - 2], vy1 = sxy[K + k] - sxy[K + k - 2];
@@ -1956,10 +2116,11 @@ public final class GlideDecoder {
         float endX1 = sxy[K - 2], endY1 = sxy[2 * K - 2];
         float endX2 = sxy[K - 3], endY2 = sxy[2 * K - 3];
 
-        String[] bestWords = new String[3];
-        float[] bestScores = {1e9f, 1e9f, 1e9f};
-
-        float[] starts = new float[26], ends = new float[26];
+        String[] bestWords=work.words;
+        float[] bestScores=work.scores;
+        Arrays.fill(bestWords,null);
+        Arrays.fill(bestScores,1e9f);
+        float[] starts=work.starts, ends=work.ends;
         for (int c = 0; c < 26; c++) {
             starts[c] = (float) Math.hypot(startX - kCx[c], startY - kCy[c]);
             ends[c] = Math.min((float) Math.hypot(endX - kCx[c], endY - kCy[c]),
@@ -1967,18 +2128,26 @@ public final class GlideDecoder {
                              (float) Math.hypot(endX2 - kCx[c], endY2 - kCy[c]) + .012f));
         }
 
-        synchronized (personalLock) {
-            for (WordEntry word : personalEntries.values()) {
-                scoreGlideEntry(word, snap, ctxLangIdx, ctxLangBit, expectedSet, sxy, swipeArc,
-                        starts, ends, cornerChars, cornerCount, bestWords, bestScores);
-            }
+        List<List<WordEntry>> personal=personalBuckets();
+        for(int i=0;i<26;i++) {
+            if(starts[i]>.165f) continue;
+            for(WordEntry w:personal.get(i)) scoreGlideEntry(w,snap,ctxLangIdx,ctxLangBit,expectedSet,
+                    sxy,swipeArc,starts,ends,cornerChars,cornerCount,bestWords,bestScores);
         }
-        long[] bits = new long[(snap.glide.maxBucket + 63) >>> 6];
+        int size=(snap.glide.maxBucket+63)>>>6;
+        if(work.bits.length<size) work.bits=new long[size];
+        long[] bits=work.bits;
+        Arrays.fill(bits,0L);
         for (int first = 0; first < 26; first++) {
             if (glideGeneration.get() != gen) return Collections.emptyList();
             if (starts[first] > .165f) continue;
             List<WordEntry> bucket = snap.byFirstLetter[first];
-            snap.glide.select(first, ends, swipeArc, bits);
+            if(!useNative || snap.glide.packed==null ||
+                    !shortlist(snap.glide.packed,snap.glide.offsets,sxy,ends,starts[first],swipeArc,bestScores[2],
+                            .014f+(ctxLangIdx>=6 ? .032f : .0095f)+cornerCount*.0045f,first,
+                            (GlideIndex.band(swipeArc*.38f)<<8)|GlideIndex.band(swipeArc*2.35f),bits)) {
+                snap.glide.select(first, ends, swipeArc, bits);
+            }
             for (int block = 0; block < bits.length; block++) {
                 long matches = bits[block];
                 bits[block] = 0;
@@ -2011,9 +2180,18 @@ public final class GlideDecoder {
         if (e.arcLen < swipeArc * 0.38f || e.arcLen > swipeArc * 2.35f) return;
 
         float shapeSum = 0f;
-        float ceiling=(bestScores[2] + .014f + .032f + cornerCount*.0045f + e.logFreqBonus
+        float langCoherenceBonus = ((e.langMask & ctxLangBit) != 0)
+                ? ((ctxLangIdx >= 6 && activeScriptMode != CjkEngine.SCRIPT_LATIN) ? 0.032f : 0.0095f)
+                : 0f;
+        float ceiling=(bestScores[2] + .014f + langCoherenceBonus + cornerCount*.0045f + e.logFreqBonus
                 - .48f*dStart - .46f*dEnd - Math.abs(e.arcLen-swipeArc)*.085f + .00001f)*K;
         if(ceiling<0) return;
+        float bound=0;
+        for(int i=2*K;i<2*K+4;i++) {
+            float x=Math.abs(sxy[i]-txy[i]), y=Math.abs(sxy[i+4]-txy[i+4]);
+            bound+=Math.max(x,y);
+        }
+        if(bound>ceiling) return;
         for (int k = 0; k < K; k++) {
             double dx = sxy[k] - txy[k], dy = sxy[K + k] - txy[K + k];
             shapeSum += (float) Math.sqrt(dx * dx + dy * dy);
@@ -2027,9 +2205,6 @@ public final class GlideDecoder {
             if (e.collapsed.indexOf(cc) > 0) cornerBonus += 0.0045f;
         }
 
-        float langCoherenceBonus = ((e.langMask & ctxLangBit) != 0)
-                ? ((ctxLangIdx >= 6 && activeScriptMode != CjkEngine.SCRIPT_LATIN) ? 0.032f : 0.0095f)
-                : 0f;
         float bigramBonus = expectedSet.contains(e.lower) ? 0.014f : 0f;
 
         float totalCost = meanShape + 0.48f * dStart + 0.46f * dEnd
@@ -2037,17 +2212,21 @@ public final class GlideDecoder {
 
         if (totalCost < bestScores[2]) {
             String cand = formatEntryForLang(snap, e, ctxLangIdx);
-            if (cand.equals(bestWords[0]) || cand.equals(bestWords[1])) return;
-            if (totalCost < bestScores[0]) {
-                bestScores[2] = bestScores[1]; bestWords[2] = bestWords[1];
-                bestScores[1] = bestScores[0]; bestWords[1] = bestWords[0];
-                bestScores[0] = totalCost;     bestWords[0] = cand;
-            } else if (totalCost < bestScores[1]) {
-                bestScores[2] = bestScores[1]; bestWords[2] = bestWords[1];
-                bestScores[1] = totalCost;     bestWords[1] = cand;
-            } else {
-                bestScores[2] = totalCost;     bestWords[2] = cand;
+            // The same display may be reached via several readings, e.g.
+            // Korean 2-Bulsik and romanization. Keep its cheapest path even
+            // when the first reading already occupies the center or left slot.
+            // This also makes the shortlist bound independent of visit order.
+            int pos=2;
+            if(cand.equals(bestWords[0])) pos=0;
+            else if(cand.equals(bestWords[1])) pos=1;
+            if(totalCost>=bestScores[pos]) return;
+            while(pos>0 && totalCost<bestScores[pos-1]) {
+                bestScores[pos]=bestScores[pos-1];
+                bestWords[pos]=bestWords[pos-1];
+                pos--;
             }
+            bestScores[pos]=totalCost;
+            bestWords[pos]=cand;
         }
     }
 
@@ -2430,6 +2609,12 @@ public final class GlideDecoder {
         WordEntry e = snap.byLower.get(lower);
         int m = (e != null) ? (e.langMask & Prefs.LANG_LATIN_MASK) : 0;
         return m | snap.tier2.getLangMask(lower);
+    }
+
+    boolean allowShortcut(String typed,boolean consume) {
+        if(!normalizeContextKey(typed).equals(suppressedAutoCorrectLower)) return true;
+        if(consume) suppressedAutoCorrectLower=null;
+        return false;
     }
 
     public void suppressAutoCorrectOnce(String rawWord) {
@@ -3111,7 +3296,7 @@ public final class GlideDecoder {
 
         // Keep function words across switches after foreign nouns, greetings and borrowed terms.
         if ((knownMask & enabledLatinMask & Prefs.LANG_FR) != 0
-                && Set.of("le", "la", "les", "ce", "ces", "des", "un", "une", "du").contains(lower)) return null;
+                && Set.of("le", "la", "les", "ce", "ces", "des", "un", "une", "du", "je", "on", "il").contains(lower)) return null;
         // An unknown token after a greeting is often a name. Avoid fuzzy substitution.
         if (knownMask == 0 && L >= 3 && Set.of("hello", "hi", "thanks", "merci", "salut", "bonjour",
                 "hey", "merhaba").contains(p1Norm)) return null;
@@ -3271,6 +3456,10 @@ public final class GlideDecoder {
             ctxLangIdx = firstEnabledLangIdx(enabledLatinMask);
         }
         String p2Norm = normalizeContextKey(cleanToken(prev2));
+        if((enabledLatinMask & Prefs.LANG_FR)!=0 && p1Lower.equals("a")
+                && (cLower.equals("demain") || cLower.equals("bientôt"))
+                && Set.of("merci","salut","ok","abi","bro","team","ciao","bye").contains(p2Norm))
+            return Polyglot.capitalize(rawPrev1,"à")+" "+effectiveCurr;
         String local=Polyglot.pair(ctxLangIdx,p2Norm,rawPrev1,effectiveCurr);
         if(local!=null) return local;
         String res = contextLm.checkTwoWordRetroCorrection(

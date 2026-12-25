@@ -63,3 +63,26 @@ adb -s "$SERIAL" uninstall local.p26.benchmark
 ```
 
 Le résultat WORDS donne le nombre de tracés synthétiques et les réussites au premier choix ou parmi les trois candidats. Six mots par langue latine active sont tracés deux fois, avec et sans décalages. Chaque lancement mesure un processus neuf, avec 60 passages de chauffe et 200 mesures du même tracé de 10 points. Vérifier la présence de `SWIPE` et du code final `-1` dans chaque sortie.
+
+## Extension v3.7.1
+
+Le banc de frappe comprend 1 500 essais. Les quatre séries TR, DE, ES et IT utilisent chacune 300 variantes générées, avec une pause demandée de 8 ms par touche. La série d’édition contient une vérification de « merci abi a demain ». Les séries FR et FR + EN conservent leurs temporisations longues pour les essais de la touche Entrée.
+
+Pour comparer les deux versions de Swipe, conserver les sorties de chaque version séparément. Le paquet de test réutilise la même clé temporaire pour les deux APK. Les masques individuels suivent l’ordre FR, EN, TR, DE, ES, IT, ZH, KO et JA. Le banc charge aussi la bibliothèque ARM64 si elle est présente dans l’APK.
+
+```bash
+bench="$(mktemp -d)"
+for version in 370 371; do
+    bash tests/device/bench/build.sh "$APKS/$version.apk" "$bench"
+    adb -s "$SERIAL" install -t -r --no-incremental "$bench/benchmark.apk"
+    for mask in 1 3 63 511 2 4 8 16 32 64 128 256; do
+        adb -s "$SERIAL" shell am instrument -w -r -e mask "$mask" local.p26.benchmark/.Measure > "$bench/$version-$mask.txt"
+    done
+done
+adb -s "$SERIAL" uninstall local.p26.benchmark
+python3 tests/device/bench/report.py "$bench"
+```
+
+Pour chaque langue seule, SAMPLE donne les résultats sur 600 entrées tirées de manière reproductible parmi les 20 000 premières, limitées aux séquences de 3 à 12 lettres. Chaque mot suit les centres des touches puis une variante avec perturbation. Les lectures explicites des dictionnaires fournissent les positions pour les trois langues asiatiques. Les dictionnaires servent ici de source des trajectoires idéales. Cette mesure favorise les mots connus du moteur et ne mesure pas la reconnaissance de gestes spontanés. Les indicateurs path50 et path95 portent sur ces parcours variés. Les temps p50_ms et p95_ms utilisent le tracé fixe historique.
+
+Pour la v3.7.1, le banc active et désactive la présélection native sur 2 500 tracés aléatoires par masque puis compare les listes ordonnées. Un écart, l’absence de la bibliothèque ou un nombre insuffisant de résultats non vides fait échouer la série.

@@ -38,6 +38,9 @@ public final class Release370 extends Editing {
             start("ihr seid heute "); expect("Ihr seid heute ");
             start("seit gestern "); expect("Seit gestern ");
         } else if(mask==16) {
+            start("di lo que piensas "); expect("Di lo que piensas ");
+            start("esto es justo la cosa que necesitas "); expect("Esto es justo la cosa que necesitas ");
+            start("que necesitas "); expect("Qué necesitas ");
             Prefs.marks=true;
             start("como estas"); ime.onInsertSymbol("?"); expect("¿Cómo estás?");
             back(); expect("Como estas");

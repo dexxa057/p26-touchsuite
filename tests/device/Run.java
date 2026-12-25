@@ -53,7 +53,7 @@ public class Run extends Instrumentation {
         });
         for(int i=0;i<50&&f.connections==previous;i++)SystemClock.sleep(10);
         if(f.connections==previous)throw new IllegalStateException("No input connection");
-        SystemClock.sleep(95);
+        SystemClock.sleep(group.equals("multi") ? 50 : 95);
         f.pre=f.direct=f.commits=f.edits=keys=0;
         long begin=SystemClock.elapsedRealtime();
         for(char c:phrase.toCharArray()) {
@@ -70,7 +70,7 @@ public class Run extends Instrumentation {
             } else press(c);
         }
         long elapsed=SystemClock.elapsedRealtime()-begin;
-        SystemClock.sleep(115);
+        SystemClock.sleep(group.equals("multi") ? 70 : 115);
         read();
         log("ROW\t"+group+"\t"+phrase+"\t"+result.replace("\n","\\n")+"\t"+keys+"\t"+f.pre+"\t"+f.direct+"\t"+f.commits+"\t"+f.edits+"\t"+elapsed);
         if(f.commits==0) throw new IllegalStateException("No IME commits");
@@ -132,7 +132,7 @@ public class Run extends Instrumentation {
             }else if(mode.equals("smoke")){
                 for(String t:new String[]{"bonjout ","tu aurais du temps ","tu aurais du venir ","thank tou ","your right about that "})test(mode,t,normal);
             }else{
-                for(String t:new String[]{"your right ","your right about ","your right about <","your right about < ","its working  ","its working  <","tu aurais du ","tu aurais du le faire ","tu aurais du le faire <","tu aurais du le faire < ","a cote ","a cote <","a cote < ","bonjout < ","your right |about ","your right #about ","bien sur  ","tu es la~","merci abi ","une update ","le build ","qwertzuiop asdfghjkl yxcvbnm "})test(mode,t,normal);
+                for(String t:new String[]{"your right ","your right about ","your right about <","your right about < ","its working  ","its working  <","tu aurais du ","tu aurais du le faire ","tu aurais du le faire <","tu aurais du le faire < ","a cote ","a cote <","a cote < ","bonjout < ","your right |about ","your right #about ","bien sur  ","tu es la~","merci abi ","merci abi a demain ","une update ","le build ","qwertzuiop asdfghjkl yxcvbnm "})test(mode,t,normal);
                 test("password","bonjout ",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
                 test("email","bonjout ",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
             }

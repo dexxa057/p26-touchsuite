@@ -1,4 +1,4 @@
-"""Generate 5,000 additional Latin-script cases and a deterministic 320-case device subset."""
+"""Generate 5,000 additional Latin-script cases and a deterministic 1,200-case device subset."""
 import csv
 from pathlib import Path
 import runpy
@@ -69,7 +69,7 @@ def main():
     data = {lang:list(rows(lang)) for lang in SOURCES}
     assert all(len(set(row[2] for row in items))==len(items)==1250 for items in data.values())
     if '--device' in sys.argv:
-        write(Path(sys.argv[-1]),(items[i*13%1250] for items in data.values() for i in range(80)))
+        write(Path(sys.argv[-1]),(items[i*13%1250] for items in data.values() for i in range(300)))
         return
     suite=runpy.run_path(str(HERE.parent/'scripts/verify_v3_audit.py'))
     run=suite['run']

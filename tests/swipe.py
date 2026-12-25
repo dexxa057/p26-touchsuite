@@ -28,6 +28,6 @@ with tempfile.TemporaryDirectory() as tmp:
     decoder.write_text(src[:end]+reference+src[end:])
     cp = "out:"+suite["ANDROID_JAR"]
     run([suite["JAVAC"],"--release","11","-cp",cp,"-d","out",str(decoder),str(here/"SwipeCheck.java")],work)
-    for mask,layout in [(1,0),(63,1),(511,2)]:
+    for mask,layout in [(1,0),(3,2),(63,1),(511,2)]:
         print(run([suite["JAVA"],"-Xmx768m","-Dmask="+str(mask),"-cp",cp,
                    "com.zinwa.p26touch.SwipeCheck",str(layout)],work).strip())

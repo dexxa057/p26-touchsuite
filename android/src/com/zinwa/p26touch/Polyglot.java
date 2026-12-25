@@ -6,7 +6,8 @@ import java.util.*;
 final class Polyglot {
     private static final Set<String> TECH = Set.of("android","linux","irfan","github","git","wifi",
             "api","apk","sdk","adb","usb","rom","ssh","json","http","https","html","css","ios",
-            "bluetooth","docker","python","debug","java","swift","kotlin","gradle","lineageos");
+            "bluetooth","docker","python","debug","java","swift","kotlin","gradle","lineageos",
+            "fastboot","magisk","webgpu","opencl","varchar","yaml","nginx","localhost","gitlab","vulkan");
     private static final Map<String,String> TR = Map.ofEntries(
             Map.entry("aksamlar","akşamlar"),Map.entry("tesekkur","teşekkür"),Map.entry("nasilsin","nasılsın"),
             Map.entry("nasilsiniz","nasılsınız"),Map.entry("gunaydin","günaydın"),Map.entry("gorusuruz","görüşürüz"),
@@ -70,9 +71,36 @@ final class Polyglot {
         }
         return null;
     }
+    // Explicit, local shortcuts only. Never expand substrings or recurse.
+    static String expand(String lines,String raw) {
+        if(lines.isEmpty() || raw.length()<2 || raw.length()>24) return null;
+        for(String line:lines.split("\n")) {
+            int split=line.indexOf('=');
+            if(split<2 || !line.substring(0,split).trim().equalsIgnoreCase(raw)) continue;
+            String value=line.substring(split+1).trim();
+            if(value.isEmpty() || value.length()>120 || value.equalsIgnoreCase(raw)) return null;
+            return capitalize(raw,value);
+        }
+        return null;
+    }
+    static boolean validShortcuts(String text) {
+        Set<String> seen=new HashSet<>();
+        if(text.length()>4096) return false;
+        for(String line:text.split("\n")) {
+            if(line.trim().isEmpty()) continue;
+            int split=line.indexOf('=');
+            if(split<2) return false;
+            String key=line.substring(0,split).trim().toLowerCase(Locale.ROOT);
+            if(!key.matches("[a-z]{2,24}") || !seen.add(key) || expand(line,key)==null) return false;
+        }
+        return true;
+    }
     static String word(int lang, int mask, String prev, String w) {
         String p=prev.toLowerCase(Locale.ROOT);
-        if ((mask & Prefs.LANG_TR)!=0 && (lang==2 || TR.containsKey(w) && w.length()>=6 || w.contains("yor"))) {
+        if ((mask & Prefs.LANG_TR)!=0 && (lang==2 || TR.containsKey(w) && w.length()>=6 || w.startsWith("arkadas") || w.startsWith("tesekkur") || w.contains("yor"))) {
+            if(w.startsWith("arkadas") && in(w.substring(7),"lar larim im iz larimiz larimla"))
+                return "arkadaş"+w.substring(7).replace('i','ı');
+            if(w.startsWith("tesekkur") && in(w.substring(8),"ler lerim lerimi lerimiz")) return "teşekkür"+w.substring(8);
             if(w.equals("aksam")) return in(p,"mekanik teknik metal") ? w : "akşam";
             if(w.equals("iyi") && p.isEmpty()) return "iyi";
             if(TR.containsKey(w)) return TR.get(w);
@@ -115,7 +143,13 @@ final class Polyglot {
     static String pair(int lang, String prev, String first, String second) {
         String p=prev.toLowerCase(Locale.ROOT), a=first.toLowerCase(Locale.ROOT), b=second.toLowerCase(Locale.ROOT);
         String changed=null;
-        if(lang==2 && in(a,"bende sende bizde sizde") &&
+        if(lang==0 && a.equals("etes") && p.equals("vous") && in(b,"ici disponible disponibles prêt prêts là")) {
+            changed="êtes";
+        } else if(lang==1 && a.equals("of") && in(p,"should would could might")
+                && in(b,"been gone done known seen heard taken said told made")) {
+            // Wait for a participle so "should of course" survives.
+            changed="have";
+        } else if(lang==2 && in(a,"bende sende bizde sizde") &&
                 in(b,"geliyorum geliyorsun geliyoruz geliyorsunuz istiyorum seviyorum gidiyorum gelirim geldim hazırım")) {
             changed=a.substring(0,a.length()-2)+" de";
         } else if(lang==3) {
@@ -123,7 +157,7 @@ final class Polyglot {
                     in(b,"ich du er sie es wir ihr alles")) changed="dass";
             if(a.equals("seid") && p.isEmpty() && in(b,"gestern heute morgen montag dienstag mittwoch donnerstag freitag samstag sonntag jahren wochen monaten")) changed="seit";
             if(a.equals("seit") && b.equals("ihr") && p.isEmpty()) changed="seid";
-            if(in(a+b,"bahnhof wochenende haustür hausaufgaben arbeitszeit geburtstag bundesliga"))
+            if(in(a+b,"bahnhof wochenende haustür hausaufgaben arbeitszeit geburtstag bundesliga arbeitsplatz haustier bahnsteig hauptbahnhof sonnenbrille handyvertrag flughafen krankenhaus"))
                 return Character.toUpperCase(a.charAt(0))+a.substring(1)+b;
         } else if(lang==4) {
             if(a.equals("tu") && in(b,"eres tienes quieres puedes sabes vienes haces estás estas vas dices hablas")) changed="tú";
@@ -132,13 +166,13 @@ final class Polyglot {
             if(a.equals("si") && in(b,"claro gracias señor señora")) changed="sí";
             if(a.equals("como") && in(b,"estás estas está te se puedo podemos")) changed="cómo";
             if(a.equals("donde") && in(b,"estás estas está esta queda vives vas")) changed="dónde";
-            if(a.equals("que") && in(b,"hora tal haces pasa quieres")) changed="qué";
+            if(a.equals("que") && p.isEmpty() && in(b,"hora tal haces pasa quieres necesitas piensas buscas opinas")) changed="qué";
         } else if(lang==5) {
             if(a.equals("e") && in(b,"vero possibile importante necessario pronto pronta qui lì tardi bello bella")
                     && (p.isEmpty() || in(p,"non lui lei questo questa tutto oggi come cosa"))) changed="è";
             if(a.equals("a") && in(p,"lui lei non marco chi si") && in(b,"fatto detto visto finito mangiato preso scritto parlato chiamato comprato")) changed="ha";
             if(a.equals("anno") && in(b,"fatto detto visto finito mangiato preso scritto parlato chiamato comprato")) changed="hanno";
-            if(a.equals("un") && in(b,"amica idea ora altra isola occasione auto")) return capitalize(first,"un'"+b);
+            if(a.equals("un") && in(b,"amica idea ora altra isola occasione auto esperienza emozione")) return capitalize(first,"un'"+b);
             if(a.equals("gli") && in(b,"amico studente")) return capitalize(first,"gli "+b.substring(0,b.length()-1)+"i");
         }
         return changed==null ? null : capitalize(first,changed)+" "+second;

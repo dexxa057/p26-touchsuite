@@ -16,3 +16,6 @@ android/assets/p26-touchd
 audit/
 .DS_Store
 Thumbs.db
+
+# Offline language-model tooling
+__pycache__/

@@ -22,14 +22,18 @@ mkdir gen classes
 "$bt/apksigner" verify "$apk"
 unzip -q "$apk" 'assets/*' -x 'assets/p26-touchd'
 "$bt/aapt2" compile --dir "$root/android/res" -o res.zip
-"$bt/aapt2" link -I "$lib" --manifest "$root/android/AndroidManifest.xml" --java gen -o api.apk res.zip
+"$bt/aapt2" link -0 bin -0 idx -I "$lib" --manifest "$root/android/AndroidManifest.xml" --java gen -o api.apk res.zip
 # Compile against the current Java signatures. Only Measure goes into the benchmark DEX.
 javac --release 11 -encoding UTF-8 -cp "$lib" -d classes "$src/Measure.java" \
     "$root"/android/src/com/zinwa/p26touch/*.java gen/com/zinwa/p26touch/R.java
 "$bt/d8" --min-api 33 --lib "$lib" --classpath classes --output . classes/local/p26/benchmark/Measure.class
-"$bt/aapt2" link -I "$lib" --manifest "$src/AndroidManifest.xml" -A assets -o tmp.apk
+"$bt/aapt2" link -0 bin -0 idx -I "$lib" --manifest "$src/AndroidManifest.xml" -A assets -o tmp.apk
 unzip -p "$apk" classes.dex > classes2.dex
 zip -q tmp.apk classes.dex classes2.dex
+if unzip -Z1 "$apk" | grep -Fx 'lib/arm64-v8a/libp26swipe.so'; then
+    unzip -q "$apk" 'lib/arm64-v8a/libp26swipe.so'
+    zip -q tmp.apk lib/arm64-v8a/libp26swipe.so
+fi
 "$bt/zipalign" -f -p 4 tmp.apk aligned.apk
 "$bt/apksigner" sign --ks ../signing.jks --ks-pass pass:testonly --out ../benchmark.apk aligned.apk
 unzip -p ../benchmark.apk classes2.dex | cmp - classes2.dex

@@ -94,13 +94,14 @@ public final class P26InputMethodService extends InputMethodService
     private boolean consumedEnter;
     private long lastLetterAt;
     private int keyInterval;
-    private boolean confirmableTrace;
+    private boolean confirmableTrace,traceRight;
+    private int liveCount;
     private float traceStartX, traceStartY;
     private int enterAction;
     private boolean enterInsertsLine;
     private boolean predictionsAllowed = false;
     private boolean transformsAllowed = false;
-    private boolean learningAllowed = false;
+    private boolean learningAllowed = false, shortcutsAllowed;
     private boolean glideAllowed = false;
 
     private int expectedSelEnd = -1;
@@ -409,6 +410,7 @@ public final class P26InputMethodService extends InputMethodService
 
         predictionsAllowed = editorActive && !isSensitiveField && !isNumericOnly;
         transformsAllowed = predictionsAllowed && !isUriOrEmail;
+        shortcutsAllowed=transformsAllowed && !incognito && (inputType & InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)==0;
         learningAllowed = transformsAllowed && !incognito && Prefs.getLearnWords(this);
         glideAllowed = transformsAllowed;
     }
@@ -1283,6 +1285,13 @@ public final class P26InputMethodService extends InputMethodService
     private Edit decide(SentenceCtx ctx, String typed, boolean end, boolean preview) {
         if(Prefs.getInputScriptMode(this)!=CjkEngine.SCRIPT_LATIN) return null;
         boolean enabled = transformsAllowed && !isSensitiveField && Prefs.getAutoCorrect(this);
+        if(enabled && shortcutsAllowed && Prefs.isUserUnlocked(this) && typed.length()>=2) {
+            String expansion=Polyglot.expand(Prefs.getShortcuts(this),typed);
+            if(expansion!=null && !decoder.isPersonal(typed)) {
+                if(!decoder.allowShortcut(typed,!preview)) return null;
+                return new Edit(typed,expansion,null,"",Prefs.getProfile(this)!=0,null);
+            }
+        }
         String fix = resolveAutoReplacement(typed, ctx, !preview);
         if (!enabled) return fix == null ? null : new Edit(typed, fix, null, "", true, null);
         String current = fix == null ? typed : fix;
@@ -1444,6 +1453,17 @@ public final class P26InputMethodService extends InputMethodService
     private void commitPunctuationBody(InputConnection ic,String sym) {
         forgetUndo();
         if (currentWord.length() == 0 && isAutoCorrectPunctuation(sym) && finishPendingClause(ic, sym)) return;
+        // Remove only the separator this IME just emitted, never pasted whitespace.
+        if(currentWord.length()==0 && transformsAllowed && !isSensitiveField && previousEnd==expectedSelEnd
+                && previousEnd>0 && !previousWord.isEmpty() && (",".equals(sym) || ".".equals(sym))
+                && matchesEditor(ic,previousWord+" ")) {
+            Edit punctuation=new Edit(" ",sym,null,previousWord,false,null);
+            if(applyEdit(ic,punctuation,"",false)) {
+                cancelRevision();
+                lastInsertWasAutoGlide=false;
+                return;
+            }
+        }
         if (sym != null && sym.length() == 1 && isIntraWordConnector(sym.charAt(0))
                 && predictionsAllowed && !isSensitiveField && currentWord.length() > 0) {
             commitTextTracked(ic, sym);
@@ -1538,6 +1558,7 @@ public final class P26InputMethodService extends InputMethodService
         int kh = IpcClient.get().getKbdH();
         activeGlideSeq++;
         glideCount = 1;
+        liveCount=0;
         glideIsoX[0] = PassportLayout.toIsoX(x, kw);
         glideIsoY[0] = PassportLayout.toIsoY(y, kw, kh);
         if (hudView != null) {
@@ -1567,8 +1588,9 @@ public final class P26InputMethodService extends InputMethodService
             hudView.addTrailPoint(x / (float) Math.max(1, kw), y / (float) Math.max(1, kh));
             long now = SystemClock.elapsedRealtime();
             final int seq = activeGlideSeq;
-            if (glideCount >= 5 && (now - lastLiveDecodeMs) >= 55) {
+            if (glideCount >= 5 && liveCount!=glideCount && (now - lastLiveDecodeMs) >= 40) {
                 lastLiveDecodeMs = now;
+                liveCount=glideCount;
                 SentenceCtx ctx = readSentenceContext();
                 List<String> live = decoder.adaptiveGlide(glideIsoX,glideIsoY,glideCount,ctx.prev2,ctx.prev1,adaptive());
                 if (seq == activeGlideSeq && glideCount > 0 && !live.isEmpty()) {
@@ -1597,7 +1619,7 @@ public final class P26InputMethodService extends InputMethodService
         SentenceCtx ctx = readSentenceContext();
         List<String> top3 = decoder.adaptiveGlide(glideIsoX,glideIsoY,glideCount,ctx.prev2,ctx.prev1,adaptive());
         confirmableTrace=adaptive() && !top3.isEmpty();
-        if(confirmableTrace) { traceStartX=glideIsoX[0]; traceStartY=glideIsoY[0]; }
+        if(confirmableTrace) { traceRight=glideIsoX[glideCount-1]>=glideIsoX[0]; traceStartX=glideIsoX[0]; traceStartY=glideIsoY[0]; }
         glideCount = 0;
         if (hudView != null) hudView.clearTrail();
 
@@ -1621,7 +1643,7 @@ public final class P26InputMethodService extends InputMethodService
 
     @Override
     public void onFlickUp(int column) {
-        if (!editorActive || hudView == null) return;
+        if (!editorActive || hudView == null || column<0 || column>2) return;
         if (hudView.isSymbolsMode() && !isNumericOnly) {
             hudView.setSymbolsMode(false);
             hapticTick(10);
@@ -1809,9 +1831,17 @@ public final class P26InputMethodService extends InputMethodService
         ic.endBatchEdit();
 
         hangulComposer.reset();
-        if(confirmSwipe && adaptive()) decoder.confirmTrace(this,word,traceStartX,traceStartY);
+        if(confirmSwipe && adaptive()) decoder.confirmTrace(this,word,traceStartX,traceStartY,traceRight);
         if(!replaced.isEmpty()) confirmMotor(replaced,word);
-        recordLearningIfAllowed(ctx, word);
+        if(replaced.isEmpty() && !lastInsertWasAutoGlide && word.indexOf(' ')>0 && transformsAllowed) {
+            lastAutoCorrectedCommitted=word+(addSpace ? " " : "");
+            lastAutoCorrectedRaw="";
+            undoAnchor=ctx.prev1.isEmpty() ? "" : ctx.prev1+" ";
+            lastRefusalKey=mayLearn() ? GlideDecoder.refusalKey(ctx.prev1,"",word) : null;
+            learnAfterEdit=ctx;
+            learnTarget=word;
+            explicitPick=true;
+        } else recordLearningIfAllowed(ctx,word);
 
         lastInsertWasAutoGlide = false;
         consumeOneShotShift();
@@ -2012,7 +2042,7 @@ public final class P26InputMethodService extends InputMethodService
         String prev2 = (end < w2End) ? before.subSequence(end, w2End).toString() : "";
         SentenceCtx result=new SentenceCtx(prev2,prev1,false,false,exactOneSpace);
         int start=end;
-        for(int i=0;i<3 && start>0 && before.charAt(start-1)==' ';i++) {
+        for(int i=0;i<6 && start>0 && before.charAt(start-1)==' ';i++) {
             start--;
             while(start>0 && isWordTokenChar(before.charAt(start-1))) start--;
         }
@@ -2057,6 +2087,13 @@ public final class P26InputMethodService extends InputMethodService
             hudView.setAutoCorrectArmed(false);
             List<String> next = decoder.predictNextWords(ctx.prev2,ctx.prev1,ctx.atSentenceStart,
                     ctx.history,Prefs.getPhrases(this));
+            if(next instanceof NextRanker.Picks && mayLearn() && decoder.hasRefusals()) {
+                NextRanker.Picks words=(NextRanker.Picks)next;
+                if(decoder.refusalPenalty(GlideDecoder.refusalKey(ctx.prev1,"",words.get(words.slot)))>0) {
+                    next=new java.util.ArrayList<>(words);
+                    next.set(words.slot,words.alternate);
+                }
+            }
             if (pendingDecision != null && transformsAllowed && Prefs.getAutoCorrect(this)) {
                 ContextDecision d = pendingDecision;
                 hudEdit = candidate(d.left, d.raw, d.alternative, d.anchor, d, false, false);

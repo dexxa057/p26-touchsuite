@@ -151,6 +151,16 @@ public final class Prefs {
 
     public static int getProfile(Context c) { return sp(c).getInt("correction_profile",1); }
     public static void setProfile(Context c,int v) { sp(c).edit().putInt("correction_profile",v).apply(); }
+    private static SharedPreferences shortcuts(Context c) {
+        return c.getApplicationContext().getSharedPreferences("expansions",Context.MODE_PRIVATE);
+    }
+    static String getShortcuts(Context c) {
+        return isUserUnlocked(c) ? shortcuts(c).getString("rules","") : "";
+    }
+    static void setShortcuts(Context c,String rules) {
+        if(isUserUnlocked(c) && Polyglot.validShortcuts(rules)) shortcuts(c).edit().putString("rules",rules).apply();
+    }
+
     public static boolean getPhrases(Context c) { return sp(c).getBoolean("phrases",true); }
     public static void setPhrases(Context c,boolean v) { sp(c).edit().putBoolean("phrases",v).apply(); }
     public static boolean getAdaptive(Context c) { return sp(c).getBoolean("adaptive_keys",false); }

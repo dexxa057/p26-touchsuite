@@ -1,8 +1,19 @@
-# P26 TouchSuite v3.7.0 — Physical Keyboard & Capacitive Touchpad Suite for Zinwa P26
+# P26 TouchSuite v3.7.1 — Physical Keyboard & Capacitive Touchpad Suite for Zinwa P26
 
 **P26 TouchSuite** unlocks the full BlackBerry Passport experience on the **Zinwa P26** (LineageOS 24 / Android 17): combining its **29-key physical matrix (`QWERTZ` / `QWERTY` / `AZERTY`)** and its **`3232 × 906` capacitive Synaptics touch surface** into a fast, zero-ghost-touch daily keyboard and system-wide 120 Hz trackpad.
 
 > 📥 **Download / Téléchargement :** Grab **`P26TouchSuite.apk`** (and optional **`P26-TouchSuite-Magisk.zip`** for root auto-boot) from the [**Latest GitHub Release**](https://github.com/dexxa057/p26-touchsuite/releases/latest).
+
+### v3.7.1
+
+**Français** — Le clavier classe jusqu’à 32 propositions hors ligne avant d’en afficher trois. Il peut exploiter jusqu’à huit mots de contexte et une deuxième langue latine. La saisie de « merci abi a demain » donne « Merci abi à demain ». Les pronoms français restent protégés lors du passage de l’anglais au français.
+
+- Pour insérer une expression, glisser vers le haut dans sa colonne. Si un autre mot est affiché en petit, maintenir la suggestion à l’écran pour le choisir. Un retour arrière immédiat annule l’insertion de l’expression.
+- Dans **Raccourcis de saisie**, saisir une règle par ligne, par exemple `rdv=rendez-vous` ou `jarr=j’arrive`. Utiliser 2 à 24 lettres latines sans accent pour le raccourci et 120 caractères au maximum pour le texte. Aucun raccourci n’est préinstallé. Laisser la liste vide pour tout retirer. Ces règles sont distinctes de l’apprentissage et restent désactivées en mode privé, dans les mots de passe et les champs d’adresse. Elles utilisent le mode de correction choisi.
+- L’adaptation facultative tient compte des inversions de lettres, de la cadence, du côté du clavier et de la direction du geste. L’option reste désactivée par défaut.
+- Le Swipe utilise un filtre ARM64 avec calcul final en Java. L’APK grossit pour inclure les index directement lisibles en mémoire. Les [résultats par langue](tests/validation-v371.md) détaillent les gains, les limites et les essais sur le P26.
+
+**English** — The keyboard ranks up to 32 offline suggestions, uses up to eight words of history and can consult a second Latin-script language. An ARM64 shortlist accelerates Swipe while keeping the Java scorer. Flick up to insert a phrase, or hold the suggestion on screen to choose the smaller alternate word. Backspace immediately to undo a phrase. **Text shortcuts** accepts one entry per line, such as `brb=be right back`. Clear the list to remove shortcuts. Optional motor learning remains off by default. See [measurements and limitations](tests/validation-v371.md) and [model sources](tests/models-v371.md).
 
 ### v3.7.0
 
@@ -35,7 +46,7 @@ The keyboard now waits for context before changing ambiguous words. It preserves
 
 ---
 
-## 🇫🇷 Fonctionnalités principales (v3.7.0)
+## 🇫🇷 Fonctionnalités principales (v3.7.1)
 
 1. **9 Langues cumulables + Interface & Auto-Détection traduites en 9 langues** :
    - Toute l'application, la barre HUD, les dialogues et la tuile Quick Settings s'adaptent automatiquement à la langue système du téléphone (`English` par défaut international + `Français`, `Türkçe`, `Deutsch`, `Español`, `Italiano`, `简体中文`, `한국어`, `日本語`), et pré-activent automatiquement le bon dictionnaire et mode CJK au premier lancement.
@@ -64,12 +75,12 @@ The keyboard now waits for context before changing ambiguous words. It preserves
 
 ---
 
-## 🇬🇧 Key Features (v3.7.0)
+## 🇬🇧 Key Features (v3.7.1)
 
 - **Full 9-Language UI Localization & First-Launch Auto-Detection**: The entire dashboard, dialogs, HUD toasts, and Quick Settings tile automatically translate to your phone's system language (`EN` universal default + `FR`, `TR`, `DE`, `ES`, `IT`, `ZH`, `KO`, `JA`), and automatically enable your device language's dictionary & CJK input mode on first launch.
 
 - **9 Simultaneously Active Languages (~980,000 Indexed Lexicon Entries + 101,081 Base + 1,041,637 Corpus Transitions + Built-in Multilingual `P26SpellCheckerService`)**: Expanded `131k–165k`-word inflected dictionaries for **`EN` (131,882 US+UK words)**, **`FR` (155,946)**, **`TR` (145,000)**, **`DE` (165,000)**, **`ES` (165,000)**, and **`IT` (150,000)** with zero false red spellcheck underlines, plus native physical-keyboard **`ZH` (Pinyin → Hanzi)**, **`KO` (Real-time 2-Bulsik `두벌식` Hangul composition + Romanization)**, and **`JA` (Hepburn/Kunrei Romaji → Kanji/Hiragana/Katakana)** — switch scripts anytime with **`Shift + Space`** or the HUD badge (`ABC / 拼 / 한 / あ`).
-- **Hybrid Contextual Language Model, Morpho-Syntactic Agreement & Deferred Correction Engine v3.7.0 (ON by default, 1-tap On/Off toggle)**:
+- **Hybrid Contextual Language Model, Morpho-Syntactic Agreement & Deferred Correction Engine v3.7.1 (ON by default, 1-tap On/Off toggle)**:
   - **101,081-Transition Quantized Binary N-gram LM + Number-Agreed Next-Word Predictions** (`ngrams_v36.bin`; e.g. `keyboard → is` vs `keyboards → are`, `maison → est` vs `maisons → sont`).
   - **Contextual Real-Word Error Decoding & Deferred Corrections**: Fixes `this us → this is`, `a apple / a hour → an apple / an hour` (preserving `a user`), `its working well → it's working well` (preserving `its battery`), `your welcome! → you're welcome!` (preserving `your phone`), `their going home → they're going home` (preserving `their house`), `don t → don't`, plus full French paradigm-verified agreement (`je vais mangé → je vais manger`, `il aurais du le corrigé → il aurait dû le corriger`, `elle est arrivé → elle est arrivée`, `des probleme → des problèmes`, `a cote → à côté`, `des que → dès que`, `peut etre → peut-être`).
   - **Dictionary checks** for existing words (`texting`, `chargers`, `keyboards`, `wallpapers`) + **Protected Slang & Tech Set** (`idk`, `tbh`, `ngl`, `apk`, `adb`, `rtk`, `pkb`, `zinwa`).
@@ -118,3 +129,5 @@ Outputs are generated in `dist/`:
 The code is released under the [MIT License](LICENSE).
 
 The nine `lm_*.bin` models contain aggregated, quantized statistics derived from [Tatoeba](https://en.wiki.tatoeba.org/articles/show/using-the-tatoeba-corpus) sentences. See [contributors, changes and source checksums](android/assets/TATOEBA.txt) and the [CC BY 2.0 FR license](https://creativecommons.org/licenses/by/2.0/fr/).
+
+The supplemental `next_*.idx` tables use [OpenAssistant OASST1](https://huggingface.co/datasets/OpenAssistant/oasst1) and [Wikipedia contributors](https://huggingface.co/datasets/wikimedia/wikipedia). See the [data notices](android/assets/CONTEXT.txt), [Apache 2.0 license](android/assets/OASST-LICENSE.txt), [CC BY-SA 3.0 license](https://creativecommons.org/licenses/by-sa/3.0/) and [training procedure](tests/models-v371.md).

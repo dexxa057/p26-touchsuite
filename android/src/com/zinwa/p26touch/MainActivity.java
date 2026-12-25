@@ -108,7 +108,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(this);
-        title.setText("P26 TouchSuite v3.7.0");
+        title.setText("P26 TouchSuite v3.7.1");
         title.setTextColor(0xFFF8FAFC);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
@@ -331,6 +331,26 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
                     }).show();
         });
         card.addView(profile);
+        card.addView(actionButton(getString(R.string.shortcuts),0xFF172554,0xFF1D4ED8,v -> {
+            clearTestFocus(root);
+            if(!Prefs.isUserUnlocked(this)) return;
+            EditText editor=new EditText(this);
+            editor.setSingleLine(false);
+            editor.setMinLines(3);
+            editor.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+            editor.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                    | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            editor.setText(Prefs.getShortcuts(this));
+            editor.setHint(R.string.shortcut_example);
+            AlertDialog dialog=new AlertDialog.Builder(this).setTitle(R.string.shortcuts).setView(editor)
+                    .setPositiveButton(android.R.string.ok,null).setNegativeButton(android.R.string.cancel,null).show();
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(clicked -> {
+                String rules=editor.getText().toString().trim();
+                if(!Polyglot.validShortcuts(rules)) { editor.setError(getString(R.string.shortcut_example)); return; }
+                Prefs.setShortcuts(this,rules);
+                dialog.dismiss();
+            });
+        }));
         phrasesBtn=addTogglePill(card,getString(R.string.suggest_phrases),
                 () -> Prefs.getPhrases(this),val -> {
                     Prefs.setPhrases(this,val);

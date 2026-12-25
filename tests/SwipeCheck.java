@@ -13,7 +13,7 @@ public class SwipeCheck {
         Random rng = new Random(362);
         PassportLayout.KeySpec[] keys = PassportLayout.buildKeys(Prefs.layout);
         int matched = 0;
-        for (int i=0; i<160; i++) {
+        for (int i=0; i<2500; i++) {
             int n = 2+rng.nextInt(13);
             float[] x = new float[n], y = new float[n];
             for (int j=0; j<n; j++) {
@@ -29,6 +29,6 @@ public class SwipeCheck {
             if (!fast.isEmpty()) matched++;
         }
         if (matched < 50) throw new AssertionError("Insufficient non-empty traces");
-        System.out.println("layout="+Prefs.layout+" exact=160/160 nonempty="+matched);
+        System.out.println("layout="+Prefs.layout+" exact=2500/2500 nonempty="+matched);
     }
 }

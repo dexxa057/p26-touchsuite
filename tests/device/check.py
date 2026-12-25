@@ -9,9 +9,9 @@ import sys
 # name, instrumentation mode, count, pause between presses, hold time on Enter
 FR = [('french','french',12,80,50), ('fr','full',60,14,0)]
 BOTH = [('right','right',7,85,0), ('enter','enter',10,85,0), ('held','enter',10,85,75),
-        ('edits','edits',24,14,0), ('new','new',40,14,0), ('full','full',120,14,0),
+        ('edits','edits',25,14,0), ('new','new',40,14,0), ('full','full',120,14,0),
         ('actions','actions',4,14,0)]
-OTHER = [(code,'multi',80,14,0) for code in ('tr','de','es','it')]
+OTHER = [(code,'multi',300,8,0) for code in ('tr','de','es','it')]
 EAST = [(code,'east',4,35,0) for code in ('zh','ja','ko')]
 LINES = {
     'salut~':'Salut', 'bonjout~':'Bonjour', 'tu es la~':'Tu es là',
@@ -41,6 +41,7 @@ EDIT_TARGETS = [
     "Bien sûr. ",
     "Tu es là\\n",
     "Merci abi ",
+    "Merci abi à demain ",
     "Une update ",
     "Le build ",
     "Qwertzuiop asdfghjkl yxcvbnm ",
