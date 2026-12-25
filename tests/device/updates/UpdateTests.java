@@ -42,8 +42,8 @@ public final class UpdateTests extends Instrumentation {
     private void runChecks() throws Exception {
         check(UpdateRelease.newer("3.7.10", "3.7.9"), "numeric order");
         check(UpdateRelease.newer("4.0.0", "3.99.99"), "major");
-        for (String tag : new String[]{"3.7.1", "3.6.10", "3.8.0-rc1", "3.7", "99999999999.0.0", "../4.0.0"}) {
-            check(!UpdateRelease.newer(tag, "3.7.1"), tag);
+        for (String tag : new String[]{"3.7.2", "3.6.10", "3.8.0-rc1", "3.7", "99999999999.0.0", "../4.0.0"}) {
+            check(!UpdateRelease.newer(tag, "3.7.2"), tag);
         }
         check(UpdateRelease.trusted(new URL("https://release-assets.githubusercontent.com/download")), "asset host");
         for (String url : new String[]{"http://github.com/x", "https://github.com.invalid/",
@@ -51,20 +51,20 @@ public final class UpdateTests extends Instrumentation {
             check(!UpdateRelease.trusted(new URL(url)), url);
         }
         JSONObject asset = new JSONObject().put("name","P26TouchSuite.apk").put("state","uploaded")
-                .put("browser_download_url","https://github.com/dexxa057/p26-touchsuite/releases/download/v3.7.2/P26TouchSuite.apk")
+                .put("browser_download_url","https://github.com/dexxa057/p26-touchsuite/releases/download/v3.7.3/P26TouchSuite.apk")
                 .put("size",100L).put("digest","sha256:" + "0".repeat(64));
-        JSONObject data = new JSONObject().put("tag_name","v3.7.2").put("draft",false)
+        JSONObject data = new JSONObject().put("tag_name","v3.7.3").put("draft",false)
                 .put("prerelease",false).put("assets",new JSONArray().put(asset));
-        check(UpdateRelease.parse(data.toString(),"3.7.2") == null, "same release");
+        check(UpdateRelease.parse(data.toString(),"3.7.3") == null, "same release");
         for (String field : new String[]{"draft","prerelease"}) {
-            check(UpdateRelease.parse(data.put(field,true).toString(),"3.7.1") == null, field);
+            check(UpdateRelease.parse(data.put(field,true).toString(),"3.7.2") == null, field);
             data.put(field,false);
         }
         for (String field : new String[]{"name","state","browser_download_url","digest","size"}) {
             Object value = asset.get(field);
             asset.put(field,field.equals("size") ? -1 : "bad");
             try {
-                UpdateRelease.parse(data.toString(),"3.7.1");
+                UpdateRelease.parse(data.toString(),"3.7.2");
                 throw new AssertionError("accepted " + field);
             } catch (IOException expected) {
                 checks++;
@@ -81,7 +81,7 @@ public final class UpdateTests extends Instrumentation {
             StringBuilder digest = new StringBuilder("sha256:");
             for (byte b : MessageDigest.getInstance("SHA-256").digest(apk)) digest.append(String.format("%02x", b));
             asset.put("size",apk.length).put("digest",digest.toString());
-            UpdateRelease release = UpdateRelease.parse(data.toString(),"3.7.1");
+            UpdateRelease release = UpdateRelease.parse(data.toString(),"3.7.2");
             File cached = release.file(app);
             cached.getParentFile().mkdirs();
             if (variant.equals("digest")) apk[0] ^= 1;

@@ -1,4 +1,4 @@
-"""Offline v3.7.2 distribution checks, including all mmap address ranges."""
+"""Offline v3.7.3 distribution checks, including all mmap address ranges."""
 from pathlib import Path
 from zipfile import ZipFile, ZIP_STORED
 import hashlib, math, re, struct
@@ -70,7 +70,7 @@ def lexicon(b):
 
 def words(b,lang):
     magic,n=struct.unpack_from('>4sI',b)
-    assert magic==b'WD72' and 18000<=n<=(36000 if lang<6 else 22000)
+    assert magic==b'WD73' and 18000<=n<=(36000 if lang<6 else 22000)
     pos=8
     for _ in range(n):
         freq,flags,size=struct.unpack_from('>BBB',b,pos)
@@ -78,6 +78,10 @@ def words(b,lang):
         pos+=3
         word=b[pos:pos+(size&127)].decode().lower()
         pos+=size&127
+        if flags&128:
+            length=b[pos]
+            assert word==b[pos+1:pos+1+length].decode()
+            pos+=1+length
         if size&128:
             length=b[pos]
             word=b[pos+1:pos+1+length].decode('ascii')
@@ -94,9 +98,39 @@ def rank(b):
             assert feature<21 and math.isfinite(cut)
         assert all(math.isfinite(x) for x in struct.unpack_from('>8f',b,pos+35))
 
+def dialogue(b):
+    magic,n,p,v=struct.unpack_from('>4sIII',b)
+    assert magic==b'DG73' and 0<n<=p<65536 and 0<v<65536
+    prior=-1
+    count=0
+    start=16+11*n
+    for k,j,size in struct.iter_unpack('>QHB',memoryview(b)[16:start]):
+        assert k>prior and j==count and 1<=size<=12
+        prior=k
+        count+=size
+    assert count==p
+    strings=start+3*p
+    for word,score in struct.iter_unpack('>HB',memoryview(b)[start:strings]):
+        assert word<v and score>0
+    pool=strings+3*(v+1)
+    assert u24(b,strings)==0 and u24(b,pool-3)==len(b)-pool
+    for i in range(strings,pool-3,3):
+        assert b[pool+u24(b,i):pool+u24(b,i+3)].decode()
+
+def net(b):
+    magic,n,w,mix,margin=struct.unpack_from('>4sIIff',b)
+    assert magic==b'NN73' and n==31 and w==16 and 0<=mix<=1 and 0<=margin<=4
+    pos=20
+    for count in (w*(n+1),w+1):
+        scale=struct.unpack_from('>f',b,pos)[0]
+        assert math.isfinite(scale) and scale>0
+        pos+=4+count
+    assert pos==len(b)
+
+assert (dist/'P26TouchSuite.apk').stat().st_size<40000000
 with ZipFile(dist/'P26TouchSuite.apk') as apk:
     assert apk.testzip() is None and len(apk.namelist())==len(set(apk.namelist()))
-    filenames={f'{part}_{lang}.idx' for lang in langs for part in ('context','words','rank')}
+    filenames={f'{part}_{lang}.idx' for lang in langs for part in ('context','words','rank','net','dialog')}
     filenames.update({'p26-touchd','bigrams_multilang.tsv','ngrams_v36.bin','lexicon.idx'})
     filenames.update(f.name for f in assets.glob('*.txt'))
     assert {name[7:] for name in apk.namelist() if name.startswith('assets/')}==filenames
@@ -107,6 +141,8 @@ with ZipFile(dist/'P26TouchSuite.apk') as apk:
     lexicon(apk.read('assets/lexicon.idx'))
     base=total=0
     for i,lang in enumerate(langs):
+        net(apk.read('assets/net_'+lang+'.idx'))
+        dialogue(apk.read('assets/dialog_'+lang+'.idx'))
         rank(apk.read('assets/rank_'+lang+'.idx'))
         n=words(apk.read('assets/words_'+lang+'.idx'),i)
         a,b=context(apk.read('assets/context_'+lang+'.idx'))
@@ -116,11 +152,13 @@ with ZipFile(dist/'P26TouchSuite.apk') as apk:
     assert base==1041637
     so=apk.read('lib/arm64-v8a/libp26swipe.so')
     assert so[:4]==b'\x7fELF' and struct.unpack_from('<H',so,18)[0]==183
+    assert b'Java_com_zinwa_p26touch_CompactWords_build' in so
+    assert b'Java_com_zinwa_p26touch_CompactWords_compatible' in so
     for method in ('shortlist','expandTemplates'):
         assert ('Java_com_zinwa_p26touch_GlideDecoder_'+method).encode() in so
     with ZipFile(dist/'P26-TouchSuite-Magisk.zip') as mod:
         assert apk.read('assets/p26-touchd')==(dist/'p26-touchd').read_bytes()==mod.read('system/bin/p26-touchd')
-        assert b'version=v3.7.2\nversionCode=17' in mod.read('module.prop')
+        assert b'version=v3.7.3\nversionCode=18' in mod.read('module.prop')
     for line in (dist/'SHA256SUMS.txt').read_text().splitlines():
         digest,name=line.split()
         assert hashlib.sha256((dist/name).read_bytes()).hexdigest()==digest
@@ -138,7 +176,7 @@ for resource in translations:
     assert fields==reference,resource
 manifest=ET.parse(root/'android/AndroidManifest.xml').getroot()
 attr='{http://schemas.android.com/apk/res/android}'
-assert manifest.get(attr+'versionName')=='3.7.2' and manifest.get(attr+'versionCode')=='17'
+assert manifest.get(attr+'versionName')=='3.7.3' and manifest.get(attr+'versionCode')=='18'
 permissions={p.get(attr+'name') for p in manifest.findall('uses-permission')}
 assert {'android.permission.INTERNET','android.permission.REQUEST_INSTALL_PACKAGES'}<=permissions
 provider,=[p for p in manifest.findall('application/provider') if p.get(attr+'name')=='.UpdateApkProvider']

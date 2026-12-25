@@ -1,6 +1,7 @@
 """Validate saved Measure outputs from each APK and compare medians and exact results."""
 from pathlib import Path
 import re
+import statistics
 import sys
 
 MASKS={1:'FR',2:'EN',4:'TR',8:'DE',16:'ES',32:'IT',64:'ZH',128:'KO',256:'JA',3:'FR+EN',63:'Latin',511:'All'}
@@ -37,7 +38,55 @@ def report(folder,previous=371,current=372):
     print(totals)
 
 
+def results373(folder):
+    def summary(name,kind):
+        lines=(folder/name).read_text().splitlines()
+        assert 'INSTRUMENTATION_CODE: -1' in lines,name
+        line,=[v for v in lines if 'stream='+kind+' ' in v]
+        return line
+
+    def stat(line,field):
+        return int(re.search(r'\b'+field+r'=(\d+)\b',line)[1])
+
+    for fresh,expected in [(1,'false'),(0,'true')]:
+        trials=[summary(f'load-{fresh}-{i}.txt','START') for i in range(1,31)]
+        for line in trials:
+            assert f'cached={expected}' in line and stat(line,'mask')==511,line
+            assert 0<stat(line,'early_ms')<=stat(line,'load_ms') and stat(line,'first_swipe_us')>0
+        for name in ('early_ms','load_ms','index_ms','reading_ms','paths_ms','first_swipe_us'):
+            a=sorted(stat(line,name) for line in trials)
+            print('cached='+expected,name,'median',statistics.median(a),'p95',a[28],'max',a[-1])
+
+    for layout in range(3):
+        line=summary(f'dict-{layout}.txt','IDENTICAL')
+        assert stat(line,'n')==268076
+    print('All three dictionary layouts match')
+    predicted=[]
+    timed=[]
+    coverage=folder/'coverage373.log'
+    for mask,code in MASKS.items():
+        read(folder,373,mask)
+        if mask.bit_count()!=1: continue
+        sample=summary(f'373-{mask}.txt','SWIPE').split(' SAMPLE ')[1]
+        row=[stat(sample,x) for x in ('n','timed1','timed3')]
+        assert 0<=row[1]<=row[2]<=row[0]==1200
+        timed.append(row)
+        line=summary(f'predict-{mask}.txt','PREDICT')
+        assert 'PREDICT '+code.lower()+' ' in line
+        row=[stat(line,x) for x in ('n','top1','top3')]
+        assert 0<=row[1]<=row[2]<=(664 if mask==128 else 1000)==row[0]
+        if coverage.is_file():
+            ref,=[s for s in coverage.read_text().splitlines() if s.startswith('eval_'+code.lower()+'.tsv ')]
+            assert row==[stat(ref,x) for x in ('n','top1','top3')],code
+        predicted.append(row)
+    print('Timed Swipe n/top1/top3',list(map(sum,zip(*timed))))
+    print('Next words n/top1/top3',list(map(sum,zip(*predicted))))
+
+
 if __name__=='__main__':
     folder=Path(sys.argv[1])
-    if (folder/'372-1.txt').is_file(): report(folder)
+    if (folder/'373-1.txt').is_file():
+        if (folder/'372-1.txt').is_file(): report(folder,372,373)
+        if (folder/'load-1-1.txt').is_file(): results373(folder)
+    elif (folder/'372-1.txt').is_file(): report(folder)
     else: report(folder,370,371)

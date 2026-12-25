@@ -59,8 +59,12 @@ def pack():
             assert 0<len(encoded)<128 and int(f)<=255
             flags=(masks.get(key(lower),0)&63) | (64 if i>=6 or rank<25000 else 0) | (128 if w!=lower else 0)
             buf+=bytes([int(f),flags,len(encoded)|(128 if a!=lower else 0)])+encoded
+            if flags&128:
+                folded=lower.encode()
+                assert len(folded)<128
+                buf+=bytes([len(folded)])+folded
             if a!=lower:buf+=bytes([len(a)])+a.encode()
             count+=1
         print(l,count,len(buf))
-        (ASSETS/f'words_{l}.idx').write_bytes(struct.pack('>4sI',b'WD72',count)+buf)
+        (ASSETS/f'words_{l}.idx').write_bytes(struct.pack('>4sI',b'WD73',count)+buf)
 if __name__=='__main__':pack()

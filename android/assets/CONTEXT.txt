@@ -22,3 +22,10 @@ https://arxiv.org/abs/2204.08582
 Includes adaptations of SLURP, Bastianelli et al. (2020), CC BY 4.0
 https://github.com/pswietojanski/slurp
 https://aclanthology.org/2020.emnlp-main.588/
+
+P26 v3.7.3 • dialog_*.idx and net_*.idx
+Additional short exchanges adapted from OpenAssistant contributors, OASST2.
+https://huggingface.co/datasets/OpenAssistant/oasst2 • Apache License 2.0
+(see OASST-LICENSE.txt). Segmentation, filtering of duplicates, aggregation
+of transitions and inflected forms, int8 ranking. Tatoeba attribution in
+TATOEBA.txt. MASSIVE and Wikipedia credits and licenses as above.

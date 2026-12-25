@@ -9,9 +9,9 @@
     <string name="tile_pending_fmt">En attente (%1$s)</string>
     <string name="key_space">ESPACE</string>
     <string name="dashboard_subtitle">Édition BlackBerry Passport • 9 Langues (Latin + CJK) &amp; Sécurisée</string>
-    <string name="badge_connected_fmt">● p26-touchd v3.7.2 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
+    <string name="badge_connected_fmt">● p26-touchd v3.7.3 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• Contexte: ON</string>
-    <string name="badge_waiting">○ Daemon p26-touchd v3.7.2 en attente — démarrage auto Root/Shizuku ou deploy_adb.sh</string>
+    <string name="badge_waiting">○ Daemon p26-touchd v3.7.3 en attente — démarrage auto Root/Shizuku ou deploy_adb.sh</string>
     <string name="test_box_hint">Zone test : Frappe 2 pouces, Swipe, Maintiens Espace=Curseur, ⌫← ou ↵+Q..P…</string>
     <string name="btn_my_words">📖 Mes Mots</string>
     <string name="btn_speedkeys">⚡ SpeedKeys</string>

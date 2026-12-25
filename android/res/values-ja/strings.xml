@@ -9,9 +9,9 @@
     <string name="tile_pending_fmt">待機中 (%1$s)</string>
     <string name="key_space">空白</string>
     <string name="dashboard_subtitle">BlackBerry Passport エディション • 9言語対応 &amp; セキュアIPC</string>
-    <string name="badge_connected_fmt">● p26-touchd v3.7.2 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
+    <string name="badge_connected_fmt">● p26-touchd v3.7.3 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• 自動切替: ON</string>
-    <string name="badge_waiting">○ p26-touchd v3.7.2 待機中 — Root/Shizuku 自動起動または deploy_adb.sh</string>
+    <string name="badge_waiting">○ p26-touchd v3.7.3 待機中 — Root/Shizuku 自動起動または deploy_adb.sh</string>
     <string name="test_box_hint">テスト欄：両手入力、スワイプ、空白長押し=カーソル、⌫←単語削除、↵+Q..P…</string>
     <string name="btn_my_words">📖 単語帳</string>
     <string name="btn_speedkeys">⚡ 短縮キー</string>

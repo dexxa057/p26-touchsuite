@@ -22,7 +22,16 @@ final class ReadingIndex {
                 "xuexiao","学校","beijing","北京","zaijian","再见","keyi","可以","shenme","什么"));
     }
 
-    ReadingIndex(List<GlideDecoder.WordEntry> words) {
+    private final CompactWords compact;
+    ReadingIndex(List<GlideDecoder.WordEntry> words) { this(words,null); }
+    ReadingIndex(List<GlideDecoder.WordEntry> words,CompactWords index) {
+        compact=index;
+        if(index!=null) {
+            heads=index.readings;
+            next=index.next;
+            entries=null;
+            return;
+        }
         int n=0;
         for(GlideDecoder.WordEntry w:words) if((w.langMask&(Prefs.LANG_ZH|Prefs.LANG_JA))!=0)n++;
         heads=new int[2*Integer.highestOneBit(Math.max(1,n))];
@@ -45,7 +54,7 @@ final class ReadingIndex {
         return model.getTransitionProb(lang,previous,last,right.substring(0,1))/5;
     }
     String convert(String key,int lang,String left,ContextualLanguageModel model) {
-        if(key.length()<2 || key.length()>42 || (lang!=6 && lang!=8)) return null;
+        if(next==null || key.length()<2 || key.length()>42 || (lang!=6 && lang!=8)) return null;
         String[] result=new String[key.length()+1];
         int[] scores=new int[result.length];
         result[0]="";
@@ -58,7 +67,7 @@ final class ReadingIndex {
                 String pick=forms.get(segment);
                 int score=pick==null ? Integer.MIN_VALUE : 242+transition(model,lang,context,pick);
                 for(int k=heads[segment.hashCode()&(heads.length-1)];k!=0;k=next[k]) {
-                    GlideDecoder.WordEntry e=entries[k];
+                    GlideDecoder.WordEntry e=compact==null?entries[k]:compact.word(k);
                     if((e.langMask & (1<<lang))==0 || !e.ascii.equals(segment)) continue;
                     int candidate=e.freqIn(lang)+transition(model,lang,context,e.display);
                     if(candidate>score) { pick=e.display; score=candidate; }

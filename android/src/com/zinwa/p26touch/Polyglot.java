@@ -35,7 +35,22 @@ final class Polyglot {
             Map.entry("2:en kısa","zamanda görüşürüz"),Map.entry("3:ich bin","gleich da"),
             Map.entry("3:vielen dank","für deine Hilfe"),Map.entry("4:te llamo","en un momento"),
             Map.entry("4:muchas gracias","por tu ayuda"),Map.entry("5:ti chiamo","tra poco"),
-            Map.entry("5:grazie mille","per il tuo aiuto"));
+            Map.entry("5:grazie mille","per il tuo aiuto"),
+            Map.entry("0:je suis bien","arrivé à la maison"),Map.entry("0:tu peux me","tenir au courant"),
+            Map.entry("0:je te tiens","au courant"),Map.entry("0:on se voit","tout à l'heure"),
+            Map.entry("1:i'll get","back to you"),Map.entry("1:could you","let me know"),
+            Map.entry("1:i'm on","my way"),Map.entry("1:can you","call me back"),
+            Map.entry("2:yarın sabah","görüşürüz"),Map.entry("2:birazdan","seni ararım"),
+            Map.entry("2:müsait","olunca ara"),Map.entry("2:eve","gelince haber ver"),
+            Map.entry("3:ich rufe","dich zurück"),Map.entry("3:ich melde","mich später"),
+            Map.entry("3:bis","morgen früh"),Map.entry("3:ich komme","gleich vorbei"),
+            Map.entry("4:en cuanto","llegue te aviso"),Map.entry("4:te lo","mando ahora"),
+            Map.entry("4:nos vemos","más tarde"),Map.entry("4:estoy","de camino"),
+            Map.entry("5:ci vediamo","più tardi"),Map.entry("5:te lo","mando subito"),
+            Map.entry("5:sono","per strada"),Map.entry("5:appena arrivo","ti avviso"),
+            Map.entry("7:잠시","후에 연락할게요"),Map.entry("7:조금","있다가 만나요"),
+            Map.entry("7:내일","다시 연락할게요"),Map.entry("7:집에","도착하면 알려줘"),
+            Map.entry("7:시간","될 때 연락해"),Map.entry("7:지금","가는 중이에요"));
     static String phrase(int lang, String text) {
         String s=text.toLowerCase(Locale.ROOT);
         while (!s.isEmpty()) {
@@ -101,6 +116,44 @@ final class Polyglot {
         }
         return true;
     }
+    // Suggest productive forms without silently changing a valid word.
+    static String completion(int lang,String prev,String word) {
+        if(word.length()<3)return null;
+        String p=prev==null?"":prev.toLowerCase(Locale.ROOT);
+        switch(lang) {
+            case 0:
+                if(in(p,"mes tes ses ces les des nos vos leurs") && in(word,"ami amie livre maison photo message minute problème jour heure enfant semaine"))return word+"s";
+                if(in(p,"vais pour sans dois peux") && in(word,"mangé parlé arrivé regardé passé demandé"))return word.substring(0,word.length()-1)+"er";
+                break;
+            case 1:
+                if(in(p,"have has had") && in(word,"work help call check ask finish want play watch"))return word+"ed";
+                if(in(p,"can could would should") && word.endsWith("ing") && in(word,"working asking calling playing checking"))return word.substring(0,word.length()-3);
+                break;
+            case 2:
+                if(in(word,"kitap çocuk okul araba masa arkadaş kadın gün şehir ülke kedi öğrenci göz kalem")) {
+                    for(int i=word.length()-1;i>=0;i--) {
+                        char c=word.charAt(i);
+                        if("aıou".indexOf(c)>=0)return word+"lar";
+                        if("eiöü".indexOf(c)>=0)return word+"ler";
+                    }
+                }
+                break;
+            case 3:
+                if(in(p,"am zum im") && in(word,"wochen monats jahres"))return Character.toUpperCase(word.charAt(0))+word.substring(1)+"ende";
+                if(in(p,"das mein dein ein") && word.equals("handy"))return "Handynetz";
+                break;
+            case 4:
+                if(in(p,"los las unos unas mis tus sus") && in(word,"casa amigo amiga libro mensaje hora niño niña día foto semana"))return word+"s";
+                if(in(p,"puedes puedo podrías") && in(word,"enviar mandar pasar contar"))return word+"me";
+                break;
+            case 5:
+                if(in(p,"le delle queste") && in(word,"casa amica ragazza settimana"))return word.equals("amica")?"amiche":word.substring(0,word.length()-1)+"e";
+                if(in(p,"puoi potresti vuoi") && in(word,"dare mandare dire chiamare inviare"))return word.substring(0,word.length()-1)+"mi";
+                break;
+        }
+        return null;
+    }
+
     static String word(int lang, int mask, String prev, String w) {
         String p=prev.toLowerCase(Locale.ROOT);
         if ((mask & Prefs.LANG_TR)!=0 && (lang==2 || TR.containsKey(w) && w.length()>=6 || w.startsWith("arkadas") || w.startsWith("tesekkur") || w.indexOf("yorm")>0 && PROGRESSIVE.matcher(w).matches())) {

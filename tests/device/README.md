@@ -66,6 +66,8 @@ Le résultat WORDS donne le nombre de tracés synthétiques et les réussites au
 
 ## Comparaison v3.7.1 et v3.7.2
 
+Exécuter cette section depuis le tag `v3.7.2`. Le pilote v3.7.3 utilise des méthodes et des classes apparues dans la nouvelle version. Conserver les sorties historiques pour les comparaisons.
+
 Le banc de frappe comprend 1 500 essais. Les quatre séries TR, DE, ES et IT utilisent chacune 300 variantes générées, avec une pause demandée de 8 ms par touche. La série d’édition contient une vérification de « merci abi a demain ». Les séries FR et FR + EN conservent leurs temporisations longues pour les essais de la touche Entrée.
 
 Pour comparer les deux versions de Swipe, conserver les sorties de chaque version séparément. Le paquet de test réutilise la même clé temporaire pour les deux APK. Les masques individuels suivent l’ordre FR, EN, TR, DE, ES, IT, ZH, KO et JA. Le banc charge aussi la bibliothèque ARM64 si elle est présente dans l’APK.
@@ -116,3 +118,59 @@ for mask in 1 2 4 8 16 32 64 128 256; do
 done
 adb -s "$SERIAL" uninstall local.p26.benchmark
 ```
+
+## Banc de la v3.7.3
+
+Les trois paquets temporaires utilisent des données de test. Les commandes ci-dessous supposent un appareil autorisé et dépourvu de `local.p26.benchmark`. Définir `DATA` selon les [instructions de reproduction](../models-v373.md). Le pilote appelle le DEX et la bibliothèque de l’APK signé. Il sélectionne explicitement le mode latin pour les essais multilingues. Les douze configurations utilisent QWERTZ pour les gestes. Les masques individuels suivent l’ordre FR, EN, TR, DE, ES, IT, ZH, KO et JA.
+
+```bash
+set -eu
+bench="$(mktemp -d)"
+bash tests/device/bench/build.sh dist/P26TouchSuite.apk "$bench" "$DATA"
+adb -s "$SERIAL" install -t --no-incremental "$bench/benchmark.apk"
+measure_p26() {
+    local output="$1"
+    shift
+    adb -s "$SERIAL" shell am instrument -w -r "$@" local.p26.benchmark/.Measure > "$bench/$output.txt"
+    grep -q '^INSTRUMENTATION_CODE: -1' "$bench/$output.txt"
+}
+for layout in 0 1 2; do
+    measure_p26 "dict-$layout" -e audit 1 -e mask 511 -e layout "$layout"
+done
+for mask in 1 2 4 8 16 32 64 128 256 3 63 511; do
+    measure_p26 "373-$mask" -e mask "$mask"
+done
+for i in $(seq 1 30); do
+    for fresh in 1 0; do
+        measure_p26 "load-$fresh-$i" -e quick 1 -e mask 511 -e fresh "$fresh"
+    done
+done
+for mask in 1 2 4 8 16 32 64 128 256; do
+    measure_p26 "predict-$mask" -e predictions 1 -e mask "$mask"
+done
+for i in 1 2 3 4 5; do
+    for fresh in 1 0; do
+        measure_p26 "hud-$i-$fresh" -e mask 511 -e quick 1 -e fresh "$fresh" -e draw 1
+    done
+done
+measure_p26 damage -e mask 511 -e quick 1 -e damage 1
+for layout in 0 1 2; do
+    for phase in change stable; do
+        measure_p26 "$phase-$layout" -e mask 511 -e quick 1 -e layout "$layout"
+    done
+    grep -q 'cached=true' "$bench/stable-$layout.txt"
+    if test "$layout" -gt 0; then grep -q 'cached=false' "$bench/change-$layout.txt"; fi
+done
+measure_p26 latin-63 -e mask 63 -e quick 1
+measure_p26 back-511 -e mask 511 -e quick 1
+measure_p26 cached-swipe -e mask 511
+adb -s "$SERIAL" uninstall local.p26.benchmark
+python3 tests/eval373.py "$DATA" > "$bench/coverage373.log"
+python3 tests/device/bench/report.py "$bench"
+```
+
+- `audit` compare le dictionnaire numérique ARM64 à la construction Java, y compris les fréquences par langue et les listes de trajectoires. Les dispositions 0, 1 et 2 correspondent à QWERTZ, QWERTY et AZERTY.
+- `fresh` retire uniquement le cache privé de trajectoires du banc de test. Les caches disque d’Android restent en place. `damage` modifie un octet du fichier de test et exige sa reconstruction. Le délai de 350 ms pour laisser finir une sauvegarde asynchrone intervient après la mesure.
+- `draw` exécute la vue de production sur le fil principal, dans une image de 1 440 pixels de large en mémoire. `hud_ms` inclut la première liste et son dessin. `swipe_hud_us` inclut le premier décodage et le dessin de son résultat. La composition de la fenêtre Android et le capteur sont exclus.
+- `timed1` et `timed3` passent les points par la même classe `GestureTrace` que le service. Le pilote arrondit les coordonnées sur 3 232 × 906 et alterne 5, 12 et 21 ms d’intervalle entre les tracés. Les temps `path50` et `path95` restent ceux du calcul direct.
+- Le rapport vérifie les compteurs d’Android avec `coverage373.log` si ce fichier existe. Ajouter les douze sorties `372-*.txt` au même dossier pour le comparatif historique. Les 30 relevés de chaque groupe donnent le 95ᵉ centile au rang 29.

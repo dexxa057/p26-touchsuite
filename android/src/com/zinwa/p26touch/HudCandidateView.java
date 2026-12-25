@@ -278,6 +278,15 @@ public final class HudCandidateView extends View {
         }
     }
 
+    private String[] physicalWords;
+    private final Runnable unpin=()->pinPhysicalWords(null);
+    void pinPhysicalWords(String[] words) {
+        removeCallbacks(unpin);
+        physicalWords=words;
+        if(words!=null)postDelayed(unpin,400);
+        invalidate();
+    }
+
     public void setCandidates(List<String> list) {
         alternateColumn=-1;
         alternateWord=null;
@@ -310,6 +319,7 @@ public final class HudCandidateView extends View {
         String c1 = top3.get(0);
         String c0 = top3.size() >= 2 ? top3.get(1) : "";
         String c2 = top3.size() >= 3 ? top3.get(2) : "";
+        pinPhysicalWords(null);
         candidates = new String[]{applyCase(c0), applyCase(c1), applyCase(c2)};
         invalidate();
     }
@@ -623,7 +633,7 @@ public final class HudCandidateView extends View {
                 textPaint.setColor(0xFFCBD5E1);
                 textPaint.setTextSize(13.8f * dp);
             }
-            String word = pressedWords==null?getCandidateAt(i):pressedWords[i];
+            String word = pressedWords!=null?pressedWords[i]:physicalWords!=null?physicalWords[i]:getCandidateAt(i);
             int slot=pressedWords==null?alternateColumn:pressedAlternate;
             String alt=pressedWords==null?alternateWord:pressedWord;
             if (!word.isEmpty()) {

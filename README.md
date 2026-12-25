@@ -1,8 +1,20 @@
-# P26 TouchSuite v3.7.2 — Physical Keyboard & Capacitive Touchpad Suite for Zinwa P26
+# P26 TouchSuite v3.7.3 — Physical Keyboard & Capacitive Touchpad Suite for Zinwa P26
 
 **P26 TouchSuite** unlocks the full BlackBerry Passport experience on the **Zinwa P26** (LineageOS 24 / Android 17): combining its **29-key physical matrix (`QWERTZ` / `QWERTY` / `AZERTY`)** and its **`3232 × 906` capacitive Synaptics touch surface** into a fast, zero-ghost-touch daily keyboard and system-wide 120 Hz trackpad.
 
 > 📥 **Download / Téléchargement :** Grab **`P26TouchSuite.apk`** (and optional **`P26-TouchSuite-Magisk.zip`** for root auto-boot) from the [**Latest GitHub Release**](https://github.com/dexxa057/p26-touchsuite/releases/latest).
+
+### v3.7.3
+
+**Français** — Les neuf langues se chargent en moins de 500 ms sur les 60 essais du moteur réalisés sur un P26. Le 95ᵉ centile atteint 273 ms sans cache de trajectoires et 225 ms avec cache. Ces durées excluent le lancement du processus et le dessin de la barre. L’APK pèse 39,04 Mo.
+
+- Le clavier combine les exemples de dialogue, les terminaisons et un petit réseau par langue pour sélectionner trois propositions hors ligne. Sur 90 000 nouveaux exemples réservés, le trio gagne 1 190 réponses. Les objectifs de prédiction par langue restent à atteindre.
+- Le Swipe tient compte de la cadence, des angles et des pauses. Pour choisir une suggestion, glisser vers le haut dans sa colonne. Le service tactile v3.7.3 fige le choix au début du geste. Un retour arrière immédiat retrouve le préfixe. Si l’apprentissage est actif, le refus influe sur les prochaines propositions.
+- Depuis la v3.7.2, ouvrir **Mises à jour** pour installer l’APK. Pour bénéficier du verrouillage dès le contact, relancer le service tactile fourni dans cette version. Si le service provient du module Magisk ou KernelSU, mettre aussi à jour le module, puis redémarrer.
+
+[Résultats sur le P26 et limites](tests/validation-v373.md) · [Données, modèles et licences](tests/models-v373.md) · [Crédits Tatoeba complémentaires](tests/TATOEBA-v373.txt)
+
+**English** — A compact dictionary, cached gesture templates and nine offline ranking models bring full decoder loading below 500 ms in all 60 P26 trials. The top three predictions improve in every language on the new 90,000-example set. Swipe now accounts for timing, pauses and turns. Flick up to select the suggestion visible at first contact and press Backspace immediately to restore your prefix. Open **Updates** to install the APK. Restart the bundled touch service for gesture locking. If using the optional Magisk or KernelSU module, update it separately and reboot.
 
 ### v3.7.2
 
@@ -58,7 +70,7 @@ The keyboard now waits for context before changing ambiguous words. It preserves
 
 ---
 
-## 🇫🇷 Fonctionnalités principales (v3.7.2)
+## 🇫🇷 Fonctionnalités principales (v3.7.3)
 
 1. **9 Langues cumulables + Interface & Auto-Détection traduites en 9 langues** :
    - Toute l'application, la barre HUD, les dialogues et la tuile Quick Settings s'adaptent automatiquement à la langue système du téléphone (`English` par défaut international + `Français`, `Türkçe`, `Deutsch`, `Español`, `Italiano`, `简体中文`, `한국어`, `日本語`), et pré-activent automatiquement le bon dictionnaire et mode CJK au premier lancement.
@@ -87,12 +99,12 @@ The keyboard now waits for context before changing ambiguous words. It preserves
 
 ---
 
-## 🇬🇧 Key Features (v3.7.2)
+## 🇬🇧 Key Features (v3.7.3)
 
 - **Full 9-Language UI Localization & First-Launch Auto-Detection**: The entire dashboard, dialogs, HUD toasts, and Quick Settings tile automatically translate to your phone's system language (`EN` universal default + `FR`, `TR`, `DE`, `ES`, `IT`, `ZH`, `KO`, `JA`), and automatically enable your device language's dictionary & CJK input mode on first launch.
 
 - **9 Simultaneously Active Languages (931,004 Indexed Lexicon Entries + 101,081 Base + 3,348,594 Corpus Transitions + Built-in Multilingual `P26SpellCheckerService`)**: Expanded `131k–165k`-word inflected dictionaries for **`EN` (131,882 US+UK words)**, **`FR` (155,946)**, **`TR` (145,000)**, **`DE` (165,000)**, **`ES` (165,000)**, and **`IT` (150,000)** with integrated spell checking, plus native physical-keyboard **`ZH` (Pinyin → Hanzi)**, **`KO` (Real-time 2-Bulsik `두벌식` Hangul composition + Romanization)**, and **`JA` (Hepburn/Kunrei Romaji → Kanji/Hiragana/Katakana)** — switch scripts anytime with **`Shift + Space`** or the HUD badge (`ABC / 拼 / 한 / あ`).
-- **Hybrid Contextual Language Model, Morpho-Syntactic Agreement & Deferred Correction Engine v3.7.2 (ON by default, 1-tap On/Off toggle)**:
+- **Hybrid Contextual Language Model, Morpho-Syntactic Agreement & Deferred Correction Engine v3.7.3 (ON by default, 1-tap On/Off toggle)**:
   - **101,081-Transition Quantized Binary N-gram LM + Number-Agreed Next-Word Predictions** (`ngrams_v36.bin`; e.g. `keyboard → is` vs `keyboards → are`, `maison → est` vs `maisons → sont`).
   - **Contextual Real-Word Error Decoding & Deferred Corrections**: Fixes `this us → this is`, `a apple / a hour → an apple / an hour` (preserving `a user`), `its working well → it's working well` (preserving `its battery`), `your welcome! → you're welcome!` (preserving `your phone`), `their going home → they're going home` (preserving `their house`), `don t → don't`, plus full French paradigm-verified agreement (`je vais mangé → je vais manger`, `il aurais du le corrigé → il aurait dû le corriger`, `elle est arrivé → elle est arrivée`, `des probleme → des problèmes`, `a cote → à côté`, `des que → dès que`, `peut etre → peut-être`).
   - **Dictionary checks** for existing words (`texting`, `chargers`, `keyboards`, `wallpapers`) + **Protected Slang & Tech Set** (`idk`, `tbh`, `ngl`, `apk`, `adb`, `rtk`, `pkb`, `zinwa`).

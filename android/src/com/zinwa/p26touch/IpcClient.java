@@ -26,6 +26,8 @@ public final class IpcClient {
         default void onGlideMove(int x, int y, int dtMs) {}
         default void onGlideEnd(int x, int y) {}
         default void onGlideCancel() {}
+        default void onFlickStart(int token) {}
+        default void onFlickEnd(int token,int column) {}
         default void onFlickUp(int column) {}
         default void onToggleSymbols() {}
         default void onWordDeleteStep(int delta) {}
@@ -239,6 +241,7 @@ public final class IpcClient {
                 sock.setSoTimeout(0);
 
                 txQueue.clear();
+                txQueue.offer("F_TRACK 1\n");
                 if (lastCfgCmd != null) txQueue.offer(lastCfgCmd);
                 if (lastProfileCmd != null) txQueue.offer(lastProfileCmd);
                 if (lastOverrideCmd != null) txQueue.offer(lastOverrideCmd);
@@ -334,10 +337,19 @@ public final class IpcClient {
                     case "G_CANCEL":
                         for (Listener l : listeners) l.onGlideCancel();
                         break;
+                    case "F_BEGIN":
+                        if(p.length==2) {
+                            int token=Integer.parseInt(p[1]);
+                            for(Listener l:listeners)l.onFlickStart(token);
+                        }
+                        break;
                     case "FLICK":
                         if (p.length >= 2) {
                             int col = Integer.parseInt(p[1]);
-                            for (Listener l : listeners) l.onFlickUp(col);
+                            if(p.length>=3) {
+                                int token=Integer.parseInt(p[2]);
+                                for(Listener l:listeners)l.onFlickEnd(token,col);
+                            } else for (Listener l : listeners) l.onFlickUp(col);
                         }
                         break;
                     case "SYM":

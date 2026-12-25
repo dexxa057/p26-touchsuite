@@ -247,10 +247,11 @@ int main() {{
         assert(client_tx[13] == "FLICK 0\\n");
 
         client_tx[13].clear();
+        f.handle_client_line("F_TRACK 1", &f.clients[0]);
         tick += 400000;
         for (int k = 0; k <= 6; k++) touch(f, 500, 750 - k * 75);
         touch(f, 500, 300, false);
-        assert(client_tx[13] == "FLICK 0\\n");
+        assert(client_tx[13] == "F_BEGIN 1\\nFLICK 0 1\\n");
 
         client_tx[13].clear();
         f.slots[1] = {{true, 2200, 500, 6, 2}};
@@ -526,7 +527,7 @@ def prepare_java(work: Path):
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/ContextDecision.java", work / "ContextDecision.java")
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/GlideDecoder.java", work / "GlideDecoder.java")
 
-    for extra in ("Polyglot","ReadingIndex","MotorProfile","NextRanker","ModelData"):
+    for extra in ("Polyglot","ReadingIndex","CompactWords","Dialogue","GestureTrace","MotorProfile","NextRanker","ModelData"):
         shutil.copy2(ROOT / ("android/src/com/zinwa/p26touch/"+extra+".java"), work / (extra+".java"))
     data = work / "ModelData.java"
     src = data.read_text().replace("import android.content.res.AssetFileDescriptor;", "")
@@ -549,6 +550,7 @@ public class Context {
     public Context createDeviceProtectedStorageContext() { return this; }
     public Context getAssets() { return this; }
     public InputStream open(String a) throws IOException { return new FileInputStream("android/assets/" + a); }
+    public File getCacheDir() { return null; }
     public File getFilesDir() { File f = new File("files"); f.mkdirs(); return f; }
     public File getNoBackupFilesDir() { File f = new File("nobackup"); f.mkdirs(); return f; }
     public String getString(int resId) { return "res_" + resId; }
@@ -850,6 +852,7 @@ class HudCandidateView {{
         else if (l.size() == 2) candidates = Arrays.asList(l.get(1), l.get(0), "");
         else candidates = new ArrayList<>(l);
     }}
+    void pinPhysicalWords(String[] words) {{}}
     void setGlideCandidates(List<String> l) {{ candidates = new ArrayList<>(l); }}
     String getCandidateAt(int col) {{
         if (candidates.isEmpty()) return "";
@@ -867,6 +870,8 @@ class IpcClient {{
         default void onGlideMove(int x, int y, int dtMs) {{}}
         default void onGlideEnd(int x, int y) {{}}
         default void onGlideCancel() {{}}
+        default void onFlickStart(int token) {{}}
+        default void onFlickEnd(int token,int column) {{}}
         default void onFlickUp(int column) {{}}
         default void onToggleSymbols() {{}}
         default void onWordDeleteStep(int delta) {{}}
@@ -1649,7 +1654,7 @@ public class TestV3 {{
         [JAVAC, "--release", "11", "-encoding", "UTF-8", "-cp", ANDROID_JAR, "-d", "out",
          "Context.java", "SystemClock.java", "EditorInfo.java", "ExtractedText.java", "ExtractedTextRequest.java",
          "KeyEvent.java", "PassportLayout.java", "CjkEngine.java", "ContextualLanguageModel.java",
-         "GlideDecoder.java", "Polyglot.java", "ReadingIndex.java", "MotorProfile.java", "NextRanker.java", "ModelData.java", "ContextDecision.java", "TestV3.java", "Perf.java"],
+         "GlideDecoder.java", "Polyglot.java", "ReadingIndex.java", "CompactWords.java", "Dialogue.java", "GestureTrace.java", "MotorProfile.java", "NextRanker.java", "ModelData.java", "ContextDecision.java", "TestV3.java", "Perf.java"],
         cwd=work,
     )
 

@@ -13,11 +13,17 @@ import java.util.Locale;
 
 public final class Measure extends Instrumentation {
     private int mask;
-    private boolean quick,predictions;
+    private boolean quick,predictions,audit,fresh,damage,draw;
+    private int layout;
 
     public void onCreate(Bundle args) {
         super.onCreate(args);
         mask = Integer.parseInt(args.getString("mask","1"));
+        layout=Integer.parseInt(args.getString("layout",String.valueOf(PassportLayout.LAYOUT_QWERTZ)));
+        fresh="1".equals(args.getString("fresh"));
+        damage="1".equals(args.getString("damage"));
+        draw="1".equals(args.getString("draw"));
+        audit="1".equals(args.getString("audit"));
         predictions = "1".equals(args.getString("predictions"));
         quick = "1".equals(args.getString("quick"));
         start();
@@ -27,7 +33,7 @@ public final class Measure extends Instrumentation {
     // second pass offset by a small, reproducible amount at each key.
     private String wordTrials(GlideDecoder decoder,boolean sweep) throws java.io.IOException {
         PassportLayout.KeySpec[] centers=new PassportLayout.KeySpec[26];
-        for(PassportLayout.KeySpec k:PassportLayout.buildKeys(PassportLayout.LAYOUT_QWERTZ))
+        for(PassportLayout.KeySpec k:PassportLayout.buildKeys(layout))
             if(k.letter>='a' && k.letter<='z') centers[k.letter-'a']=k;
         java.util.List<String> entries=new java.util.ArrayList<>();
         if(sweep) {
@@ -63,7 +69,8 @@ public final class Measure extends Instrumentation {
                 }
             }
         }
-        int n=0, top1=0, top3=0;
+        int n=0, top1=0, top3=0, timed1=0, timed3=0;
+        com.zinwa.p26touch.GestureTrace trace=new com.zinwa.p26touch.GestureTrace();
         long[] times=new long[entries.size()*2];
         java.util.Random random=new java.util.Random(370);
         for(String entry:entries) {
@@ -86,6 +93,19 @@ public final class Measure extends Instrumentation {
                 long start=System.nanoTime();
                 java.util.List<String> guesses=decoder.decodeGlide(x,y,count,"","");
                 times[n++]=System.nanoTime()-start;
+                for(int i=0;i<count;i++) {
+                    int px=Math.round(x[i]*3232),py=Math.round(y[i]*3232);
+                    float ix=PassportLayout.toIsoX(px,3232),iy=PassportLayout.toIsoY(py,3232,906);
+                    if(i==0)trace.start(ix,iy);
+                    else if(i==count-1)trace.finish(ix,iy);
+                    else trace.move(ix,iy,(n%3==0)?5:(n%3==1?12:21));
+                }
+                java.util.List<String> timed=decoder.decodeTrace(trace,"","",false);
+                for(int i=0;i<timed.size();i++) if(target.equalsIgnoreCase(timed.get(i))) {
+                    if(i==0)timed1++;
+                    timed3++;
+                    break;
+                }
                 for(int i=0; i<guesses.size(); i++) {
                     if(target.equalsIgnoreCase(guesses.get(i))) {
                         if(i==0) top1++;
@@ -97,6 +117,7 @@ public final class Measure extends Instrumentation {
         }
         Arrays.sort(times);
         return (sweep ? " SAMPLE" : " WORDS")+" n="+n+" top1="+top1+" top3="+top3
+                +" timed1="+timed1+" timed3="+timed3
                 +String.format(Locale.ROOT," path50=%.3f path95=%.3f",times[n/2-1]/1e6,times[n*95/100-1]/1e6);
     }
 
@@ -132,21 +153,60 @@ public final class Measure extends Instrumentation {
         return String.format(Locale.ROOT," Java_p50=%.3f exact=2500 nonempty=%d",times[99]/1e6,matched);
     }
 
+    // Measure the production View on the main thread without opening an
+    // editor, changing focus or including the display compositor.
+    private com.zinwa.p26touch.HudCandidateView hud;
+    private android.graphics.Canvas canvas;
+    private void render(java.util.List<String> words, boolean swipe) {
+        runOnMainSync(()->{
+            if(hud==null) {
+                hud=new com.zinwa.p26touch.HudCandidateView(getTargetContext(),null);
+                int width=1440;
+                hud.measure(android.view.View.MeasureSpec.makeMeasureSpec(width,android.view.View.MeasureSpec.EXACTLY),0);
+                int height=hud.getMeasuredHeight();
+                hud.layout(0,0,width,height);
+                canvas=new android.graphics.Canvas(android.graphics.Bitmap.createBitmap(width,height,android.graphics.Bitmap.Config.ARGB_8888));
+            }
+            if(swipe)hud.setGlideCandidates(words);
+            else hud.setCandidates(words);
+            hud.draw(canvas);
+        });
+        if(hud.getCandidateAt(1).isEmpty())throw new AssertionError("Empty HUD");
+    }
+
     public void onStart() {
         Bundle result = new Bundle();
         int rc = Activity.RESULT_CANCELED;
         try {
             Context c = getTargetContext();
             // The test package owns these preferences. Never access the keyboard's data.
-            Prefs.setLayout(c, PassportLayout.LAYOUT_QWERTZ);
+            java.io.File cache=new java.io.File(c.getCacheDir(),"swipe-373.bin");
+            if(fresh && cache.exists() && !cache.delete())throw new AssertionError("Cannot clear test cache");
+            if(damage) {
+                if(cache.length()<32)throw new AssertionError("Test cache missing");
+                try(java.io.RandomAccessFile f=new java.io.RandomAccessFile(cache,"rw")) {
+                    f.seek(25);
+                    int old=f.readUnsignedByte();
+                    f.seek(25);
+                    f.writeByte(old^1);
+                }
+            }
+            Prefs.setLayout(c,layout);
             Prefs.setEnabledLangsMask(c, mask);
+            // A previously selected CJK mode otherwise survives enabling all languages.
+            if((mask&63)!=0)Prefs.setInputScriptMode(c,0);
             long start = SystemClock.elapsedRealtime();
             GlideDecoder d = GlideDecoder.get(c);
-            long early=0;
+            long early=0,painted=0;
             try {
                 while (!d.areSuggestionsReady() && SystemClock.elapsedRealtime()-start<60000) SystemClock.sleep(1);
-                if (d.predictNextWords("", "je",false).isEmpty()) throw new AssertionError("Missing early prediction");
+                java.util.List<String> first=d.predictNextWords("", "je",false);
+                if(first.isEmpty()) throw new AssertionError("Missing early prediction");
                 early=SystemClock.elapsedRealtime()-start;
+                if(draw) {
+                    render(first,false);
+                    painted=SystemClock.elapsedRealtime()-start;
+                }
             } catch (NoSuchMethodError previous) {
                 // Older release DEX files only expose full dictionary readiness.
             }
@@ -154,13 +214,33 @@ public final class Measure extends Instrumentation {
             if (!d.isReady() || d.getCoreIndexedWordCount() < (mask>=64 && mask<511 ? 18000 : 30000))
                 throw new AssertionError("Dictionary not ready");
             long load = SystemClock.elapsedRealtime()-start;
+            if(audit) {
+                result.putString("stream",com.zinwa.p26touch.PredictionTrials.audit(c,d));
+                finish(Activity.RESULT_OK,result);
+                return;
+            }
             if(predictions) {
                 result.putString("stream",com.zinwa.p26touch.PredictionTrials.run(c,d,mask));
                 finish(Activity.RESULT_OK,result);
                 return;
             }
+            String phases="";
+            try { phases=d.dictionaryTimings(); } catch(NoSuchMethodError previous) { }
             if(quick) {
-                result.putString("stream","START mask="+mask+" early_ms="+early+" load_ms="+load+"\n");
+                float[] tx={.15f,.1f,.05f,.24f,.45f,.68f,.85f,.72f,.55f,.45f};
+                float[] ty={.14f,.14f,.14f,.14f,.14f,.14f,.14f,.095f,.05f,.05f};
+                long first=System.nanoTime();
+                java.util.List<String> words=d.decodeGlide(tx,ty,tx.length,"","je");
+                if(words.isEmpty())throw new AssertionError("Swipe unavailable");
+                long gesture=(System.nanoTime()-first)/1000;
+                if(draw) {
+                    render(words,true);
+                    phases+=" hud_ms="+painted+" swipe_hud_us="+(System.nanoTime()-first)/1000;
+                }
+                if(damage && !phases.contains("cached=false"))throw new AssertionError("Damaged cache was used");
+                // Let the test process finish the asynchronous public cache write after timing.
+                if(phases.contains("cached=false") && Integer.bitCount(mask)>=4) SystemClock.sleep(350);
+                result.putString("stream","START mask="+mask+" early_ms="+early+" load_ms="+load+phases+" first_swipe_us="+gesture+" cache_bytes="+cache.length()+"\n");
                 finish(Activity.RESULT_OK,result);
                 return;
             }

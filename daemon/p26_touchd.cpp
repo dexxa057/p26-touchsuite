@@ -1,5 +1,5 @@
 // p26_touchd.cpp — Low-level capacitive keyboard & touchpad daemon for Zinwa P26 (LineageOS 24)
-// Version: 3.7.2
+// Version: 3.7.3
 // Hardware:
 //   - Capacitive 2D 5-finger grid: "touch_kbd" (synaptics_dsx_kbd, 3232x906 @ ~112 Hz)
 //   - Mechanical 29-key matrix:    "P26-keyboard" (aw95016-key)
@@ -37,7 +37,7 @@
 
 namespace {
 
-constexpr const char* DAEMON_VERSION = "3.7.2";
+constexpr const char* DAEMON_VERSION = "3.7.3";
 constexpr int IPC_PORT = 26026;
 constexpr int64_t SPACE_CURSOR_HOLD_US = 265000LL;
 constexpr int64_t SPACE_EARLY_SLIDE_US = 175000LL;
@@ -335,6 +335,8 @@ public:
 
     // Dedicated BB10 Flick-Up origin preserved across anti-brush lockout frames
     bool flick_valid = false;
+    bool track_flick = false;
+    int flick_token = 0;
     int flick_start_x = 0, flick_start_y = 0;
     int64_t flick_start_us = 0;
     float flick_path_len = 0.0f;
@@ -1338,6 +1340,12 @@ public:
             stroke_buf.push_back(StrokePt{x, y, 0});
 
             flick_valid = (ime_active && phys_keys_down == 0 && !enter_fn_held && t >= two_thumb_cooldown_until_us);
+            if (track_flick && flick_valid && !ime_sensitive && !side_mod_held) {
+                flick_token = (flick_token % 1000000) + 1;
+                char start[48];
+                snprintf(start, sizeof(start), "F_BEGIN %d\n", flick_token);
+                broadcast(start);
+            }
             flick_start_x = x;
             flick_start_y = y;
             flick_start_us = t;
@@ -1822,7 +1830,8 @@ public:
                 if (gesture == TG_IME_GLIDE) broadcast("G_CANCEL\n");
                 int col = (flick_start_x < kbd_w / 3) ? 0 : ((flick_start_x < (2 * kbd_w) / 3) ? 1 : 2);
                 char msg[32];
-                snprintf(msg, sizeof(msg), "FLICK %d\n", col);
+                if (track_flick) snprintf(msg, sizeof(msg), "FLICK %d %d\n", col, flick_token);
+                else snprintf(msg, sizeof(msg), "FLICK %d\n", col);
                 broadcast(msg);
             } else if (gesture == TG_IME_GLIDE) {
                 if ((max_x - min_x) >= 280 && path_len >= 360.0f && dur_ms >= 90 && !ime_sensitive) {
@@ -1918,6 +1927,7 @@ public:
 
     void handle_client_line(const std::string& line, ClientConn* client = nullptr) {
         int a = 0, b = 0, s = 0;
+        if (line == "F_TRACK 1") { track_flick = true; return; }
         if (sscanf(line.c_str(), "IME %d %d %d", &a, &b, &s) >= 1) {
             bool next_active = (a != 0);
             if (!next_active) {
