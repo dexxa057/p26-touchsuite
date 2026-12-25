@@ -41,11 +41,15 @@ public final class ContextualLanguageModel {
     public static ContextualLanguageModel load(Context ctx) { return load(ctx,ASSET_FILE); }
 
     static ContextualLanguageModel load(Context ctx,String asset) {
+        return load(ctx,asset,null);
+    }
+
+    static ContextualLanguageModel load(Context ctx,String asset,WindowModel.Tables prepared) {
         if(ctx==null) return EMPTY;
         try {
             ContextualLanguageModel m=new ContextualLanguageModel();
             if(asset.startsWith("lm_")) {
-                m.supplement=NextRanker.Index.load(ctx,asset.substring(3,5));
+                m.supplement=NextRanker.Index.load(ctx,asset.substring(3,5),prepared);
                 if(m.supplement!=null) {
                     m.pairs=m.supplement.pairs;
                     m.contexts=m.supplement.n;

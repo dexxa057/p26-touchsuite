@@ -10,6 +10,8 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.AbstractList;
 import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import com.zinwa.p26touch.GlideDecoder.WordEntry;
 
 /** Immutable numeric dictionary over the mapped WD73 files. The cache is bounded
@@ -30,10 +32,25 @@ final class CompactWords {
     final int[] readings=new int[65536],next;
     private final AtomicReferenceArray<WordEntry> decoded;
 
+    private void readWords(Context ctx,int mask,int start,int stride) throws IOException {
+        for(int i=start;i<files.length;i+=stride)if((mask&(1<<i))!=0)
+            files[i]=ModelData.open(ctx,"words_"+Prefs.LANG_CODES[i]+".idx");
+    }
+
     CompactWords(Context ctx,int mask,float[] distances,float[] bonuses) throws IOException {
+        if(Integer.bitCount(mask)>=4) {
+            FutureTask<Void> odd=new FutureTask<>(()->{readWords(ctx,mask,1,2);return null;});
+            new Thread(odd,"P26-words").start();
+            readWords(ctx,mask,0,2);
+            try { odd.get(); }
+            catch(InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IOException(interrupted);
+            } catch(ExecutionException failure) { throw new IOException(failure.getCause()); }
+        } else readWords(ctx,mask,0,1);
         int n=0;
         for(int i=0;i<9;i++) if((mask&(1<<i))!=0) {
-            ByteBuffer file=files[i]=ModelData.open(ctx,"words_"+Prefs.LANG_CODES[i]+".idx");
+            ByteBuffer file=files[i];
             int size=file.getInt(4);
             if(file.getInt(0)!=0x57443733 || size<=0 || size>(i<6?36000:22000))
                 throw new IOException("Invalid WD73");

@@ -2,7 +2,7 @@
 from pathlib import Path
 import runpy,sys,tempfile
 here=Path(__file__).resolve().parent
-args=[a for a in sys.argv[2:] if a!='--trees']
+args=[a for a in sys.argv[2:] if a not in ('--trees','--twelve')]
 root=Path(args[0]).resolve() if args else here.parent
 data=Path(sys.argv[1]).resolve()
 suite=runpy.run_path(str(root/'scripts/verify_v3_audit.py'))
@@ -21,6 +21,17 @@ with tempfile.TemporaryDirectory() as work:
     source=d.read_text()
     marker='List<String> ranked=ranker.rank(langIdx,a,b,contextLm,snap.byLower);'
     assert source.count(marker)==1
+    window='base=lm.supplement.window.predict(langIdx,p2,p1,history,12);'
+    if window not in source:
+        window=window.replace('history,12','history,6')
+    if '--twelve' in sys.argv and ('--trees' in sys.argv or window not in source):
+        raise ValueError('The twelve-candidate diagnostic requires an active LM74 model')
+    if '--trees' in sys.argv:
+        source=source.replace('&& lm.supplement.window!=null','&& false')
+    elif window in source:
+        # Observe a wider pool separately, leaving the three displayed words unchanged.
+        pool='lm.supplement.window.predict(langIdx,p2,p1,history,12)' if '--twelve' in sys.argv and 'history,6' in window else 'base'
+        source=source.replace(window,window+'\n                Coverage.pool.addAll('+pool+');')
     d.write_text(source.replace(marker,marker+'\n                Coverage.pool.addAll(ranked);'))
     (w/'Coverage.java').write_text('''package com.zinwa.p26touch;
 import java.nio.file.*;
@@ -41,7 +52,7 @@ public final class Coverage {
             for(String line:Files.readAllLines(Path.of(file))) {
                 String[] row=line.split("\\t",-1);
                 pool.clear();
-                List<String> result=chars?decoder.predictNextWords(row[1],row[0]+row[1],false):
+                List<String> result=chars?decoder.predictNextWords(row[1],row[0]+row[1],false,row[3].replace(" ",""),false,false):
                     decoder.predictNextWords(row[0],row[1],false,row[3],false,false);
                 if(result.size()!=3)throw new AssertionError("invalid result");
                 n++;

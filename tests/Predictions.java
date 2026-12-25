@@ -18,7 +18,7 @@ public class Predictions {
             String[] row = line.split("\\t",-1);
             String history=row.length>3 && args.length>1 ? row[3] : "";
             List<String> guesses = chars
-                    ? decoder.predictNextWords(row[1], row[0]+row[1], false)
+                    ? decoder.predictNextWords(row[1],row[0]+row[1],false,history.replace(" ",""),false,false)
                     : decoder.predictNextWords(row[0], row[1], false, history, false);
             if (row[2].equalsIgnoreCase(guesses.get(1))) top1++;
             boolean hit=guesses.stream().anyMatch(row[2]::equalsIgnoreCase);

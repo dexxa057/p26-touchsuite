@@ -6,8 +6,8 @@ DIST_DIR="$ROOT_DIR/dist"
 KEYSTORE_DIR="$ROOT_DIR/.keystore"
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/p26-touchsuite-build.XXXXXXXX")"
 trap 'rm -rf "$WORK_DIR"' EXIT
-APP_VERSION="3.7.3"
-APP_VERSION_CODE="18"
+APP_VERSION="3.7.4"
+APP_VERSION_CODE="19"
 
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home}"
 export PATH="$JAVA_HOME/bin:$PATH"
@@ -41,7 +41,7 @@ echo "==> [1/4] Compilation du daemon ARM64 p26-touchd v${APP_VERSION} (C++20 / 
 # Embarquer le binaire ARM64 dans les assets de l'APK pour le démarrage auto (Root / Shizuku)
 cp "$DIST_DIR/p26-touchd" "$ROOT_DIR/android/assets/p26-touchd"
 mkdir -p "$WORK_DIR/lib/arm64-v8a"
-"$NDK_CLANG" -shared -fPIC -O3 -std=c++20 -Wall -Werror -static-libstdc++ -Wl,-z,max-page-size=16384 "$ROOT_DIR/daemon/swipe_filter.cpp" -o "$WORK_DIR/lib/arm64-v8a/libp26swipe.so"
+"$NDK_CLANG" -shared -fPIC -O3 -std=c++20 -Wall -Werror -static-libstdc++ -Wl,-z,max-page-size=16384 "$ROOT_DIR/daemon/swipe_filter.cpp" -lz -o "$WORK_DIR/lib/arm64-v8a/libp26swipe.so"
 "$NDK_STRIP" "$WORK_DIR/lib/arm64-v8a/libp26swipe.so"
 
 echo "==> [2/4] Compilation des ressources, du logo adaptatif et du code Android (SDK 35, zéro dépréciation)..."
@@ -51,10 +51,11 @@ echo "==> [2/4] Compilation des ressources, du logo adaptatif et du code Android
 
 # Ship only the binary dictionaries. The TSV and historical LM inputs stay in the repository.
 mkdir -p "$WORK_DIR/assets"
-cp "$ROOT_DIR"/android/assets/{*.txt,bigrams_multilang.tsv,ngrams_v36.bin,p26-touchd,lexicon.idx} "$WORK_DIR/assets/"
+cp "$ROOT_DIR"/android/assets/{*.txt,bigrams_multilang.tsv,ngrams_v36.bin,p26-touchd,lexicon.idx,tailkeys.idx,shortlist.idx,sequence.idx,outputs.idx,output_bias.idx} "$WORK_DIR/assets/"
 for lang in fr en tr de es it zh ko ja; do
-    cp "$ROOT_DIR"/android/assets/{context,words,rank,dialog,net}_"$lang".idx "$WORK_DIR/assets/"
+    cp "$ROOT_DIR"/android/assets/{words,rank,dialog,net}_"$lang".idx "$WORK_DIR/assets/"
 done
+python3 "$ROOT_DIR/scripts/sections374.py" "$WORK_DIR/assets"
 "$BUILD_TOOLS/aapt2" link -0 bin -0 idx \
     -I "$ANDROID_JAR" \
     --manifest "$ROOT_DIR/android/AndroidManifest.xml" \
@@ -86,7 +87,11 @@ done < <(find "$WORK_DIR/classes" -name "*.class" -print0)
     "${CLASS_FILES[@]}"
 
 (cd "$WORK_DIR/dex" && zip -q "$WORK_DIR/unsigned.apk" classes.dex)
-(cd "$WORK_DIR" && zip -q unsigned.apk lib/arm64-v8a/libp26swipe.so)
+# Bound the download size. ModelData opens these as read-only direct buffers.
+(cd "$WORK_DIR" &&
+    compressed=(assets/words_*.idx assets/lexicon.idx) &&
+    zip -qd unsigned.apk "${compressed[@]}" &&
+    zip -q9 unsigned.apk "${compressed[@]}" lib/arm64-v8a/libp26swipe.so)
 
 "$BUILD_TOOLS/zipalign" -f -p 4 "$WORK_DIR/unsigned.apk" "$WORK_DIR/aligned.apk"
 

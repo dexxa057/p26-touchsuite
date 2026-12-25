@@ -527,7 +527,7 @@ def prepare_java(work: Path):
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/ContextDecision.java", work / "ContextDecision.java")
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/GlideDecoder.java", work / "GlideDecoder.java")
 
-    for extra in ("Polyglot","ReadingIndex","CompactWords","Dialogue","GestureTrace","MotorProfile","NextRanker","ModelData"):
+    for extra in ("Polyglot","ReadingIndex","CompactWords","Dialogue","GestureTrace","MotorProfile","NextRanker","WindowModel","ShortlistRanker","SequenceModel","ModelData"):
         shutil.copy2(ROOT / ("android/src/com/zinwa/p26touch/"+extra+".java"), work / (extra+".java"))
     data = work / "ModelData.java"
     src = data.read_text().replace("import android.content.res.AssetFileDescriptor;", "")
@@ -700,6 +700,7 @@ class Handler {{
     Runnable scheduled;
     long delay;
     Handler(Object l) {{}}
+    void post(Runnable r) {{ r.run(); }}
     void removeCallbacks(Runnable r) {{ if (scheduled == r) scheduled = null; }}
     void postDelayed(Runnable r, long d) {{ scheduled = r; delay = d; }}
 }}
@@ -869,6 +870,7 @@ class IpcClient {{
         default void onGlideStart(int x, int y) {{}}
         default void onGlideMove(int x, int y, int dtMs) {{}}
         default void onGlideEnd(int x, int y) {{}}
+        default void onGlideEnd(int x,int y,boolean guarded) {{}}
         default void onGlideCancel() {{}}
         default void onFlickStart(int token) {{}}
         default void onFlickEnd(int token,int column) {{}}
@@ -1654,7 +1656,7 @@ public class TestV3 {{
         [JAVAC, "--release", "11", "-encoding", "UTF-8", "-cp", ANDROID_JAR, "-d", "out",
          "Context.java", "SystemClock.java", "EditorInfo.java", "ExtractedText.java", "ExtractedTextRequest.java",
          "KeyEvent.java", "PassportLayout.java", "CjkEngine.java", "ContextualLanguageModel.java",
-         "GlideDecoder.java", "Polyglot.java", "ReadingIndex.java", "CompactWords.java", "Dialogue.java", "GestureTrace.java", "MotorProfile.java", "NextRanker.java", "ModelData.java", "ContextDecision.java", "TestV3.java", "Perf.java"],
+         "GlideDecoder.java", "Polyglot.java", "ReadingIndex.java", "CompactWords.java", "Dialogue.java", "GestureTrace.java", "MotorProfile.java", "NextRanker.java", "WindowModel.java", "ShortlistRanker.java", "SequenceModel.java", "ModelData.java", "ContextDecision.java", "TestV3.java", "Perf.java"],
         cwd=work,
     )
 

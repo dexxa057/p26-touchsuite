@@ -25,7 +25,7 @@ def evaluate(pair):
                     ' '.join(tokens[max(i-8,0):i]),source])+'\n')
     # Replay the first test block in exactly the original order. Only
     # fingerprints 3..12 are eligible, as 0..2 are used for fitting.
-    block=2 if "--third" in sys.argv[3:] else int("--next" in sys.argv[3:])
+    block=3 if "--fourth" in sys.argv[3:] else 2 if "--third" in sys.argv[3:] else int("--next" in sys.argv[3:])
     limit=12000*(block+1)
     extra=[]
     skip=set()

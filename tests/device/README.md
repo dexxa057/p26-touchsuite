@@ -174,3 +174,162 @@ python3 tests/device/bench/report.py "$bench"
 - `draw` exécute la vue de production sur le fil principal, dans une image de 1 440 pixels de large en mémoire. `hud_ms` inclut la première liste et son dessin. `swipe_hud_us` inclut le premier décodage et le dessin de son résultat. La composition de la fenêtre Android et le capteur sont exclus.
 - `timed1` et `timed3` passent les points par la même classe `GestureTrace` que le service. Le pilote arrondit les coordonnées sur 3 232 × 906 et alterne 5, 12 et 21 ms d’intervalle entre les tracés. Les temps `path50` et `path95` restent ceux du calcul direct.
 - Le rapport vérifie les compteurs d’Android avec `coverage373.log` si ce fichier existe. Ajouter les douze sorties `372-*.txt` au même dossier pour le comparatif historique. Les 30 relevés de chaque groupe donnent le 95ᵉ centile au rang 29.
+
+## Construction 3.7.4
+
+Le [banc de comparaison](bench/measure374.sh) utilise les deux APK signés pour créer deux applications de test portant le même identifiant temporaire `local.p26.benchmark` et le même certificat de test. L’IME installé reste actif. La sonde lit les données d’évaluation uniquement depuis le paquet de test. Les modèles et le DEX de production restent inchangés.
+
+Préparer `DATA` selon la [fiche des modèles](../models-v374.md). Placer dans `OUT` les sorties de `eval374.py` sur la troisième série sous le nom `score.log`, de `eval372.py` sur les deux premières séries sous les noms `first.log` et `second.log`, et de `language_matrix.py` dans `matrix.log`. Définir `OLD_APK` comme le chemin absolu de la version 3.7.3 signée. Garder l’écran allumé pendant les mesures.
+
+```bash
+python3 tests/after_key374.py --export "$DATA"
+bench="$(mktemp -d)"
+bash tests/device/bench/build.sh "$OLD_APK" "$bench/old" "$DATA"
+mkdir -p "$bench/current"
+cp "$bench/old/signing.jks" "$bench/current/signing.jks"
+bash tests/device/bench/build.sh dist/P26TouchSuite.apk "$bench/current" "$DATA"
+bash tests/device/bench/measure374.sh "$SERIAL" "$bench/old" "$bench/current" "$OUT"
+adb -s "$SERIAL" uninstall local.p26.benchmark
+python3 tests/gate374.py "$OUT"
+```
+
+- `-e fixed 1` isole le décodage de la trajectoire à dix points. Le banc effectue 60 passages de chauffe puis 200 mesures dans un processus neuf. Il compare six séries par version et par masque dans l’ordre 3.7.3, 3.7.4, 3.7.4, 3.7.3, avec trois répétitions par bloc. La médiane des médianes de séries diffère du calcul sur les temps individuels réunis.
+- `-e predictions 1 -e mask 511 -e target 64` conserve les neuf langues et choisit le jeu chinois. La cible désigne un seul bit du masque. Le mode d’écriture est explicite pour les trois écritures asiatiques.
+- `-e replay 1` rejoue sur le DEX les coordonnées, durées et décisions obtenues par le code C++ de l’hôte. Le dénominateur comprend les rejets. La cadence après une touche est de 50, 100, 200, 300 ou 500 ms.
+- `-e paths 1` inclut le dessin sur une image en mémoire. Les essais du capteur au pouce ainsi que la présentation réelle de l’image exigent une observation distincte.
+- `gate374.py` retourne un code non nul si un critère numérique échoue ou si des données indispensables manquent. Ce programme ne publie rien. Les tests de frappe dans le champ dédié, les contrôles de mise à jour et l’observation des gestes réels restent distincts.
+
+### Comparaison des deux constructions 3.7.4
+
+Pour rejouer la comparaison complète, préparer les dossiers `old` et `current` ci-dessus et ajouter le dossier de la première 3.7.4 comme cinquième argument de `measure374.sh`. Le script compare les prédictions des deux DEX en langue seule et à neuf langues, examine le dessin en mémoire, puis effectue les contrôles de cache en plus du protocole 3.7.3. Les commandes ci-dessous remplacent la dernière invocation du banc. Placer les résultats initiaux dans le dossier `v374-p26` situé à côté de `OUT`. `INITIAL` contient les sources de la première 3.7.4 et `INITIAL_APK` son APK signé.
+
+```bash
+mkdir -p "$bench/initial" "$OUT"
+cp "$bench/old/signing.jks" "$bench/initial/signing.jks"
+bash tests/device/bench/build.sh "$INITIAL_APK" "$bench/initial" "$DATA"
+bash tests/device/bench/measure374.sh "$SERIAL" "$bench/old" "$bench/current" "$OUT" "$bench/initial"
+adb -s "$SERIAL" uninstall local.p26.benchmark
+python3 tests/paired374.py "$DATA" "$INITIAL" "$DATA"/{first,second,third,fourth} > "$OUT/paired.log"
+python3 tests/eval374.py "$DATA" new > "$OUT/new.log"
+python3 tests/eval374.py "$DATA" "$DATA/fourth" > "$OUT/fourth.log"
+scorer="$PWD/tests/eval374.py"
+(cd "$PREVIOUS" && python3 "$scorer" "$DATA" "$DATA/fourth") > "$OUT/fourth-prev.log"
+(cd "$INITIAL" && python3 "$scorer" "$DATA" "$DATA/fourth") > "$OUT/fourth-before.log"
+```
+
+Sauvegarder le résultat Android brut du contrôle des mises à jour dans `updates.txt` et la sortie complète de `check.py all` dans `typing.txt` après les seize groupes de frappe. Exécuter alors `python3 tests/gate374.py "$OUT" --compare`. Les contrôles supplémentaires signalent les baisses par langue pour le premier choix et le trio, même quand les résultats cumulés augmentent. Ils conservent les tailles de chaque échantillon, y compris les très petits lots de conversation.
+
+### Comparaison de la génération des douze candidats
+
+Utiliser le protocole à trois APK ci-dessus avec la 3.7.3 publiée, la 3.7.4 qui a introduit le classement à douze candidats et la 3.7.4 qui ajoute les fichiers PC74. Dans ce cas, `INITIAL` et `INITIAL_APK` désignent la construction reclassée dont l’empreinte commence par `c2e2b1e2`. Les répertoires voisins `v374-p26` et `v374-final` contiennent les mesures de la toute première 3.7.4 et de la construction reclassée. Conserver les rapports précédents intacts. Dans chaque cas, le banc réutilise la méthode de stockage des fichiers de dictionnaire de l’APK correspondant.
+
+```bash
+python3 tests/generation374.py
+python3 tests/eval373.py "$DATA" --twelve > "$OUT/coverage.log"
+python3 tests/paired374.py "$DATA" "$INITIAL" "$DATA"/{first,second,third,fourth} \
+    --pool "$OUT/pool.log" > "$OUT/paired.log"
+python3 tests/gate374.py "$OUT" --compare --generation
+```
+
+Le rapport `pool.log` compte les cibles présentes dans les douze propositions avant les règles d’affichage. La colonne `bypass` indique combien de positions ont contourné le générateur dans les deux constructions. Ces positions restent dans le dénominateur. Les colonnes de gains et pertes portent sur les mêmes positions dans le même ordre. Le contrôle confronte les nouveaux résultats à la construction reclassée et vérifie aussi les résultats visibles par rapport à la première 3.7.4. Toute baisse du nombre de réussites par langue ou série est signalée.
+
+Pour isoler l’effet du stockage des dictionnaires, le contrôle complémentaire charge les applications de banc dans l’ordre `initial current current initial`. Il prend huit paires de mesures par bloc avec le masque 511, d’abord sans le cache des trajectoires puis avec ce cache. Une exécution complète après chaque bloc relève aussi `heapMiB` dans les mêmes conditions. Ces 64 mesures sont indépendantes des 60 chargements du contrôle de publication.
+
+```bash
+mkdir -p "$OUT/loads"
+phase=0
+for build in initial current current initial
+do
+    phase=$((phase+1))
+    adb -s "$SERIAL" install -r -t --no-incremental "$bench/$build/benchmark.apk"
+    for run in {1..8}
+    do
+        for fresh in 1 0
+        do
+            adb -s "$SERIAL" shell am instrument -w -r -e mask 511 -e quick 1 -e fresh "$fresh" \
+                local.p26.benchmark/.Measure > "$OUT/loads/$build-$phase-$run-$fresh.txt"
+        done
+    done
+    adb -s "$SERIAL" shell am instrument -w -r -e mask 511 local.p26.benchmark/.Measure \
+        > "$OUT/loads/heap-$build-$phase.txt"
+done
+adb -s "$SERIAL" uninstall local.p26.benchmark
+```
+
+Vérifier le code d’instrumentation `-1` et la valeur de `cached` dans chaque résultat avant le calcul des médianes. La consommation du tas est la différence entre `Runtime.totalMemory()` et `Runtime.freeMemory()` ramenée en Mio.
+
+### Comparaison du modèle WB74
+
+La référence directe est maintenant la construction PC74 dont l’empreinte commence par `cb63ea36`. Conserver ses sources dans `INITIAL` et son APK dans `INITIAL_APK`. Les résultats des passages précédents restent dans `v374-p26`, `v374-final` et `v374-confirmed` à côté du nouveau dossier de mesures. Refaire la comparaison à trois APK et les contrôles de frappe et de mise à jour décrits plus haut. Vérifier que les fichiers générés par `after_key374.py`, une fois décompressés, sont identiques pour les deux constructions.
+
+```bash
+python3 tests/generation374.py
+python3 tests/assets374.py
+python3 tests/eval373.py "$DATA" --twelve > "$OUT/coverage.log"
+python3 tests/paired374.py "$DATA" "$INITIAL" "$DATA"/{first,second,third,fourth} \
+    --pool "$OUT/pool.log" > "$OUT/paired.log"
+python3 tests/gate374.py "$OUT" --compare --generation --context
+```
+
+Le contrôle vérifie la continuité des mesures au passage de chaque construction à la suivante. Il compare le premier choix et le trio aux résultats des trois constructions antérieures sur chacune des onze séries. Le rappel parmi les douze candidats est comparé à PC74. Pour chaque APK, conserver aussi la sortie de `python3 tests/prefix374.py "$DATA"` dans `prefix.log`. Le contrôle compare les neuf configurations bilingues et, dans chaque langue latine, les complétions après zéro, une et deux lettres. Une hausse de la somme des réussites ne compense aucune baisse par langue.
+
+### Comparaison du modèle à contexte variable SK74
+
+Pour cette construction, `INITIAL` et `INITIAL_APK` désignent la 3.7.4 WB74 dont l’empreinte commence par `5a59aa16`. Conserver les résultats de cette référence dans `v374-wb` avec les dossiers des trois passages antérieurs. Utiliser le même protocole à trois APK et les mêmes entrées publiques. Le DEX de production figure dans `classes2.dex` du banc. Les 27 tables SZ74 restent dans leur format de distribution. Leurs octets doivent correspondre à ceux de l’APK signé.
+
+`early_ms` mesure le délai avant la première liste utilisable. Au démarrage, la première liste peut provenir de la seule langue principale du mode actif. `models_ms` part de la création du décodeur et indique quand tous les modèles activés sont chargés. `load_ms` mesure depuis l’appel au décodeur le délai jusqu’à la disponibilité du dictionnaire et du Swipe. Les points de départ sont légèrement différents. La mesure complète et les prédictions de chaque langue restent obligatoires.
+
+```bash
+python3 tests/assets374.py
+python3 tests/learning374.py
+python3 tests/gate374.py "$OUT" --compare --generation --context --learning
+```
+
+Le dernier argument ajoute la comparaison avec WB74 à la chaîne des contrôles. Les résultats d’un passage supplémentaire doivent rester dans des fichiers distincts. Conserver les échecs du passage principal même si les mesures suivantes sont meilleures.
+
+Pour vérifier les tables à l’octet près dans le processus Android, installer le banc fabriqué à partir de l’APK SK74, puis lancer les commandes suivantes. Le banc calcule une empreinte par table après lecture par le décodeur de production. Le script compare le résultat aux 27 fichiers de référence de `android/assets`.
+
+```bash
+adb -s "$SERIAL" shell am instrument -w -r -e sections 1 local.p26.benchmark/.Measure > "$OUT/device-sections.txt"
+python3 tests/sections374.py "$OUT/device-sections.txt"
+```
+
+### Comparaison du modèle récurrent GR74
+
+Pour le passage actuel, utiliser l’APK SK74 `6fa5b12c` comme `INITIAL_APK` et sa copie de sources comme `INITIAL`. Conserver les rapports antérieurs dans `v374-p26`, `v374-final`, `v374-confirmed`, `v374-wb` et `v374-learning`, à côté du nouveau répertoire de résultats. L’option `--sequence` relie cette comparaison à la précédente. Les contrôles `--learning` sans `--sequence` concernent les archives antérieures.
+
+Le banc de la nouvelle construction compare les 45 tables de l’APK aux fichiers de travail et calcule 6 912 scores par Java puis par appel direct à la bibliothèque ARM64. Un repli silencieux ne peut pas valider le second calcul. Le test doit être lancé sur la nouvelle construction. Les archives de 27 tables utilisent les scripts de leur propre révision. Ajouter les fichiers `sequence.log` et `ablation-main.log` du [protocole des variantes](../models-v374.md). Les mesures supplémentaires comprennent les essais réservés d’Aya, de phrases courtes et de phrases longues. Une baisse par langue est indiquée même si le total des neuf langues progresse.
+
+```bash
+adb -s "$SERIAL" install -t -r --no-incremental "$CURRENT/benchmark.apk"
+adb -s "$SERIAL" shell am instrument -w -r -e sections 1 local.p26.benchmark/.Measure > "$OUT/device-sections.txt"
+python3 tests/sections374.py "$OUT/device-sections.txt"
+python3 tests/gate374.py "$OUT" --compare --generation --context --learning --sequence
+```
+
+Le [test français complémentaire](bench/french374.sh) s’exécute après les scénarios de frappe sur le tableau de bord de TouchSuite, écran allumé. Le banc vérifie que TouchSuite est au premier plan puis éteint et rallume l’écran entre les blocs pour garder le même délai de veille. Il requiert un appareil de test qui puisse retrouver le tableau de bord sans code de déverrouillage. `BEFORE` et `CURRENT` contiennent les bancs des deux APK 3.7.4 signés avec la même clé de test. Chaque bloc lance trois mesures sur la trajectoire fixe, trois sur les prédictions et trois sur les gestes variés. Les blocs suivent l’ordre précédent, actuel, actuel, précédent. Ce protocole n’efface aucun relevé de la série principale.
+
+```bash
+bash tests/device/bench/french374.sh "$SERIAL" "$BEFORE" "$CURRENT" "$OUT/paired-fr" > "$OUT/french-comparison.log"
+adb -s "$SERIAL" uninstall local.p26.benchmark
+```
+
+### Génération neuronale GO74 et OB74
+
+La référence de cette comparaison est le GR74 qui se limitait au reclassement, APK `81aba76c`. Utiliser ses sources dans `INITIAL` et son APK dans `INITIAL_APK`. Conserver les anciens résultats, y compris `v374-sequence`, à côté du nouveau répertoire. Les archives se relisent avec les scripts de leur révision. Pour la suite actuelle, reprendre la comparaison des trois APK, les profils de démarrage, les tests de frappe et les contrôles de mise à jour. Utiliser un dossier distinct par construction pour séparer les essais.
+
+Le [protocole des variantes](../models-v374.md) produit `ablation-main.log` avec `--outputs`, `proposals.log` et `sequence.log`. La commande d’instrumentation avec `-e sections 1` vérifie les 45 tables SC74 sur le téléphone, 6 912 scores de reclassement et 884 736 scores de sortie complète. L’option `--outputs` du contrôle de publication compare les décomptes de la liste de douze et du trio à ceux de GR74 et conserve les comparaisons plus anciennes.
+
+```bash
+python3 tests/outputs374.py
+python3 tests/paired374.py "$DATA" "$INITIAL" "$DATA"/{first,second,third,fourth} \
+    --pool "$OUT/pool.log" > "$OUT/paired.log"
+python3 tests/recurrent374.py "$DATA" "$WORK/held" "$WORK/reserve" "$WORK/long" --outputs > "$OUT/ablation-main.log"
+python3 tests/proposals374.py "$DATA" > "$OUT/proposals.log"
+python3 tests/sequence374.py > "$OUT/sequence.log"
+adb -s "$SERIAL" shell am instrument -w -r -e sections 1 local.p26.benchmark/.Measure > "$OUT/device-sections.txt"
+python3 tests/sections374.py "$OUT/device-sections.txt"
+python3 tests/gate374.py "$OUT" --compare --generation --context --learning --sequence --outputs
+```
+
+Le test de génération doit constater de nouvelles formes correctes à l’écran. Un appel de calcul seul ne suffit pas. Le nombre de nouvelles réponses correctes dans les douze est rapproché du nombre de gains du test apparié. Les formes hors vocabulaire et le résultat d’une projection systématique sont des mesures de diagnostic sur ordinateur. Le clavier utilise le déclenchement sélectif du modèle testé sur Android.

@@ -12,8 +12,8 @@ import java.util.Arrays;
 import java.util.Locale;
 
 public final class Measure extends Instrumentation {
-    private int mask;
-    private boolean quick,predictions,audit,fresh,damage,draw;
+    private int mask, target;
+    private boolean quick,predictions,audit,fresh,damage,draw,replay,paths,fixed,sections;
     private int layout;
 
     public void onCreate(Bundle args) {
@@ -24,8 +24,15 @@ public final class Measure extends Instrumentation {
         damage="1".equals(args.getString("damage"));
         draw="1".equals(args.getString("draw"));
         audit="1".equals(args.getString("audit"));
+        sections="1".equals(args.getString("sections"));
         predictions = "1".equals(args.getString("predictions"));
+        target = Integer.parseInt(args.getString("target",String.valueOf(mask)));
+        if(predictions && (Integer.bitCount(target)!=1 || (target & mask)!=target))
+            throw new IllegalArgumentException("Expected one enabled language for the prediction trial");
         quick = "1".equals(args.getString("quick"));
+        replay="1".equals(args.getString("replay"));
+        paths="1".equals(args.getString("paths"));
+        fixed="1".equals(args.getString("fixed"));
         start();
     }
 
@@ -92,6 +99,7 @@ public final class Measure extends Instrumentation {
                 }
                 long start=System.nanoTime();
                 java.util.List<String> guesses=decoder.decodeGlide(x,y,count,"","");
+                if(paths && !guesses.isEmpty())render(guesses,true);
                 times[n++]=System.nanoTime()-start;
                 for(int i=0;i<count;i++) {
                     int px=Math.round(x[i]*3232),py=Math.round(y[i]*3232);
@@ -179,6 +187,11 @@ public final class Measure extends Instrumentation {
         int rc = Activity.RESULT_CANCELED;
         try {
             Context c = getTargetContext();
+            if(sections) {
+                result.putString("stream",com.zinwa.p26touch.PredictionTrials.sections(c));
+                finish(Activity.RESULT_OK,result);
+                return;
+            }
             // The test package owns these preferences. Never access the keyboard's data.
             java.io.File cache=new java.io.File(c.getCacheDir(),"swipe-373.bin");
             if(fresh && cache.exists() && !cache.delete())throw new AssertionError("Cannot clear test cache");
@@ -194,7 +207,8 @@ public final class Measure extends Instrumentation {
             Prefs.setLayout(c,layout);
             Prefs.setEnabledLangsMask(c, mask);
             // A previously selected CJK mode otherwise survives enabling all languages.
-            if((mask&63)!=0)Prefs.setInputScriptMode(c,0);
+            if(predictions)Prefs.setInputScriptMode(c,target==64?1:target==128?2:target==256?3:0);
+            else if((mask&63)!=0)Prefs.setInputScriptMode(c,0);
             long start = SystemClock.elapsedRealtime();
             GlideDecoder d = GlideDecoder.get(c);
             long early=0,painted=0;
@@ -219,8 +233,14 @@ public final class Measure extends Instrumentation {
                 finish(Activity.RESULT_OK,result);
                 return;
             }
+            if(replay || paths) {
+                result.putString("stream",replay?com.zinwa.p26touch.PredictionTrials.replay(c,d,mask):
+                        "DRAW "+wordTrials(d,true)+"\n");
+                finish(Activity.RESULT_OK,result);
+                return;
+            }
             if(predictions) {
-                result.putString("stream",com.zinwa.p26touch.PredictionTrials.run(c,d,mask));
+                result.putString("stream",com.zinwa.p26touch.PredictionTrials.run(c,d,target));
                 finish(Activity.RESULT_OK,result);
                 return;
             }
@@ -258,6 +278,13 @@ public final class Measure extends Instrumentation {
             }
             Arrays.sort(times);
             if (hits==0) throw new AssertionError("Empty result");
+            if(fixed) {
+                result.putString("stream",String.format(Locale.ROOT,
+                    "FIXED mask=%d hits=%d p50_us=%.2f p95_us=%.2f p99_us=%.2f\n",
+                    mask,hits,times[99]/1e3,times[189]/1e3,times[197]/1e3));
+                finish(Activity.RESULT_OK,result);
+                return;
+            }
             result.putString("stream", String.format(Locale.ROOT,
                     "SWIPE mask=%d core=%d early_ms=%d load_ms=%d candidates=%d p50_ms=%.3f p95_ms=%.3f p99_ms=%.3f%s\n",
                     mask,d.getCoreIndexedWordCount(),early,load,hits,times[99]/1e6,times[189]/1e6,times[197]/1e6,wordTrials(d,false)+(Integer.bitCount(mask)==1 ? wordTrials(d,true) : "")+" heapMiB="+

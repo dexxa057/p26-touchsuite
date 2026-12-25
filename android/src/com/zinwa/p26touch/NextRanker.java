@@ -25,10 +25,12 @@ final class NextRanker {
     // conversational scores first, followed by supplemental transitions.
     static final class Index {
         final ByteBuffer data;
-        final int n, pairs, rows, edges, strings, pool;
+        final int n, pairs, rows, edges, strings, pool, width;
+        final boolean packed;
         final java.util.concurrent.atomic.AtomicReferenceArray<String> words;
         final Trees trees;
         Dialogue dialogue;
+        WindowModel window;
 
         Index(ByteBuffer b, Trees trees) {
             data=b;
@@ -36,25 +38,39 @@ final class NextRanker {
             n=b.getInt(4);
             pairs=b.getInt(8);
             int total=b.getInt(12), size=b.getInt(16);
-            if(b.getInt(0)!=0x43583732 || n<1 || n>500000 || pairs<1 || pairs>total
+            packed=b.getInt(0)==0x43583734;
+            if((!packed && b.getInt(0)!=0x43583732) || n<1 || n>500000 || pairs<1 || pairs>total
                     || total<n || total>1000000 || size<1 || size>65535) throw new IllegalArgumentException();
-            rows=20+4097*4;
-            edges=rows+10*(n+1);
+            rows=20+4097*(packed?8:4);
+            width=packed?(pairs==total?7:8):10;
+            edges=rows+width*n+(packed?0:10);
             strings=edges+3*total;
             pool=strings+3*(size+1);
-            if(b.getInt(rows-4)!=n || offset(n)!=total || pool+u24(pool-3)!=b.limit())
+            if(b.getInt(20+4096*4)!=n || (packed?b.getInt(rows-4):offset(n))!=total ||
+                    pool+u24(pool-3)!=b.limit())
                 throw new IllegalArgumentException();
             words=new java.util.concurrent.atomic.AtomicReferenceArray<>(size);
         }
-        static Index load(Context c,String lang) {
+        static Index load(Context c,String lang) { return load(c,lang,null); }
+        static Index load(Context c,String lang,WindowModel.Tables prepared) {
             try { Index index=new Index(ModelData.open(c,"context_"+lang+".idx"),Trees.load(c,lang));
                 index.dialogue=Dialogue.load(c,lang);
+                index.window=WindowModel.load(c,lang,index,prepared);
                 return index; }
             catch(Exception e) { return null; }
         }
         int u24(int p) { return data.getInt(p)>>>8; }
-        int offset(int m) { return u24(rows+10*m+7); }
-        int baseCount(int m) { return data.get(rows+10*m+6)&15; }
+        // A CX74 handle stores the edge offset and the two 4-bit lengths.
+        // Derive it once per lookup, then reuse it across the twelve words.
+        int offset(int m) { return packed?m>>>8:u24(rows+10*m+7); }
+        int baseCount(int m) { return packed?m&15:data.get(rows+10*m+6)&15; }
+        private int handle(int slot,int m) {
+            int first=data.getInt(slot+4097*4), end=rows+width*m;
+            for(int p=rows+width*data.getInt(slot);p<end;p+=width)
+                first+=(data.get(p+6)&15)+(width==8?data.get(p+7)&15:0);
+            int extra=width==8?data.get(end+7)&15:0;
+            return (first<<8)|(extra<<4)|(data.get(end+6)&15);
+        }
         int find(String key) {
             long hash=ContextualLanguageModel.hash64(key);
             int slot=20+4*(int)(hash>>>52);
@@ -62,10 +78,10 @@ final class NextRanker {
             long target=hash&0xfffffffffffffL;
             while(lo<=hi) {
                 int m=(lo+hi)>>>1;
-                long h=data.getLong(rows+10*m)>>>12;
+                long h=data.getLong(rows+width*m)>>>12;
                 if(h<target)lo=m+1;
                 else if(h>target)hi=m-1;
-                else return m;
+                else return packed?handle(slot,m):m;
             }
             return -1;
         }
@@ -90,6 +106,9 @@ final class NextRanker {
         int prob(String key,String candidate) {
             int m=find(key);
             if(m<0)return 0;
+            return probAt(m,candidate);
+        }
+        int probAt(int m,String candidate) {
             int first=offset(m),end=first+baseCount(m);
             for(int i=first;i<end;i++) {
                 int pos=edges+3*i;
@@ -100,7 +119,7 @@ final class NextRanker {
         void add(NextRanker r,String key,int depth,double weight) {
             int m=find(key);
             if(m<0)return;
-            int first=offset(m)+baseCount(m),end=offset(m+1);
+            int first=offset(m)+baseCount(m),end=packed?first+((m>>>4)&15):offset(m+1);
             for(int i=first;i<end;i++) {
                 int pos=edges+3*i;
                 double[] f=r.slot(word(pos));

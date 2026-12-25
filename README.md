@@ -1,8 +1,18 @@
-# P26 TouchSuite v3.7.3 — Physical Keyboard & Capacitive Touchpad Suite for Zinwa P26
+# P26 TouchSuite — Physical Keyboard & Capacitive Touchpad Suite for Zinwa P26
 
 **P26 TouchSuite** unlocks the full BlackBerry Passport experience on the **Zinwa P26** (LineageOS 24 / Android 17): combining its **29-key physical matrix (`QWERTZ` / `QWERTY` / `AZERTY`)** and its **`3232 × 906` capacitive Synaptics touch surface** into a fast, zero-ghost-touch daily keyboard and system-wide 120 Hz trackpad.
 
 > 📥 **Download / Téléchargement :** Grab **`P26TouchSuite.apk`** (and optional **`P26-TouchSuite-Magisk.zip`** for root auto-boot) from the [**Latest GitHub Release**](https://github.com/dexxa057/p26-touchsuite/releases/latest).
+
+### [v3.7.4](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.7.4) · Prédiction hors ligne / Offline prediction
+
+**Français** — Le clavier combine les sorties du réseau récurrent et les fréquences de contexte pour proposer des mots absents de la liste initiale. La suite attendue figure dans **3 308 trios sur 8 664 (38,18 %)**, contre 3 296 pour la construction d’essai précédente. Le réseau seul ne procure aucun gain visible sur ce jeu. Sur le P26, les 1 500 scénarios de frappe automatisée ont réussi. Le chargement complet des neuf langues a pris au maximum 347 ms sur 60 essais. L’APK signé pèse **39,97 Mo**.
+
+**English** — The keyboard combines recurrent network outputs with context frequencies to add candidates beyond the initial list. The expected continuation appears in **3,308 of 8,664 visible trios (38.18%)**, up from 3,296 on the previous test build. The neural generator alone yields no visible gain on this set. All 1,500 automated typing scenarios passed on the P26. Full startup with nine languages took at most 347 ms in 60 trials. The signed APK weighs **39.97 MB**.
+
+**Limites / Known limitations** — L’allemand, l’espagnol et l’italien atteignent leur cible. Six langues restent sous leur objectif, trois reculs historiques persistent et le Swipe français atteint exactement 100 µs au contrôle principal qui exige moins de 100 µs. German, Spanish and Italian meet their targets. Six languages fall short, three historical regressions remain and the main French Swipe measurement reached 100 µs, missing the strict sub-100 µs target.
+
+[Validation sur P26 / Test results](tests/validation-v374.md) · [Modèles et reproduction / Models and reproduction](tests/models-v374.md)
 
 ### v3.7.3
 

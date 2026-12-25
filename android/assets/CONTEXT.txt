@@ -29,3 +29,28 @@ https://huggingface.co/datasets/OpenAssistant/oasst2 • Apache License 2.0
 (see OASST-LICENSE.txt). Segmentation, filtering of duplicates, aggregation
 of transitions and inflected forms, int8 ranking. Tatoeba attribution in
 TATOEBA.txt. MASSIVE and Wikipedia credits and licenses as above.
+
+P26 v3.7.4 • context_*.idx and predict_*.idx
+Reindexed base tables. Additional five-token windows, suffix embeddings,
+observed continuations, deduplication and 4/8-bit quantization. Tatoeba
+credits in TATOEBA.txt and TATOEBA-374.txt. MASSIVE, SLURP, OASST and
+Wikipedia credits above apply. The adapted Wikipedia tables and derived
+Chinese, Japanese and Korean predictors are distributed under CC BY-SA 3.0.
+Korean dialogue supplement adapted from Youngsook Song (2018),
+Chatbot_data_for_Korean v1.0, https://github.com/songys/Chatbot_data
+MIT license, see SONG-LICENSE.txt.
+
+P26 v3.7.4 • phrases_*.idx and wb_*.idx
+Aggregated Tatoeba and MASSIVE training sequences, interpolated Witten-Bell
+probabilities, pruning, shared vocabulary and quantization. Tatoeba credits
+and licenses in TATOEBA.txt and TATOEBA-374.txt. The MASSIVE and SLURP
+attributions and licenses above also apply to these derived tables.
+P26 v3.7.4 • skip_*.idx and sequence.idx
+Short and long sequences, masked contexts, recurrent training and int8
+quantization. Tatoeba attribution in TATOEBA.txt, TATOEBA-374.txt and
+TATOEBA-LONG.txt. MASSIVE, SLURP, Korean Chatbot_data and OpenAssistant
+OASST1 and OASST2 notices above also apply. Additional questions and
+responses for the recurrent model from the Aya Dataset, Aya contributors
+and Cohere For AI, https://huggingface.co/datasets/CohereLabs/aya_dataset
+Apache License 2.0 (same terms in OASST-LICENSE.txt). Training split only,
+filtered, normalized, deduplicated and aggregated into weights.

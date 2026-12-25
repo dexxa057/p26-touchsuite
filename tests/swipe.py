@@ -20,7 +20,15 @@ with tempfile.TemporaryDirectory() as tmp:
     reference = reference.replace(select, "for(int n=0;n<bucket.size();n++) bits[n>>>6]|=1L<<(n&63);")
     # Score the full path in the reference implementation, with no partial-distance pruning.
     scoring = src[end:src.index("    private static int nearestKey",end)]
-    scoring = scoring[:scoring.index("        float ceiling=")] + scoring[scoring.index("        for (int k = 0; k < K; k++)"):]
+    # Keep resampling independent of both the production bound and the
+    # public-template cache. Moving shape generation below the bound
+    # must not drop it when we remove pruning from the reference code.
+    shape = "        float[] txy=work.shape(e,snap,shortlisted);"
+    if scoring.count(shape) != 1:
+        raise RuntimeError("Update the uncached template reference")
+    scoring = (scoring[:scoring.index("        float ceiling=")] +
+               "        float[] txy=work.shape(e,snap,false);\n" +
+               scoring[scoring.index("        for (int k = 0; k < K; k++)"):])
     scoring = scoring.replace("            if ((k & 3)==3 && shapeSum>ceiling) return;","")
     if "ceiling" in scoring:
         raise RuntimeError("Reference must not prune")

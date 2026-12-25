@@ -7,6 +7,15 @@ public final class GestureTrace {
     private int clock,anchor;
     public int count;
 
+    void copyFrom(GestureTrace other) {
+        count=other.count;
+        clock=other.clock;
+        anchor=other.anchor;
+        System.arraycopy(other.x,0,x,0,count);
+        System.arraycopy(other.y,0,y,0,count);
+        System.arraycopy(other.time,0,time,0,count);
+        System.arraycopy(other.pause,0,pause,0,count);
+    }
     public void start(float px,float py) {
         clock=anchor=count=0;
         append(px,py);

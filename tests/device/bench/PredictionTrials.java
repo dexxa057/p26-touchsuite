@@ -11,8 +11,80 @@ import java.util.Locale;
 
 /** Exercise the package-private history path on the original release DEX. No text in output. */
 public final class PredictionTrials {
+    /** Compare these 45 digests with the original tables on the build host. */
+    public static String sections(Context c) throws Exception {
+        System.loadLibrary("p26swipe");
+        java.security.MessageDigest sha=java.security.MessageDigest.getInstance("SHA-256");
+        StringBuilder report=new StringBuilder();
+        for(String lang:Prefs.LANG_CODES)for(String prefix:new String[]{"context","predict","skip","phrases","wb"}) {
+            String name=prefix+"_"+lang+".idx";
+            java.nio.ByteBuffer table=ModelData.open(c,name);
+            if(!table.isDirect() || !table.isReadOnly() || table.position()!=0)
+                throw new AssertionError("Unexpected table storage "+name);
+            sha.update(table);
+            report.append("SECTION ").append(name).append(' ');
+            for(byte b:sha.digest())report.append(String.format(Locale.ROOT,"%02x",b&255));
+            report.append('\n');
+        }
+        recurrent(c,report);
+        return report.toString();
+    }
+
+    // Exercise both implementations on the actual DEX. A direct JNI call
+    // must succeed, otherwise a silent fallback could hide a broken export.
+    private static void recurrent(Context c,StringBuilder report) throws Exception {
+        java.nio.ByteBuffer data=ModelData.open(c,"sequence.idx");
+        SequenceModel model=SequenceModel.load(c);
+        java.lang.reflect.Field flag=SequenceModel.class.getDeclaredField("accelerated");
+        flag.setAccessible(true);
+        java.lang.reflect.Method method=SequenceModel.class.getDeclaredMethod("evaluate",
+                java.nio.ByteBuffer.class,int[].class,int.class,float[].class);
+        method.setAccessible(true);
+        boolean enabled=flag.getBoolean(null);
+        float max=0,allMax=0;
+        int compared=0,allCompared=0;
+        java.util.Random random=new java.util.Random(374);
+        try {
+            flag.setBoolean(null,false);
+            for(int lang=0;lang<9;lang++)for(int n=1;n<=8;n++)for(int trial=0;trial<8;trial++) {
+                SequenceModel.State w=new SequenceModel.State();
+                w.length=n;
+                for(int i=0;i<4*n;i++)w.ids[i]=i%4==0 ? lang*1536+random.nextInt(1536) :
+                        lang==2 || lang==7 ? 13824+random.nextInt(4096) : 17920;
+                for(int i=32;i<44;i++)w.ids[i]=lang*1536+random.nextInt(1536);
+                model.infer(w);
+                float[] nativeScores=new float[12];
+                if(!Boolean.TRUE.equals(method.invoke(null,data,w.ids,n,nativeScores)))
+                    throw new AssertionError("GR74 ARM64 unavailable");
+                for(int i=0;i<12;i++) {
+                    max=Math.max(max,Math.abs(w.scores[i]-nativeScores[i]));
+                    compared++;
+                }
+                model.project(w,lang);
+                float[] output=new float[1536];
+                if(!Boolean.TRUE.equals(method.invoke(null,data,w.ids,n,output)))
+                    throw new AssertionError("GO74 ARM64 unavailable");
+                for(int i=0;i<output.length;i++) {
+                    allMax=Math.max(allMax,Math.abs(w.head[i]-output[i]));
+                    allCompared++;
+                }
+                w.ids[32]=lang*1536+1;
+                if(Boolean.TRUE.equals(method.invoke(null,data,w.ids,n,output)))
+                    throw new AssertionError("Unaligned language accepted");
+            }
+        } finally {
+            flag.setBoolean(null,enabled);
+        }
+        if(!(max<.0002f))throw new AssertionError("GR74 numeric mismatch "+max);
+        report.append("GR74 scores=").append(compared).append(" max_error=").append(max).append('\n');
+        if(!(allMax<.0002f) || !model.canGenerate())throw new AssertionError("GO74 "+allMax);
+        for(int lang=0;lang<9;lang++)for(int i=1;i<1536;i++)
+            if(model.word(lang,i)==null)throw new AssertionError("Output directory "+lang+" "+i);
+        report.append("GO74 scores=").append(allCompared).append(" max_error=").append(allMax).append('\n');
+    }
+
     private static List<String> predict(GlideDecoder decoder, String[] t, boolean chars) {
-        return chars ? decoder.predictNextWords(t[1],t[0]+t[1],false)
+        return chars ? decoder.predictNextWords(t[1],t[0]+t[1],false,t[3].replace(" ",""),false,false)
                 : decoder.predictNextWords(t[0],t[1],false,t.length>3?t[3]:"",false);
     }
 
@@ -43,6 +115,43 @@ public final class PredictionTrials {
         return String.format(Locale.ROOT,
                 "PREDICT %s n=%d top1=%d top3=%d p50_ms=%.3f p95_ms=%.3f p99_ms=%.3f%n",code,count,
                 first,any,times[(count-1)/2]/1e6,times[(95*count-1)/100]/1e6,times[(99*count-1)/100]/1e6);
+    }
+
+    /** Reuse the host daemon's complete event stream on the release DEX. */
+    public static String replay(Context c,GlideDecoder decoder,int mask) throws Exception {
+        String code=Prefs.LANG_CODES[Integer.numberOfTrailingZeros(mask)];
+        int[] gaps={500,300,200,100,50}, hits=new int[5], first=new int[5], rejects=new int[5];
+        StringBuilder report=new StringBuilder();
+        GestureTrace trace=new GestureTrace();
+        int n=0;
+        try(BufferedReader reader=new BufferedReader(new InputStreamReader(new java.util.zip.GZIPInputStream(
+                c.getAssets().open("strokes_"+code+".gz")),StandardCharsets.UTF_8))) {
+            for(String line;(line=reader.readLine())!=null;) {
+                String[] r=line.split(" ");
+                int slot=n++%5,gap=Integer.parseInt(r[1]);
+                if(gaps[slot]!=gap)throw new AssertionError("gap");
+                if(!"G_END".equals(r[2]))continue;
+                for(int j=3;j<r.length;j+=3) {
+                    float x=PassportLayout.toIsoX(Integer.parseInt(r[j]),3232);
+                    float y=PassportLayout.toIsoY(Integer.parseInt(r[j+1]),3232,906);
+                    if(j==3)trace.start(x,y);
+                    else if(j==r.length-3)trace.finish(x,y);
+                    else trace.move(x,y,Integer.parseInt(r[j+2]));
+                }
+                List<String> words=decoder.decodeTrace(trace,"","",false,false);
+                if(words.isEmpty() || (gap<360 && !decoder.confidentGlide())) {
+                    rejects[slot]++;
+                    continue;
+                }
+                if(words.get(0).equalsIgnoreCase(r[0]))first[slot]++;
+                for(String w:words)if(w.equalsIgnoreCase(r[0])){hits[slot]++;break;}
+            }
+        }
+        if(n!=6000)throw new AssertionError("count "+n);
+        for(int i=0;i<5;i++)report.append("REPLAY ").append(code).append(" gap=").append(gaps[i])
+                .append(" n=1200 top1=").append(first[i]).append(" top3=").append(hits[i])
+                .append(" withheld=").append(rejects[i]).append('\n');
+        return report.toString();
     }
 
     private static Object field(Object o,String name) throws Exception {

@@ -31,6 +31,9 @@ done
 if [[ -n "$eval_dir" ]]; then
     for lang in fr en tr de es it zh ko ja; do
         cp "$eval_dir/eval_$lang.tsv" assets/
+        if [[ -f "$eval_dir/strokes_$lang.gz" ]]; then
+            cp "$eval_dir/strokes_$lang.gz" assets/
+        fi
     done
 fi
 # Compile against the current Java signatures. Only the test drivers go into the benchmark DEX.
@@ -38,6 +41,12 @@ javac --release 11 -encoding UTF-8 -cp "$lib" -d classes "$src/Measure.java" "$s
     "$root"/android/src/com/zinwa/p26touch/*.java gen/com/zinwa/p26touch/R.java
 "$bt/d8" --min-api 33 --lib "$lib" --classpath classes --output . classes/local/p26/benchmark/Measure.class classes/com/zinwa/p26touch/PredictionTrials.class
 "$bt/aapt2" link -0 bin -0 idx -I "$lib" --manifest "$src/AndroidManifest.xml" -A assets -o tmp.apk
+# Exercise the exact same storage path as the release, including compressed
+# dictionary reads. Earlier APKs keep their original, mapped WD73 files.
+if [[ -f assets/phrases_fr.idx ]]; then
+    zip -qd tmp.apk 'assets/words_*.idx' assets/lexicon.idx
+    zip -q9 tmp.apk assets/words_*.idx assets/lexicon.idx
+fi
 unzip -p "$apk" classes.dex > classes2.dex
 zip -q tmp.apk classes.dex classes2.dex
 if unzip -Z1 "$apk" | grep -Fx 'lib/arm64-v8a/libp26swipe.so'; then

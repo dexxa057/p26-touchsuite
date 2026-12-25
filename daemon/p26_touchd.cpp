@@ -1,5 +1,5 @@
 // p26_touchd.cpp — Low-level capacitive keyboard & touchpad daemon for Zinwa P26 (LineageOS 24)
-// Version: 3.7.3
+// Version: 3.7.4
 // Hardware:
 //   - Capacitive 2D 5-finger grid: "touch_kbd" (synaptics_dsx_kbd, 3232x906 @ ~112 Hz)
 //   - Mechanical 29-key matrix:    "P26-keyboard" (aw95016-key)
@@ -37,7 +37,7 @@
 
 namespace {
 
-constexpr const char* DAEMON_VERSION = "3.7.3";
+constexpr const char* DAEMON_VERSION = "3.7.4";
 constexpr int IPC_PORT = 26026;
 constexpr int64_t SPACE_CURSOR_HOLD_US = 265000LL;
 constexpr int64_t SPACE_EARLY_SLIDE_US = 175000LL;
@@ -1466,11 +1466,29 @@ public:
             }
         }
 
-        // During anti-brush lockout: zero scroll/wheel velocity & block nav/glide/pull-digit,
-        // while preserving flick_start_y & wdel_start_x so Flick-Up and Backspace Swipe-Left work seamlessly!
+        // A single, new stroke can start during the anti-brush interval.
+        // Retain the origin and elapsed time, but never start navigation,
+        // pull-digit or a new deletion from a point inside that stroke.
         if (in_typing_lockout(t)) {
             clear_pull_digit_preview();
             stop_wheel_and_touches();
+            if (ime_active && ime_glide_enabled && !ime_sensitive && phys_keys_down==0 &&
+                !enter_fn_held && !side_mod_held && t>=two_thumb_cooldown_until_us &&
+                last_mech_key_us<=start_us && active_cnt==1 &&
+                (gesture==TG_IME_CLASSIFYING || gesture==TG_IME_GLIDE)) {
+                if(stroke_buf.size()<512)stroke_buf.push_back(StrokePt{x,y,dt_ms});
+                if(gesture==TG_IME_CLASSIFYING && t-start_us>=80000 &&
+                        !wdel_valid && deliberate_after_key())
+                    promote_to_ime_glide();
+                else if(gesture==TG_IME_GLIDE) {
+                    char msg[80];
+                    snprintf(msg,sizeof(msg),"G_MOVE %d %d %d\n",x,y,dt_ms);
+                    broadcast(msg);
+                }
+                prev_active_count=active_cnt;
+                return;
+            }
+            if(gesture==TG_IME_GLIDE)cancel_active_ime_gesture();
             start_x = min_x = max_x = x;
             start_y = min_y = max_y = y;
             start_us = t;
@@ -1653,6 +1671,14 @@ public:
         }
     }
 
+    bool deliberate_after_key() const {
+        if(start_us-last_mech_key_us<50000 || max_x-min_x<280 || path_len<360.f)return false;
+        // A long straight path ("pour") is intentional evidence too.
+        // Exclude short hooks, even those with a sharp reversal.
+        float chord=std::hypot(float(last_x-start_x),float(last_y-start_y));
+        return max_x-min_x>=1050 || (path_len>=960.f && path_len-chord>=180.f);
+    }
+
     void promote_to_ime_glide() {
         if (!ime_glide_enabled || ime_sensitive) {
             gesture = TG_IME_CLASSIFYING;
@@ -1696,7 +1722,7 @@ public:
         if (dist < 145.0f) return;
 
         // 1. Swipe Left starting on Backspace / right edge (x >= 2835, y in 285..885) -> Word Delete
-        if (word_delete_enabled && start_x >= 2835 && start_y >= 285 && start_y <= 885 &&
+        if (!in_typing_lockout(start_us) && word_delete_enabled && start_x >= 2835 && start_y >= 285 && start_y <= 885 &&
             total_dx <= -145 && std::abs(total_dx) > static_cast<int>(1.40f * std::abs(total_dy))) {
             clear_pull_digit_preview();
             wdel_start_x = start_x;
@@ -1834,9 +1860,12 @@ public:
                 else snprintf(msg, sizeof(msg), "FLICK %d\n", col);
                 broadcast(msg);
             } else if (gesture == TG_IME_GLIDE) {
-                if ((max_x - min_x) >= 280 && path_len >= 360.0f && dur_ms >= 90 && !ime_sensitive) {
+                bool guarded=in_typing_lockout(start_us);
+                if ((max_x - min_x) >= 280 && path_len >= 360.0f && dur_ms >= 90 &&
+                    !ime_sensitive && ime_glide_enabled && phys_keys_down==0 &&
+                    (!guarded || deliberate_after_key())) {
                     char msg[64];
-                    snprintf(msg, sizeof(msg), "G_END %d %d\n", last_x, last_y);
+                    snprintf(msg, sizeof(msg), guarded ? "G_END %d %d 1\n" : "G_END %d %d\n", last_x, last_y);
                     broadcast(msg);
                 } else {
                     broadcast("G_CANCEL\n");

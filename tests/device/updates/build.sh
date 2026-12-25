@@ -33,12 +33,12 @@ fixture() {
     "$bt/aapt2" link -I "$lib" --manifest AndroidManifest.xml -o unsigned.apk
     "$bt/apksigner" sign --ks "$2.jks" --ks-pass pass:testonly --out "assets/$1.apk" unsigned.apk
 }
-fixture good test "$pkg" 18 3.7.3
-fixture signer other "$pkg" 18 3.7.3
-fixture package test local.p26.unrelated 18 3.7.3
-fixture code test "$pkg" 17 3.7.3
-fixture name test "$pkg" 18 3.8.0
-manifest "$pkg" 17 3.7.2
+fixture good test "$pkg" 19 3.7.4
+fixture signer other "$pkg" 19 3.7.4
+fixture package test local.p26.unrelated 19 3.7.4
+fixture code test "$pkg" 18 3.7.4
+fixture name test "$pkg" 19 3.8.0
+manifest "$pkg" 18 3.7.3
 javac --release 11 -encoding UTF-8 -cp "$lib" -d classes "$src/UpdateTests.java" \
     "$root/android/src/com/zinwa/p26touch/UpdateRelease.java"
 "$bt/d8" --min-api 33 --lib "$lib" --output . classes/com/zinwa/p26touch/*.class

@@ -25,6 +25,7 @@ public final class IpcClient {
         default void onGlideStart(int x, int y) {}
         default void onGlideMove(int x, int y, int dtMs) {}
         default void onGlideEnd(int x, int y) {}
+        default void onGlideEnd(int x,int y,boolean guarded) { onGlideEnd(x,y); }
         default void onGlideCancel() {}
         default void onFlickStart(int token) {}
         default void onFlickEnd(int token,int column) {}
@@ -331,7 +332,7 @@ public final class IpcClient {
                     case "G_END":
                         if (p.length >= 3) {
                             int x = Integer.parseInt(p[1]), y = Integer.parseInt(p[2]);
-                            for (Listener l : listeners) l.onGlideEnd(x, y);
+                            for (Listener l : listeners) l.onGlideEnd(x,y,p.length>=4 && "1".equals(p[3]));
                         }
                         break;
                     case "G_CANCEL":
