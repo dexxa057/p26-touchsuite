@@ -31,6 +31,7 @@ done
 if [[ -n "$eval_dir" ]]; then
     for lang in fr en tr de es it zh ko ja; do
         cp "$eval_dir/eval_$lang.tsv" assets/
+        if [[ -f "$eval_dir/new_$lang.tsv" ]]; then cp "$eval_dir/new_$lang.tsv" assets/; fi
         if [[ -f "$eval_dir/strokes_$lang.gz" ]]; then
             cp "$eval_dir/strokes_$lang.gz" assets/
         fi
@@ -44,8 +45,10 @@ javac --release 11 -encoding UTF-8 -cp "$lib" -d classes "$src/Measure.java" "$s
 # Exercise the exact same storage path as the release, including compressed
 # dictionary reads. Earlier APKs keep their original, mapped WD73 files.
 if [[ -f assets/phrases_fr.idx ]]; then
-    zip -qd tmp.apk 'assets/words_*.idx' assets/lexicon.idx
-    zip -q9 tmp.apk assets/words_*.idx assets/lexicon.idx
+    compressed=(assets/words_*.idx assets/lexicon.idx)
+    if [[ -f assets/rerank_shared.idx ]]; then compressed+=(assets/outputs.idx); fi
+    zip -qd tmp.apk "${compressed[@]}"
+    zip -q9 tmp.apk "${compressed[@]}"
 fi
 unzip -p "$apk" classes.dex > classes2.dex
 zip -q tmp.apk classes.dex classes2.dex

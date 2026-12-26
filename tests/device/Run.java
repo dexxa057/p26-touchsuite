@@ -93,7 +93,9 @@ public class Run extends Instrumentation {
             f=(Field)startActivitySync(new Intent(ctx,Field.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS));
             SystemClock.sleep(1200);
             int normal=InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES;
-            if(mode.equals("actions")){
+            if(mode.equals("contacts") || mode.equals("observe")) {
+                new ContactTrials(this,mode.equals("observe")).execute();
+            } else if(mode.equals("actions")){
                 for (int action : new int[]{EditorInfo.IME_ACTION_SEND, EditorInfo.IME_ACTION_SEARCH}) {
                     runOnMainSync(()->{
                         f.box.setSingleLine(true);

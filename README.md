@@ -4,6 +4,18 @@
 
 > 📥 **Download / Téléchargement :** Grab **`P26TouchSuite.apk`** (and optional **`P26-TouchSuite-Magisk.zip`** for root auto-boot) from the [**Latest GitHub Release**](https://github.com/dexxa057/p26-touchsuite/releases/latest).
 
+### [v3.7.6](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.7.6) · Frappe physique / Physical typing
+
+**Français** — Un contact du pouce sur la rangée de chiffres est annulé si une touche physique intervient. La rangée est remontée au-dessus de la zone de navigation d’Android. Pour saisir un symbole, maintenir le chiffre puis relâcher. Si un espace manque, le clavier peut maintenant rétablir « je fais juste un test » à partir de « je fais juste untest ». Un retour arrière immédiat restaure la saisie.
+
+Le **classement stable** de la v3.7.4 est le réglage par défaut. Activer **Classement hybride des prédictions** pour essayer le classement de la v3.7.5 en turc, allemand, espagnol et italien. Il gagne des réponses sur l’ensemble des essais et en perd sur certaines séries. Les deux profils utilisent les mêmes protections de frappe. Le français, l’anglais, le chinois, le coréen et le japonais gardent le même classement.
+
+**English** — A physical key cancels an overlapping touch on the number row. The row now sits above the Android gesture area. Hold a number and release it to insert its symbol. Missing spaces can be restored in common phrases. Press Backspace immediately to undo a correction.
+
+The default **stable** setting keeps v3.7.4 suggestions. Enable **Hybrid prediction ranking** to use the v3.7.5 ranking in Turkish, German, Spanish and Italian. It does better overall and loses some answers on individual test sets. The other five languages keep the same ranking. Both profiles include the typing fixes.
+
+[Mesures sur le P26, limites et reproduction / Test results](tests/validation-v376.md) · [Détail des deux profils / Per-language results](tests/validation-v376.csv)
+
 ### [v3.7.4](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.7.4) · Prédiction hors ligne / Offline prediction
 
 **Français** — Le clavier combine les sorties du réseau récurrent et les fréquences de contexte pour proposer des mots absents de la liste initiale. La suite attendue figure dans **3 308 trios sur 8 664 (38,18 %)**, contre 3 296 pour la construction d’essai précédente. Le réseau seul ne procure aucun gain visible sur ce jeu. Sur le P26, les 1 500 scénarios de frappe automatisée ont réussi. Le chargement complet des neuf langues a pris au maximum 347 ms sur 60 essais. L’APK signé pèse **39,97 Mo**.

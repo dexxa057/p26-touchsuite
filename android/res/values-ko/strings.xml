@@ -99,4 +99,5 @@
     <string name="spanish_marks">¿ ¡ • 스페인어만</string>
     <string name="shortcuts">텍스트 단축키</string>
     <string name="shortcut_example">brb=곧 돌아올게요</string>
+    <string name="hybrid_ranking">하이브리드 예측 순위 (TR · DE · ES · IT)</string>
 </resources>

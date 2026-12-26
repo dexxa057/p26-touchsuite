@@ -99,4 +99,5 @@
     <string name="spanish_marks">¿ ¡ • Spanish only</string>
     <string name="shortcuts">Text shortcuts</string>
     <string name="shortcut_example">brb=be right back</string>
+    <string name="hybrid_ranking">Hybrid prediction ranking (TR · DE · ES · IT)</string>
 </resources>

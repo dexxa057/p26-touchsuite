@@ -527,7 +527,7 @@ def prepare_java(work: Path):
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/ContextDecision.java", work / "ContextDecision.java")
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/GlideDecoder.java", work / "GlideDecoder.java")
 
-    for extra in ("Polyglot","ReadingIndex","CompactWords","Dialogue","GestureTrace","MotorProfile","NextRanker","WindowModel","ShortlistRanker","SequenceModel","ModelData"):
+    for extra in ("Polyglot","ReadingIndex","CompactWords","Dialogue","GestureTrace","MotorProfile","NextRanker","WindowModel","ShortlistRanker","FinalRanker","SequenceModel","ModelData"):
         shutil.copy2(ROOT / ("android/src/com/zinwa/p26touch/"+extra+".java"), work / (extra+".java"))
     data = work / "ModelData.java"
     src = data.read_text().replace("import android.content.res.AssetFileDescriptor;", "")
@@ -693,6 +693,8 @@ class Prefs {{
     static boolean getLearnWords(Context c) {{ return learn; }}
     static int getDigitBarMode(Context c) {{ return 0; }}
     static boolean getHideSysImeBar(Context c) {{ return true; }}
+    static boolean hybrid = Boolean.getBoolean("hybrid");
+    static boolean getHybridRanking(Context c) {{ return hybrid; }}
     static boolean isUserUnlocked(Context c) {{ return Context.unlocked; }}
 }}
 
@@ -835,6 +837,8 @@ class HudCandidateView {{
     void beginTrail(float x, float y) {{}}
     void addTrailPoint(float x, float y) {{}}
     int previewCol = -1;
+    void onPhysicalKey(boolean space) {{}}
+    void resetContact() {{}}
     void setPreviewDigitCol(int i) {{ previewCol = i; }}
     void setFnHoldActive(boolean b) {{}}
     boolean cursorTrackpad;
@@ -1656,7 +1660,7 @@ public class TestV3 {{
         [JAVAC, "--release", "11", "-encoding", "UTF-8", "-cp", ANDROID_JAR, "-d", "out",
          "Context.java", "SystemClock.java", "EditorInfo.java", "ExtractedText.java", "ExtractedTextRequest.java",
          "KeyEvent.java", "PassportLayout.java", "CjkEngine.java", "ContextualLanguageModel.java",
-         "GlideDecoder.java", "Polyglot.java", "ReadingIndex.java", "CompactWords.java", "Dialogue.java", "GestureTrace.java", "MotorProfile.java", "NextRanker.java", "WindowModel.java", "ShortlistRanker.java", "SequenceModel.java", "ModelData.java", "ContextDecision.java", "TestV3.java", "Perf.java"],
+         "GlideDecoder.java", "Polyglot.java", "ReadingIndex.java", "CompactWords.java", "Dialogue.java", "GestureTrace.java", "MotorProfile.java", "NextRanker.java", "WindowModel.java", "ShortlistRanker.java", "FinalRanker.java", "SequenceModel.java", "ModelData.java", "ContextDecision.java", "TestV3.java", "Perf.java"],
         cwd=work,
     )
 

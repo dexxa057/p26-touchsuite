@@ -1,4 +1,4 @@
-"""Offline v3.7.4 distribution checks, including all mmap address ranges."""
+"""Offline v3.7.6 distribution checks, including all mmap address ranges."""
 from pathlib import Path
 from zipfile import ZipFile, ZIP_STORED, ZIP_DEFLATED
 import hashlib, math, re, struct, runpy
@@ -153,9 +153,9 @@ def sequence(b):
     assert all(-100<x<100 for (x,) in struct.iter_unpack('<f',b[p:]))
 
 
-def shortlist(b):
+def shortlist(b,expected_width=64):
     magic,width,trees,total=struct.unpack_from('<4sIII',b)
-    assert magic==b'SR74' and width==64 and 0<trees<=256 and trees<=total<=127*trees
+    assert magic==b'SR74' and width==expected_width and 0<trees<=256 and trees<=total<=127*trees
     p=16
     for _ in range(trees):
         size=b[p]
@@ -302,6 +302,16 @@ with ZipFile(dist/'P26TouchSuite.apk') as apk:
     assert apk.testzip() is None and len(apk.namelist())==len(set(apk.namelist()))
     filenames={f'{part}_{lang}.idx' for lang in langs for part in ('context','words','rank','net','dialog','predict','phrases','wb','skip')}
     filenames.add('tailkeys.idx')
+    hybrid=(assets/'rerank_shared.idx').exists()
+    assert hybrid
+    if hybrid:
+        packer=runpy.run_path(str(root/'scripts/pack_hybrid375.py'))
+        for code in ('shared','it'):
+            key=f'rerank_{code}.idx'
+            filenames.add(key)
+            blob=apk.read('assets/'+key)
+            packer['validate'](code,blob)
+            shortlist(blob,112)
     filenames.update({'shortlist.idx','sequence.idx','outputs.idx','output_bias.idx'})
     output_tables(*(apk.read('assets/'+name+'.idx') for name in ('sequence','outputs','output_bias')))
     sequence(apk.read('assets/sequence.idx'))
@@ -318,7 +328,7 @@ with ZipFile(dist/'P26TouchSuite.apk') as apk:
             plain=encoded
         assert (assets/name).read_bytes()==plain
         if name.endswith(('.idx','.bin')):
-            method=ZIP_DEFLATED if name.startswith('words_') or name=='lexicon.idx' else ZIP_STORED
+            method=ZIP_DEFLATED if name.startswith('words_') or name=='lexicon.idx' or (hybrid and name=='outputs.idx') else ZIP_STORED
             assert apk.getinfo(path).compress_type==method,name
     lexicon(apk.read('assets/lexicon.idx'),apk.read('assets/tailkeys.idx'))
     base=total=0
@@ -348,7 +358,7 @@ with ZipFile(dist/'P26TouchSuite.apk') as apk:
         assert ('Java_com_zinwa_p26touch_GlideDecoder_'+method).encode() in so
     with ZipFile(dist/'P26-TouchSuite-Magisk.zip') as mod:
         assert apk.read('assets/p26-touchd')==(dist/'p26-touchd').read_bytes()==mod.read('system/bin/p26-touchd')
-        assert b'version=v3.7.4\nversionCode=19' in mod.read('module.prop')
+        assert b'version=v3.7.6\nversionCode=21' in mod.read('module.prop')
     for line in (dist/'SHA256SUMS.txt').read_text().splitlines():
         digest,name=line.split()
         assert hashlib.sha256((dist/name).read_bytes()).hexdigest()==digest
@@ -359,6 +369,8 @@ translations=sorted((root/'android/res').glob('values*/updates.xml'))
 assert len(translations)==9
 reference=None
 for resource in translations:
+    profile=ET.parse(resource.with_name('strings.xml')).getroot().findall("string[@name='hybrid_ranking']")
+    assert len(profile)==1 and profile[0].text.endswith('(TR · DE · ES · IT)'),resource
     entries=ET.parse(resource).getroot().findall('string')
     fields={node.attrib['name']:sorted(re.findall(r'%\d+\$[a-z]',node.text)) for node in entries}
     assert len(entries)==len(fields) and all(node.text.strip() for node in entries)
@@ -366,7 +378,7 @@ for resource in translations:
     assert fields==reference,resource
 manifest=ET.parse(root/'android/AndroidManifest.xml').getroot()
 attr='{http://schemas.android.com/apk/res/android}'
-assert manifest.get(attr+'versionName')=='3.7.4' and manifest.get(attr+'versionCode')=='19'
+assert (manifest.get(attr+'versionName'),manifest.get(attr+'versionCode'))==('3.7.6','21')
 permissions={p.get(attr+'name') for p in manifest.findall('uses-permission')}
 assert {'android.permission.INTERNET','android.permission.REQUEST_INSTALL_PACKAGES'}<=permissions
 provider,=[p for p in manifest.findall('application/provider') if p.get(attr+'name')=='.UpdateApkProvider']

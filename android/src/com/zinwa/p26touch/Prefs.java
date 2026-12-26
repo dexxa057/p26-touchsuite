@@ -133,6 +133,23 @@ public final class Prefs {
         sp(ctx).edit().putBoolean("auto_contractions", v).apply();
     }
 
+    // Stable is the public v3.7.4 ranking. Enable the extra pass explicitly
+    // and publish the setting to running decoders without a dictionary reload.
+    private static volatile Boolean hybridRanking;
+    public static boolean getHybridRanking(Context ctx) {
+        Boolean enabled = hybridRanking;
+        if (enabled != null) return enabled;
+        synchronized (Prefs.class) {
+            if (hybridRanking == null) hybridRanking = sp(ctx).getBoolean("hybrid_ranking", false);
+            return hybridRanking;
+        }
+    }
+
+    public static synchronized void setHybridRanking(Context ctx, boolean enabled) {
+        sp(ctx).edit().putBoolean("hybrid_ranking", enabled).apply();
+        hybridRanking = enabled;
+    }
+
     public static boolean getAutoCorrect(Context ctx) {
         return sp(ctx).getBoolean("auto_correct_space", true);
     }

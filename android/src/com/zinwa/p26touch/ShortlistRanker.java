@@ -25,10 +25,11 @@ final class ShortlistRanker {
         }
     }
 
-    ShortlistRanker(ByteBuffer data) {
+    ShortlistRanker(ByteBuffer data) { this(data,WIDTH); }
+    ShortlistRanker(ByteBuffer data,int expected) {
         data=data.duplicate().order(ByteOrder.LITTLE_ENDIAN);
         int magic=data.getInt(), width=data.getInt(), count=data.getInt(), n=data.getInt();
-        if(magic!=0x34375253 || width!=WIDTH || count<=0 || count>256 || n<count ||
+        if(magic!=0x34375253 || width!=expected || width>127 || count<=0 || count>256 || n<count ||
                 n>count*127 || data.remaining()!=count+6*n)throw new IllegalArgumentException();
         roots=new int[count];
         feature=new byte[n];
@@ -41,7 +42,7 @@ final class ShortlistRanker {
             if(length<1 || length>127 || end>n)throw new IllegalArgumentException();
             for(;i<end;i++) {
                 int column=data.get()&255, offset=data.get()&255;
-                if(column==255 ? offset!=0 : (column>=WIDTH || offset<2 || offset>=end-i))
+                if(column==255 ? offset!=0 : (column>=width || offset<2 || offset>=end-i))
                     throw new IllegalArgumentException();
                 feature[i]=(byte)column;
                 right[i]=i+offset;

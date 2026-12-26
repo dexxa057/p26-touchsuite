@@ -88,17 +88,17 @@ public final class PredictionTrials {
                 : decoder.predictNextWords(t[0],t[1],false,t.length>3?t[3]:"",false);
     }
 
-    public static String run(Context c, GlideDecoder decoder, int mask) throws Exception {
+    public static String run(Context c, GlideDecoder decoder, int mask, boolean novel) throws Exception {
         if (Integer.bitCount(mask)!=1) throw new IllegalArgumentException("Expected one language");
         String code=Prefs.LANG_CODES[Integer.numberOfTrailingZeros(mask)];
         boolean chars=mask==64 || mask==256;
         ArrayList<String[]> rows=new ArrayList<>();
         try(BufferedReader reader=new BufferedReader(new InputStreamReader(
-                c.getAssets().open("eval_"+code+".tsv"),StandardCharsets.UTF_8))) {
+                c.getAssets().open((novel?"new_":"eval_")+code+".tsv"),StandardCharsets.UTF_8))) {
             for(String line;(line=reader.readLine())!=null;)rows.add(line.split("\\t",-1));
         }
         int count=rows.size();
-        if(count!=(mask==128?664:1000))throw new AssertionError("Bad evaluation set");
+        if(novel ? count<100 : count!=(mask==128?664:1000))throw new AssertionError("Bad evaluation set");
         int first=0,any=0;
         long[] times=new long[count];
         for(int i=0;i<60;i++)predict(decoder,rows.get(i),chars);

@@ -438,6 +438,7 @@ public final class P26InputMethodService extends InputMethodService
     @Override
     public void onStartInput(EditorInfo attribute, boolean restarting) {
         super.onStartInput(attribute, restarting);
+        if (hudView != null) hudView.resetContact();
         cancelFlick();
         spanishStart=attribute!=null && attribute.initialSelStart==0 && attribute.initialSelEnd==0;
         lastLetterAt=0;
@@ -524,6 +525,7 @@ public final class P26InputMethodService extends InputMethodService
 
     @Override
     public void onFinishInput() {
+        if (hudView != null) hudView.resetContact();
         cancelFlick();
         editorActive = false;
         isSensitiveField = false;
@@ -737,6 +739,7 @@ public final class P26InputMethodService extends InputMethodService
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return super.onKeyDown(keyCode, event);
 
+        if (hudView != null) hudView.onPhysicalKey(keyCode == KeyEvent.KEYCODE_SPACE);
         // Any physical key interaction terminates any prior swipe-delete undo stack
         deletedChunks.clear();
         confirmableTrace=false;

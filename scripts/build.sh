@@ -6,13 +6,13 @@ DIST_DIR="$ROOT_DIR/dist"
 KEYSTORE_DIR="$ROOT_DIR/.keystore"
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/p26-touchsuite-build.XXXXXXXX")"
 trap 'rm -rf "$WORK_DIR"' EXIT
-APP_VERSION="3.7.4"
-APP_VERSION_CODE="19"
+APP_VERSION="3.7.6"
+APP_VERSION_CODE="21"
 
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home}"
 export PATH="$JAVA_HOME/bin:$PATH"
 
-ANDROID_SDK="${ANDROID_SDK_ROOT:-/Users/irfan/Library/Android/sdk}"
+ANDROID_SDK="${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}"
 BUILD_TOOLS="$ANDROID_SDK/build-tools/35.0.0"
 ANDROID_JAR="$ANDROID_SDK/platforms/android-35/android.jar"
 NDK_DIR="$ANDROID_SDK/ndk/28.0.12674087/toolchains/llvm/prebuilt/darwin-x86_64/bin"
@@ -51,7 +51,7 @@ echo "==> [2/4] Compilation des ressources, du logo adaptatif et du code Android
 
 # Ship only the binary dictionaries. The TSV and historical LM inputs stay in the repository.
 mkdir -p "$WORK_DIR/assets"
-cp "$ROOT_DIR"/android/assets/{*.txt,bigrams_multilang.tsv,ngrams_v36.bin,p26-touchd,lexicon.idx,tailkeys.idx,shortlist.idx,sequence.idx,outputs.idx,output_bias.idx} "$WORK_DIR/assets/"
+cp "$ROOT_DIR"/android/assets/{*.txt,bigrams_multilang.tsv,ngrams_v36.bin,p26-touchd,lexicon.idx,tailkeys.idx,shortlist.idx,sequence.idx,outputs.idx,output_bias.idx,rerank_shared.idx,rerank_it.idx} "$WORK_DIR/assets/"
 for lang in fr en tr de es it zh ko ja; do
     cp "$ROOT_DIR"/android/assets/{words,rank,dialog,net}_"$lang".idx "$WORK_DIR/assets/"
 done
@@ -89,7 +89,7 @@ done < <(find "$WORK_DIR/classes" -name "*.class" -print0)
 (cd "$WORK_DIR/dex" && zip -q "$WORK_DIR/unsigned.apk" classes.dex)
 # Bound the download size. ModelData opens these as read-only direct buffers.
 (cd "$WORK_DIR" &&
-    compressed=(assets/words_*.idx assets/lexicon.idx) &&
+    compressed=(assets/words_*.idx assets/lexicon.idx assets/outputs.idx) &&
     zip -qd unsigned.apk "${compressed[@]}" &&
     zip -q9 unsigned.apk "${compressed[@]}" lib/arm64-v8a/libp26swipe.so)
 
@@ -131,7 +131,7 @@ name=P26 TouchSuite Auto-Boot Daemon
 version=v${APP_VERSION}
 versionCode=${APP_VERSION_CODE}
 author=P26 TouchSuite
-description=Active automatiquement le mode tactile Synaptics 3232x906 et lance p26-touchd v${APP_VERSION} (IPC authentifié) au démarrage du Zinwa P26.
+description=Active automatiquement le mode tactile Synaptics 3232x906 et lance p26-touchd (IPC authentifié) au démarrage du Zinwa P26.
 EOF
 
 cat > "$WORK_DIR/magisk/service.sh" << 'EOF'

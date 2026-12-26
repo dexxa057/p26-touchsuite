@@ -12,19 +12,21 @@ import java.util.Arrays;
 import java.util.Locale;
 
 public final class Measure extends Instrumentation {
-    private int mask, target;
-    private boolean quick,predictions,audit,fresh,damage,draw,replay,paths,fixed,sections;
+    private int mask, target, ranking;
+    private boolean novel,quick,predictions,audit,fresh,damage,draw,replay,paths,fixed,sections;
     private int layout;
 
     public void onCreate(Bundle args) {
         super.onCreate(args);
         mask = Integer.parseInt(args.getString("mask","1"));
+        ranking = Integer.parseInt(args.getString("ranking","-1"));
         layout=Integer.parseInt(args.getString("layout",String.valueOf(PassportLayout.LAYOUT_QWERTZ)));
         fresh="1".equals(args.getString("fresh"));
         damage="1".equals(args.getString("damage"));
         draw="1".equals(args.getString("draw"));
         audit="1".equals(args.getString("audit"));
         sections="1".equals(args.getString("sections"));
+        novel="1".equals(args.getString("novel"));
         predictions = "1".equals(args.getString("predictions"));
         target = Integer.parseInt(args.getString("target",String.valueOf(mask)));
         if(predictions && (Integer.bitCount(target)!=1 || (target & mask)!=target))
@@ -205,6 +207,14 @@ public final class Measure extends Instrumentation {
                 }
             }
             Prefs.setLayout(c,layout);
+            // The identical driver also runs against older DEX files without this setting.
+            if (ranking >= 0) {
+                Prefs.class.getMethod("setHybridRanking", Context.class, boolean.class)
+                        .invoke(null, c, ranking == 1);
+                boolean enabled = (boolean) Prefs.class.getMethod("getHybridRanking", Context.class)
+                        .invoke(null, c);
+                if (enabled != (ranking == 1)) throw new AssertionError("Wrong profile");
+            }
             Prefs.setEnabledLangsMask(c, mask);
             // A previously selected CJK mode otherwise survives enabling all languages.
             if(predictions)Prefs.setInputScriptMode(c,target==64?1:target==128?2:target==256?3:0);
@@ -240,7 +250,7 @@ public final class Measure extends Instrumentation {
                 return;
             }
             if(predictions) {
-                result.putString("stream",com.zinwa.p26touch.PredictionTrials.run(c,d,target));
+                result.putString("stream",com.zinwa.p26touch.PredictionTrials.run(c,d,target,novel));
                 finish(Activity.RESULT_OK,result);
                 return;
             }

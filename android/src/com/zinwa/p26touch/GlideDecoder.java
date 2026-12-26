@@ -3442,9 +3442,14 @@ public final class GlideDecoder {
     private static final class TypoPick {
         final String word;
         final int score;
+        final boolean determinerSplit;
         TypoPick(String word, int score) {
+            this(word, score, false);
+        }
+        TypoPick(String word, int score, boolean determinerSplit) {
             this.word = word;
             this.score = score;
+            this.determinerSplit = determinerSplit;
         }
     }
 
@@ -3658,16 +3663,38 @@ public final class GlideDecoder {
         return null;
     }
 
+    // Productive beginnings of noun phrases. The word after a determiner
+    // need not be frequent enough to appear in the small seed bigram list.
+    private static boolean startsNounPhrase(int lang, String first) {
+        switch (lang) {
+            case 0: return "un".equals(first) || "une".equals(first) || "mon".equals(first)
+                    || "ton".equals(first) || "cette".equals(first) || "votre".equals(first);
+            case 1: return "the".equals(first) || "my".equals(first) || "your".equals(first)
+                    || "this".equals(first) || "our".equals(first);
+            case 2: return "bir".equals(first) || "bu".equals(first);
+            case 3: return "ein".equals(first) || "eine".equals(first) || "mein".equals(first)
+                    || "dein".equals(first);
+            case 4: return "un".equals(first) || "una".equals(first) || "este".equals(first)
+                    || "mi".equals(first);
+            case 5: return "un".equals(first) || "una".equals(first) || "questo".equals(first)
+                    || "questa".equals(first);
+            default: return false;
+        }
+    }
+
     /**
      * Detects missed spaces ("thisis" -> "this is") AND Zinwa P26 V/B-for-SPACE fat-finger splits
      * ("thevbest" -> "the best", "isvnot" -> "is not", "thankbyou" -> "thank you").
      */
-    private TypoPick findBestSpaceSplit(DictSnapshot snap, String ascii, int ctxLangIdx, int ctxLangBit) {
+    private TypoPick findBestSpaceSplit(DictSnapshot snap, String ascii, int ctxLangIdx, int ctxLangBit,
+                                        boolean allowDeterminer) {
         int L = ascii.length();
         if (L < 4 || L > 19 || ctxLangIdx < 0 || ctxLangIdx >= 6) return null;
 
         String bestSplit = null;
         int bestScore = 195;
+        boolean determiner = false;
+        int nextScore = 0;
 
         // 1. Direct missed-space split: left + right
         for (int i = 1; i < L; i++) {
@@ -3687,18 +3714,25 @@ public final class GlideDecoder {
             int f2 = e2.freqIn(ctxLangIdx);
             boolean isBi = isSeedBigramPair(ctxLangIdx, e1.lower, e2.lower)
                     || isSeedBigramPair(ctxLangIdx, left, right);
+            // Only admit exact, independent words. Never strip accents, fix
+            // spelling or change a mixed-case identifier to force this split.
+            boolean phrase = allowDeterminer && !isBi && len2 >= 4
+                    && f1 >= 155 && f2 >= 115 && left.equals(e1.lower) && right.equals(e2.lower)
+                    && startsNounPhrase(ctxLangIdx, left);
             if (isBi) {
                 if (f1 < 105 || f2 < 105) continue;
-            } else {
+            } else if (!phrase) {
                 if (L < 6 || i < 2 || len2 < 2 || (i == 2 && len2 == 2)) continue;
                 if (f1 < 138 || f2 < 138) continue;
             }
-            int sc = ((f1 + f2) / 2) + (isBi ? 135 : 42);
+            int sc = ((f1 + f2) / 2) + (isBi ? 135 : phrase ? 86 : 42);
             if (sc > bestScore) {
+                nextScore = bestScore;
+                determiner = phrase;
                 bestScore = sc;
                 bestSplit = formatEntryForLang(snap, e1, ctxLangIdx) + " "
                         + formatEntryForLang(snap, e2, ctxLangIdx);
-            }
+            } else nextScore = Math.max(nextScore, sc);
         }
 
         // 2. Zinwa P26 Row-2 V / B (flanking the narrow 2-key SPACEbar!) pressed instead of SPACE
@@ -3729,14 +3763,17 @@ public final class GlideDecoder {
                 }
                 int sc = ((f1 + f2) / 2) + (isBi ? 128 : 48);
                 if (sc > bestScore) {
+                    nextScore = bestScore;
+                    determiner = false;
                     bestScore = sc;
                     bestSplit = formatEntryForLang(snap, e1, ctxLangIdx) + " "
                             + formatEntryForLang(snap, e2, ctxLangIdx);
-                }
+                } else nextScore = Math.max(nextScore, sc);
             }
         }
 
-        return (bestSplit != null) ? new TypoPick(bestSplit, bestScore) : null;
+        if (determiner && bestScore - nextScore < 15) return new TypoPick(null, bestScore, true);
+        return (bestSplit != null) ? new TypoPick(bestSplit, bestScore, determiner) : null;
     }
 
     /**
@@ -4061,13 +4098,20 @@ public final class GlideDecoder {
         }
 
         // 7. Compare Missing-Space / V-B-for-Space Split against Calibrated Distance-1/2 + Morpho-Syntactic Typo Candidate
-        TypoPick splitPick = findBestSpaceSplit(snap, ascii, ctxLangIdx, ctxLangBit);
+        boolean simpleCase = ascii.equals(lower) &&
+                typed.regionMatches(1, lower, 1, typed.length() - 1);
+        TypoPick splitPick = findBestSpaceSplit(snap, ascii, ctxLangIdx, ctxLangBit, simpleCase);
+        if (splitPick != null && splitPick.word == null) return null;
         TypoPick typoPick = findBestTypoCandidate(snap, lower, ascii, ctxLangIdx, ctxLangBit,
                 enabledLatinMask, expectedSet, p2Norm, p1Norm);
 
         String winner = null;
         if (splitPick != null && typoPick != null) {
             int splitBonus=Boolean.TRUE.equals(useMotor.get()) ? motor.bonus(snap.layoutId,ascii,splitPick.word) : 0;
+            // If spelling and a newly inferred word boundary are equally
+            // plausible, keep the literal input instead of guessing on Space.
+            if (splitPick.determinerSplit && Math.abs(typoPick.score - splitPick.score - splitBonus) < 15)
+                return null;
             winner = (typoPick.score >= splitPick.score + splitBonus - 15) ? typoPick.word : splitPick.word;
         } else if (typoPick != null) {
             winner = typoPick.word;

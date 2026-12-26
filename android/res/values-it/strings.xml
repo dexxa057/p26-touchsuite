@@ -99,4 +99,5 @@
     <string name="spanish_marks">¿ ¡ • solo spagnolo</string>
     <string name="shortcuts">Abbreviazioni</string>
     <string name="shortcut_example">grz=grazie</string>
+    <string name="hybrid_ranking">Classifica ibrida delle previsioni (TR · DE · ES · IT)</string>
 </resources>

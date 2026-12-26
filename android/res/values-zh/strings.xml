@@ -99,4 +99,5 @@
     <string name="spanish_marks">¿ ¡ • 仅西班牙语</string>
     <string name="shortcuts">文本快捷方式</string>
     <string name="shortcut_example">brb=马上回来</string>
+    <string name="hybrid_ranking">混合预测排序 (TR · DE · ES · IT)</string>
 </resources>

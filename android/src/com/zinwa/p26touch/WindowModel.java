@@ -27,6 +27,8 @@ final class WindowModel {
     private final boolean mixed, compact;
     private final NextRanker.Index prior;
     private final ShortlistRanker ranker;
+    private FinalRanker second;
+    private Context app;
     final SequenceModel sequence;
     final PhraseIndex phrases;
     final PhraseIndex posterior, skip;
@@ -35,7 +37,12 @@ final class WindowModel {
     private volatile byte[] fallback;
     private static volatile boolean accelerated=true;
     private static native boolean logits(ByteBuffer data,int embedding,int vocab,int n,int[] ids,float[] output);
-    private static final class State {
+    static final class State {
+        double[][] sources;
+        boolean tracking;
+        final String[] original=new String[12];
+        final float[][] enhanced=new float[12][FinalRanker.WIDTH];
+        String last,previous;
         final int[] ids=new int[INPUTS], extra=new int[EXTRA];
         final long[] keys=new long[5], tokens=new long[5];
         final float[] input=new float[280], hidden=new float[160], projection=new float[80], scores=new float[MAX+EXTRA];
@@ -97,7 +104,10 @@ final class WindowModel {
             if(wb!=null)try {
                 sk=new PhraseIndex(table(c,"skip_"+lang+".idx",prepared),wb.words,0x34374b53);
             } catch(Exception missing) { /* WB74 remains usable without the gapped model. */ }
-            return new WindowModel(data,prior,ShortlistRanker.load(c),extra,wb,sk,SequenceModel.load(c));
+            WindowModel model=new WindowModel(data,prior,ShortlistRanker.load(c),extra,wb,sk,SequenceModel.load(c));
+            model.app=c.getApplicationContext();
+            model.second=FinalRanker.load(c,lang);
+            return model;
         }
         catch(Exception unavailable) { return null; }
     }
@@ -348,7 +358,9 @@ final class WindowModel {
                     if(slot==n) {w.extra[n-outputs]=id; w.scores[n++]=0;}
                 }
                 if(novel && w.observed[slot]>0)continue;
-                w.observed[slot]+=weight*PROB[vote&31]*(level==0?.24:.44+.08*level);
+                double amount=weight*PROB[vote&31]*(level==0?.24:.44+.08*level);
+                w.observed[slot]+=amount;
+                if(w.tracking)w.sources[2][slot]+=amount;
             }
             return n;
         }
@@ -406,10 +418,14 @@ final class WindowModel {
                     if(smoothed) {
                         if(novel && w.observed[slot]>0)continue;
                         double weight=depth[j]*(.45+.08*level);
-                        w.observed[slot]+=PROB[vote&31]*weight;
+                        double amount=PROB[vote&31]*weight;
+                        w.observed[slot]+=amount;
+                        if(w.tracking)w.sources[1][slot]+=amount;
                     } else {
                         double weight=depth[j]*(.52+.08*level);
-                        w.observed[slot]+=MASS[vote&31]*weight;
+                        double amount=MASS[vote&31]*weight;
+                        w.observed[slot]+=amount;
+                        if(w.tracking)w.sources[0][slot]+=amount;
                     }
                 }
             }
@@ -450,11 +466,18 @@ final class WindowModel {
         if(limit<1 || limit>12)throw new IllegalArgumentException("Invalid prediction count");
         State w=work.get();
         List<String> options=generate(lang,p2,p1,history,w.features,partial);
+        boolean finalPass=!partial && second!=null && w.tracking && ranker!=null
+                && sequence!=null && sequence.canGenerate() && options.size()==12 && w.recurrent.length>0;
+        if(finalPass)options.toArray(w.original);
         if(ranker!=null && options.size()==12)ranker.order(options,w.features,w.ranks,w.recurrent.order);
         if(!partial && ranker!=null && sequence!=null && options.size()==12)
             sequence.refine(w.recurrent,lang,options,w.ranks,w.features);
         if(!partial && ranker!=null && sequence!=null && options.size()==12)
             sequence.propose(w.recurrent,lang,options,w.ranks,w.features,w.keys);
+        if(finalPass) {
+            FinalRanker.features(lang,options,w,sequence,w.enhanced);
+            second.order(options,w.enhanced,w.ranks);
+        }
         if(options.size()>limit)options.subList(limit,options.size()).clear();
         return options;
     }
@@ -505,6 +528,13 @@ final class WindowModel {
             sum+=w.scores[i];
         }
         Arrays.fill(w.observed,0.);
+        w.tracking=!partial && second!=null && Prefs.getHybridRanking(app);
+        if(w.tracking) {
+            if(w.sources==null)w.sources=new double[3][MAX+EXTRA];
+            else for(double[] source:w.sources)Arrays.fill(source,0.);
+            w.last=last;
+            w.previous=penultimate;
+        }
         int n=outputs,support=0;
         double scale=1;
         // Walk from specific to general. Backoff weights remain valid even

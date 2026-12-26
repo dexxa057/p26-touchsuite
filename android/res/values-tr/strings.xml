@@ -99,4 +99,5 @@
     <string name="spanish_marks">¿ ¡ • yalnızca İspanyolca</string>
     <string name="shortcuts">Metin kısayolları</string>
     <string name="shortcut_example">slm=selam</string>
+    <string name="hybrid_ranking">Karma tahmin sıralaması (TR · DE · ES · IT)</string>
 </resources>

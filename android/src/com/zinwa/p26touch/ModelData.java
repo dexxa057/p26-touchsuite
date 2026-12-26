@@ -12,7 +12,8 @@ final class ModelData {
              FileInputStream stream=fd.createInputStream()) {
             return decode(stream.getChannel().map(FileChannel.MapMode.READ_ONLY,fd.getStartOffset(),fd.getLength()));
         } catch(FileNotFoundException compressed) {
-            if(!asset.startsWith("words_") && !"lexicon.idx".equals(asset))throw compressed;
+            if(!asset.startsWith("words_") && !"lexicon.idx".equals(asset)
+                    && !"outputs.idx".equals(asset))throw compressed;
             try(InputStream input=ctx.getAssets().open(asset)) {
                 return dictionary(input);
             }

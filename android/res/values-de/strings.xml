@@ -99,4 +99,5 @@
     <string name="spanish_marks">¿ ¡ • nur Spanisch</string>
     <string name="shortcuts">Textkürzel</string>
     <string name="shortcut_example">lg=Liebe Grüße</string>
+    <string name="hybrid_ranking">Hybride Wortvorhersage (TR · DE · ES · IT)</string>
 </resources>

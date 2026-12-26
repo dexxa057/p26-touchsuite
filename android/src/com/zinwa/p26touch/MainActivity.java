@@ -48,7 +48,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
     private Button pullDigitBtn;
     private Button spaceCursorBtn;
     private Button wordDeleteBtn;
-    private Button hideSysImeBtn;
+    private Button hideSysImeBtn, hybridRankingBtn;
     private Button speedKeyBtn;
     private Button learnWordsBtn;
     private Button swapYzBtn;
@@ -342,6 +342,12 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
                     }).show();
         });
         card.addView(profile);
+        hybridRankingBtn = addTogglePill(card, getString(R.string.hybrid_ranking),
+                () -> Prefs.getHybridRanking(this), enabled -> {
+                    clearTestFocus(root);
+                    Prefs.setHybridRanking(this, enabled);
+                    P26InputMethodService.notifyUiPrefsChanged(this);
+                });
         card.addView(actionButton(getString(R.string.shortcuts),0xFF172554,0xFF1D4ED8,v -> {
             clearTestFocus(root);
             if(!Prefs.isUserUnlocked(this)) return;
@@ -835,7 +841,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
 
     private void refreshToggleButtons() {
         Button[] btns = {
-            hideSysImeBtn, enterFnBtn, pullDigitBtn, spaceCursorBtn,
+            hideSysImeBtn, hybridRankingBtn, enterFnBtn, pullDigitBtn, spaceCursorBtn,
             wordDeleteBtn, autoCorrectBtn, motorBtn, phrasesBtn, marksBtn, autoContractBtn, learnWordsBtn, speedKeyBtn, swapYzBtn
         };
         for (Button b : btns) {

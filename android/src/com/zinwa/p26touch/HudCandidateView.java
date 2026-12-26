@@ -90,8 +90,13 @@ public final class HudCandidateView extends View {
 
     // Tactile 1..0 & ?!# long-press tracking
     private int pressedDigitCol = -1;
-    private boolean digitLongFired = false;
-    private final Runnable digitLongPressRunnable;
+    private static final long DIGIT_HOLD_MS = 280;
+    private static final long SPACE_GUARD_MS = 175;
+    private static final long LETTER_GUARD_MS = 90;
+    private long blockDigitsUntil;
+    private boolean contactActive;
+    private float downX, downY;
+    private final int touchSlop;
     private boolean symBtnDown = false;
     private boolean symLongFired = false;
     private final Runnable symLongPressRunnable;
@@ -114,14 +119,7 @@ public final class HudCandidateView extends View {
     public HudCandidateView(Context context, ActionListener listener) {
         super(context);
         this.listener = listener;
-        this.digitLongPressRunnable = () -> {
-            if (pressedDigitCol >= 0 && pressedDigitCol < 10 && !digitLongFired) {
-                digitLongFired = true;
-                this.listener.onInsertSymbol(DIGIT_LONG_SYMS[pressedDigitCol]);
-                pressedDigitCol = -1;
-                invalidate();
-            }
-        };
+        this.touchSlop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
         this.symLongPressRunnable = () -> {
             if (symBtnDown && !symLongFired) {
                 symLongFired = true;
@@ -136,7 +134,8 @@ public final class HudCandidateView extends View {
         activeRef = new WeakReference<>(this);
 
         setOnApplyWindowInsetsListener((v, insets) -> {
-            int navBottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
+            int navBottom = insets.getInsets(WindowInsets.Type.navigationBars()
+                    | WindowInsets.Type.mandatorySystemGestures()).bottom;
             if (navBottom != bottomNavInsetPx) {
                 bottomNavInsetPx = navBottom;
                 requestLayout();
@@ -176,7 +175,7 @@ public final class HudCandidateView extends View {
     protected void onDetachedFromWindow() {
         handler.removeCallbacksAndMessages(null);
         pressedDigitCol = -1;
-        digitLongFired = false;
+        contactActive = false;
         symBtnDown = false;
         symLongFired = false;
         cursorTrackpadActive = false;
@@ -192,6 +191,7 @@ public final class HudCandidateView extends View {
 
     public void applyUiPrefs(int mode, boolean hideSys) {
         if (this.digitBarMode != mode || this.hideSysImeBar != hideSys) {
+            cancelContact();
             this.digitBarMode = mode;
             this.hideSysImeBar = hideSys;
             requestLayout();
@@ -345,6 +345,7 @@ public final class HudCandidateView extends View {
 
     public void setSymbolsMode(boolean enabled) {
         if (this.symbolsMode != enabled) {
+            cancelContact();
             this.symbolsMode = enabled;
             if (!enabled) accentsPage = false;
             requestLayout();
@@ -396,7 +397,8 @@ public final class HudCandidateView extends View {
     }
 
     private int bottomSystemDockPx() {
-        if (hideSysImeBar) return 0;
+        // Android can keep the gesture handle even when its IME buttons are
+        // hidden. Never draw or hit-test keys under the bottom gesture area.
         return Math.max(bottomNavInsetPx, Math.round(34f * dp));
     }
 
@@ -670,96 +672,99 @@ public final class HudCandidateView extends View {
         return s.length() <= max ? s : s.substring(0, max - 1) + "…";
     }
 
+    private void cancelContact() {
+        handler.removeCallbacks(symLongPressRunnable);
+        boolean redraw = pressedDigitCol >= 0 || pressedWords != null;
+        pressedWords = null;
+        pressedWord = null;
+        pressedDigitCol = -1;
+        symBtnDown = false;
+        symLongFired = false;
+        contactActive = false;
+        if (redraw) invalidate();
+    }
+
+    void resetContact() {
+        cancelContact();
+        blockDigitsUntil = 0;
+    }
+
+    // A thumb can land on the display before or after a mechanical key.
+    // Cancel a live contact even after the long-press threshold. The short
+    // post-key guard affects the digit ribbon only, never candidate taps.
+    void onPhysicalKey(boolean space) {
+        if (contactActive) cancelContact();
+        long guard = space ? SPACE_GUARD_MS : LETTER_GUARD_MS;
+        blockDigitsUntil = Math.max(blockDigitsUntil, android.os.SystemClock.uptimeMillis() + guard);
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        float x = event.getX();
-        float y = event.getY();
+        float x = event.getX(), y = event.getY();
         int w = Math.max(1, getWidth());
         int contentH = Math.max(1, getHeight() - bottomSystemDockPx());
         int dStripH = digitStripHeightPx();
         int predH = contentH - dStripH;
-
         int action = event.getActionMasked();
-        // Pin the displayed words while a finger is down. Resolve the same
-        // alternate even if a background dictionary finishes in the meantime.
-        String[] pinned=pressedWords;
-        if(action==MotionEvent.ACTION_DOWN) {
-            pressedWords=!symbolsMode && y<predH ? candidates : null;
-            pressedAlternate=alternateColumn;
-            pressedWord=alternateWord;
-        } else if(action==MotionEvent.ACTION_CANCEL || action==MotionEvent.ACTION_UP) {
-            pressedWords=null;
-            invalidate();
-        }
-
-        // Handle touch on the bottom aligned 1..0 strip (short tap = digit, long press = symbol!)
-        if (!symbolsMode && dStripH > 0 && y >= predH && y <= contentH) {
-            int col = Math.min(9, Math.max(0, (int) ((x / w) * 10f)));
-            if (action == MotionEvent.ACTION_DOWN) {
-                pressedDigitCol = col;
-                digitLongFired = false;
-                handler.removeCallbacks(digitLongPressRunnable);
-                if (digitBarMode == Prefs.DIGIT_BAR_TACTILE) {
-                    handler.postDelayed(digitLongPressRunnable, 280);
-                }
-                invalidate();
-                return true;
-            } else if (action == MotionEvent.ACTION_MOVE) {
-                if (col != pressedDigitCol) {
-                    handler.removeCallbacks(digitLongPressRunnable);
-                    pressedDigitCol = col;
-                    invalidate();
-                }
-                return true;
-            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                handler.removeCallbacks(digitLongPressRunnable);
-                if (action == MotionEvent.ACTION_UP && !digitLongFired && pressedDigitCol >= 0) {
-                    listener.onInsertSymbol(DIGITS_10[pressedDigitCol]);
-                }
-                pressedDigitCol = -1;
-                digitLongFired = false;
-                invalidate();
-                return true;
-            }
+        boolean digit = !symbolsMode && dStripH > 0 && y >= predH;
+        int column = Math.min(9, Math.max(0, (int) (x * 10f / w)));
+        boolean down = action == MotionEvent.ACTION_DOWN;
+        if (down) cancelContact();
+        if (action == MotionEvent.ACTION_CANCEL || event.getPointerCount() != 1
+                || x < 0 || x >= w || y < 0 || y >= contentH) {
+            cancelContact();
+            return true;
         }
 
         float sideW = 50f * dp;
         float scriptW = cjkSwitchVisible ? (44f * dp) : 0f;
-        if (!symbolsMode && x >= w - sideW && y >= 0 && y < predH) {
-            if (action == MotionEvent.ACTION_DOWN) {
+        if (down) {
+            if (digit && event.getDownTime() < blockDigitsUntil) return true;
+            contactActive = true;
+            downX = x;
+            downY = y;
+            if (digit) {
+                pressedDigitCol = column;
+                invalidate();
+            } else if (!symbolsMode && x >= w - sideW) {
                 symBtnDown = true;
-                symLongFired = false;
-                handler.removeCallbacks(symLongPressRunnable);
                 handler.postDelayed(symLongPressRunnable, 380);
-                return true;
-            } else if (action == MotionEvent.ACTION_UP) {
-                handler.removeCallbacks(symLongPressRunnable);
-                boolean alreadyFired = symLongFired;
-                symBtnDown = false;
-                symLongFired = false;
-                if (!alreadyFired) listener.onToggleSymbols();
-                return true;
+            } else if (!symbolsMode) {
+                pressedWords = candidates;
+                pressedAlternate = alternateColumn;
+                pressedWord = alternateWord;
             }
-        } else if (action == MotionEvent.ACTION_MOVE && symBtnDown && (x < w - sideW || y >= predH)) {
-            handler.removeCallbacks(symLongPressRunnable);
-            symBtnDown = false;
+            return true;
         }
+        if (!contactActive) return true;
 
-        if (action == MotionEvent.ACTION_CANCEL) {
-            handler.removeCallbacks(digitLongPressRunnable);
-            handler.removeCallbacks(symLongPressRunnable);
-            pressedDigitCol = -1;
-            symBtnDown = false;
-            symLongFired = false;
-            invalidate();
+        // A slide across the boundary, a second pointer or a cancelled Android
+        // navigation gesture must never turn into a different button on UP.
+        if (digit != (pressedDigitCol >= 0)
+                || (digit && (column != pressedDigitCol || Math.abs(x - downX) > touchSlop
+                    || Math.abs(y - downY) > touchSlop))
+                || (!digit && (Math.abs(x - downX) > 2 * touchSlop || Math.abs(y - downY) > 2 * touchSlop))) {
+            cancelContact();
             return true;
         }
         if (action != MotionEvent.ACTION_UP) return true;
-        handler.removeCallbacks(digitLongPressRunnable);
-        handler.removeCallbacks(symLongPressRunnable);
-        pressedDigitCol = -1;
-        symBtnDown = false;
-        if (y > contentH) return true;
+        String[] pinned = pressedWords;
+        String heldWord = pressedWord;
+        int heldColumn = pressedAlternate;
+        boolean toggle = symBtnDown && !symLongFired;
+        boolean symbolButton = symBtnDown || symLongFired;
+        cancelContact();
+        if (digit) {
+            boolean held = digitBarMode == Prefs.DIGIT_BAR_TACTILE
+                    && event.getEventTime() - event.getDownTime() >= DIGIT_HOLD_MS;
+            listener.onInsertSymbol(held ? DIGIT_LONG_SYMS[column] : DIGITS_10[column]);
+            return true;
+        }
+        if (symbolButton) {
+            if (toggle && x >= w - sideW) listener.onToggleSymbols();
+            return true;
+        }
+        if (!symbolsMode && x >= w - sideW) return true;
 
         if (symbolsMode) {
             int row = (y < contentH * 0.5f) ? 0 : 1;
@@ -774,8 +779,6 @@ public final class HudCandidateView extends View {
 
         if (x <= sideW) {
             listener.onToggleShift();
-        } else if (x >= w - sideW) {
-            listener.onToggleSymbols();
         } else if (cjkSwitchVisible && x >= w - sideW - scriptW) {
             listener.onCycleInputScript();
         } else {
@@ -787,7 +790,7 @@ public final class HudCandidateView extends View {
             }
             boolean held=event.getEventTime()-event.getDownTime()>=android.view.ViewConfiguration.getLongPressTimeout();
             if(pinned==null)return true;
-            String word=held && col==pressedAlternate ? pressedWord : pinned[col];
+            String word=held && col==heldColumn ? heldWord : pinned[col];
             if (!word.isEmpty()) listener.onPickPrediction(col, word);
         }
         return true;

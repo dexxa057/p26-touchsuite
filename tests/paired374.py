@@ -62,6 +62,12 @@ def collect(source, raw=False, pools=None):
                 call = call.replace('w.ranks);', 'w.ranks,w.recurrent.order);')
             if text.count(call) != 1:
                 raise ValueError('Could not isolate the tree scorer')
+            # The hybrid's final pass consumes the original permutation.
+            # Keep the raw control independent of every ranking model.
+            if 'FinalRanker.features(' in text:
+                marker = 'boolean finalPass=!partial && second!=null'
+                assert text.count(marker) == 1
+                text = text.replace(marker, 'boolean finalPass=false && second!=null')
             if 'sequence.refine(' in text:
                 # The raw comparison bypasses both ranking stages.
                 refinement = ('        if(!partial && ranker!=null && sequence!=null && options.size()==12)\n'

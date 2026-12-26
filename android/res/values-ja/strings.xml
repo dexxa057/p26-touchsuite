@@ -99,4 +99,5 @@
     <string name="spanish_marks">¿ ¡ • スペイン語のみ</string>
     <string name="shortcuts">テキストのショートカット</string>
     <string name="shortcut_example">brb=すぐ戻ります</string>
+    <string name="hybrid_ranking">予測候補のハイブリッド順位付け (TR · DE · ES · IT)</string>
 </resources>
