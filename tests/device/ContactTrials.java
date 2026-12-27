@@ -4,6 +4,7 @@ import android.app.UiAutomation;
 import android.graphics.Rect;
 import android.os.SystemClock;
 import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.WindowInsets;
 
@@ -104,6 +105,101 @@ final class ContactTrials {
             send(start,MotionEvent.ACTION_MOVE,x,y);
             SystemClock.sleep(170);
         } finally {send(start,MotionEvent.ACTION_UP,x,y);}
+    }
+
+    private void tap(float x, float yDp, int ms) {
+        float y=height-imeHeight+yDp*dp;
+        long start=SystemClock.uptimeMillis();
+        send(start,MotionEvent.ACTION_DOWN,x,y);
+        SystemClock.sleep(ms);
+        send(start,MotionEvent.ACTION_UP,x,y);
+        SystemClock.sleep(85);
+    }
+
+    private void resize(boolean symbols) {
+        SystemClock.sleep(290);
+        geometry();
+        if(symbols!=(imeHeight>180*dp)) throw new AssertionError("Wrong IME height "+imeHeight);
+    }
+
+    private void key(int row,int col) { tap(width*(col+.5f)/10,36+(row+.5f)*41,45); }
+    private void page(int tab) { tap(width*(tab+.5f)/8,18,45); }
+    private void shift(int ms) { tap(25*dp,24,ms); }
+
+    private void sendA(long start,int action,int repeat) {
+        if(!run.f.hasWindowFocus() || !run.f.box.isFocused())throw new AssertionError("Focus lost");
+        run.sendKeySync(new KeyEvent(start,SystemClock.uptimeMillis(),action,KeyEvent.KEYCODE_A,
+                repeat,0,run.device,30,0,InputDevice.SOURCE_KEYBOARD));
+    }
+
+    private void holdA(String scenario) {
+        long start=SystemClock.uptimeMillis();
+        sendA(start,KeyEvent.ACTION_DOWN,0);
+        try {
+            SystemClock.sleep(95);
+            if("overlap".equals(scenario)) run.press('s');
+            if("move".equals(scenario)) run.runOnMainSync(()->run.f.box.setSelection(1));
+            SystemClock.sleep(300);
+            if("repeat".equals(scenario)) {
+                sendA(start,KeyEvent.ACTION_DOWN,1);
+                SystemClock.sleep(75);
+                sendA(start,KeyEvent.ACTION_DOWN,2);
+            }
+        } finally { sendA(start,KeyEvent.ACTION_UP,0); }
+        SystemClock.sleep(70);
+    }
+
+    // Optional visual check. Only export the IME region while our test editor is focused.
+    private void sample(String name) {
+        if(!run.params.containsKey("samples"))return;
+        geometry();
+        android.graphics.Bitmap screen=automation.takeScreenshot();
+        geometry();
+        if(screen==null || screen.getHeight()!=height || screen.getWidth()!=width)
+            throw new AssertionError("Cannot sample keyboard");
+        android.graphics.Bitmap crop=android.graphics.Bitmap.createBitmap(screen,0,height-imeHeight,width,imeHeight);
+        java.io.ByteArrayOutputStream data=new java.io.ByteArrayOutputStream();
+        crop.compress(android.graphics.Bitmap.CompressFormat.PNG,100,data);
+        crop.recycle();
+        screen.recycle();
+        String s=android.util.Base64.encodeToString(data.toByteArray(),android.util.Base64.NO_WRAP);
+        for(int i=0;i<s.length();i+=4096)run.log("SAMPLE "+name+" "+s.substring(i,Math.min(i+4096,s.length())));
+    }
+
+    void symbols() {
+        reset("xa");
+        check("tap","Xa");
+        sample("letters");
+        holdA("release"); check("hold","XaA");
+        holdA("repeat"); check("repeat-once","XaAA");
+        holdA("overlap"); check("overlap","XaAAas");
+        reset("x"); holdA("move"); check("moved","Xa");
+        reset("x");
+        shift(45); type("ab"); check("shift","XAb");
+        shift(45); shift(45); type("ok"); check("lock","XAbOK");
+        shift(45); type("ok"); check("unlock","XAbOKok");
+        shift(405); type("ab"); check("hold-shift","XAbOKokAB");
+        shift(45); type("ab"); check("unlock-hold","XAbOKokABab");
+        reset("x");
+        tap(width-25*dp,24,45); resize(true);
+        sample("palette");
+        type("tz"); check("braces-physical","X{}");
+        key(0,4); key(0,5); check("braces-touch","X{}{}");
+        page(2); key(0,8); key(0,9); key(1,7);
+        String text="X{}{}\\|\u0060";
+        check("code",text);
+        page(5); key(1,9); key(0,0); type("q"); check("accents",text+="Éé");
+        page(1); type("qp"); check("digits",text+="10");
+        page(3); key(0,2); key(1,6); check("math",text+="£≥");
+        page(4); key(0,0); key(0,1); check("type",text+="«»");
+        page(6); key(0,6); check("latin",text+="ñ");
+        page(7); key(1,2); key(1,3); check("cjk",text+="【】");
+        key(2,9); resize(false); type("s"); check("abc",text+"s");
+        reset("x"); tap(width-25*dp,24,45); resize(true);
+        key(0,4); key(2,5); resize(false); type("x"); check("space","X{ x");
+        reset("bonjout"); tap(width-25*dp,24,45); resize(true);
+        page(2); key(2,8); check("code-literal","Bonjout;");
+        run.log("SYMBOL_TRIALS_OK "+checked);
     }
 
     void execute() {

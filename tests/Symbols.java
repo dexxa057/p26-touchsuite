@@ -1,0 +1,135 @@
+package com.zinwa.p26touch;
+
+import android.os.SystemClock;
+import android.text.InputType;
+import android.view.KeyEvent;
+import java.util.HashSet;
+
+public final class Symbols extends Editing {
+    static final long[] times = new long[64];
+    static KeyEvent event(int scan, int repeat, int delay) {
+        SystemClock.nowMs += delay;
+        KeyEvent e = new KeyEvent(scan, repeat);
+        e.downTime = times[scan];
+        return e;
+    }
+    static void down(int scan) {
+        times[scan] = SystemClock.nowMs + 50;
+        ime.onKeyDown(KeyEvent.KEYCODE_A, event(scan,0,50));
+    }
+    static void up(int scan,int ms) { ime.onKeyUp(KeyEvent.KEYCODE_A, event(scan,0,ms)); }
+    static void press(int scan,int ms) { down(scan); up(scan,ms); }
+
+    static void holds() {
+        start("x");
+        press(30,349); expect("Xa");
+        press(30,350); expect("XaA");
+        down(31);
+        ime.onKeyDown(KeyEvent.KEYCODE_A,event(31,1,420));
+        ime.onKeyDown(KeyEvent.KEYCODE_A,event(31,2,70));
+        up(31,20); expect("XaAS");
+        down(30); press(31,40);
+        ime.onKeyDown(KeyEvent.KEYCODE_A,event(30,1,440));
+        up(30,30); expect("XaASas");
+        down(30); down(30); up(30,10); up(30,500); expect("XaASasaa");
+        start("x"); down(30);
+        ime.conn.setSelection(1,1); ime.onUpdateSelection(2,2,1,1,-1,-1);
+        up(30,460); expect("Xa");
+        start("x"); down(30); ime.conn.reset("Xb"); up(30,450); expect("Xb");
+        start("x"); down(30); KeyEvent cancel=event(30,0,500); cancel.canceled=true;
+        ime.onKeyUp(KeyEvent.KEYCODE_A,cancel); expect("Xa");
+        start("x"); down(30); KeyEvent other=event(30,0,400); other.device=2;
+        ime.onKeyUp(KeyEvent.KEYCODE_A,other); expect("Xa");
+        up(30,30); expect("XA");
+        start("x"); down(30); SystemClock.nowMs+=100; start("xa"); up(30,500); expect("Xa");
+        start("x"); ime.onToggleShift(); press(30,28); press(30,27); expect("XAa");
+        ime.onToggleShift(); ime.onToggleShift(); type("ok"); expect("XAaOK");
+        ime.onToggleShift(); type("ok"); expect("XAaOKok");
+        ime.onHoldShift(); type("ok"); ime.onHoldShift(); type("go"); expect("XAaOKokOKgo");
+        start(""); ime.onToggleShift(); press(30,20); expect("a");
+        info.inputType=InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD;
+        start(""); press(30,500); expect("a"); ime.onToggleShift(); press(30,45); expect("aA");
+        info.inputType=InputType.TYPE_CLASS_NUMBER;
+        start(""); press(16,30); press(25,30); expect("10");
+        info.inputType=InputType.TYPE_CLASS_TEXT;
+    }
+
+    static void alphabet() {
+        int count=0;
+        for(int layout=0;layout<3;layout++) for(boolean swap:new boolean[]{false,true}) {
+            Prefs.layout=layout; Prefs.swapYz=swap;
+            PassportLayout.KeySpec[] keys=PassportLayout.buildKeys(layout);
+            for(int scan=1; scan<60; scan++) {
+                int pos=PassportLayout.posForScanCode(scan,swap);
+                if(pos<0 || !Character.isLetter(keys[pos].letter)) continue;
+                start(""); ime.onToggleShift();
+                press(scan,45); press(scan,390);
+                char base=keys[pos].letter;
+                expect(""+base+Character.toUpperCase(base));
+                count++;
+            }
+        }
+        check(count==156,"26 letters across six mappings");
+        Prefs.layout=0; Prefs.swapYz=true;
+        System.setProperty("mask","4");
+        try {
+            start("x"); press(23,50); press(23,410); expect("Xiİ");
+        } finally { System.setProperty("mask","1"); }
+        System.out.println("ALPHABET_OK pairs="+count+" Turkish i/İ");
+    }
+
+    static void pages() {
+        HashSet<Character> characters=new HashSet<>();
+        int count=0;
+        for(int layout=0;layout<3;layout++) for(boolean swap:new boolean[]{false,true}) {
+            Prefs.layout=layout; Prefs.swapYz=swap;
+            PassportLayout.KeySpec[] keys=PassportLayout.buildKeys(layout);
+            for(int page=0;page<SymbolPalette.TABS.length;page++) {
+                start("x"); ime.onToggleSymbols();
+                ime.hudView.setSymbolPage(page);
+                StringBuilder expected=new StringBuilder("X");
+                for(int pos=0; pos<29; pos++) {
+                    if(keys[pos].letter<'a'|| keys[pos].letter>'z') continue;
+                    char glyph=SymbolPalette.symbol(page,pos,false);
+                    characters.add(glyph);
+                    check(SymbolPalette.position(0,KeyEvent.KEYCODE_A+keys[pos].letter-'a',layout,swap)==pos,"fallback");
+                    if(page==SymbolPalette.NUMBERS) check(glyph==keys[pos].symChar, "Fn mismatch");
+                    int scan=1;
+                    while(scan<60 && PassportLayout.posForScanCode(scan,swap)!=pos) scan++;
+                    check(scan<60,"physical position");
+                    check(SymbolPalette.position(scan,0,layout,swap)==pos, "scan position");
+                    press(scan,500); expected.append(glyph); expect(expected.toString());
+                    count++;
+                }
+                ime.onToggleSymbols(); check(!ime.hudView.isSymbolsMode(),"exit");
+            }
+        }
+        for(char c=33; c<=126; c++) {
+            if (!Character.isLetter(c)) check(characters.contains(c), "ASCII missing "+c);
+        }
+        check(SymbolPalette.cell(2,4)==24 && SymbolPalette.cell(2,5)==24 &&
+                SymbolPalette.cell(2,6)==25 && SymbolPalette.cell(2,9)==28,"space geometry");
+        Prefs.layout=0; Prefs.swapYz=true;
+        start("x"); ime.onToggleSymbols(); press(20,35); press(44,55); expect("X{}");
+        ime.hudView.setSymbolPage(SymbolPalette.ACCENTS);
+        ime.onToggleShift(); press(16,45); press(16,45); expect("X{}Éé");
+        ime.onInsertSymbol(" "); check(!ime.hudView.isSymbolsMode(),"space exits");
+        Prefs.autoCorrect=true;
+        start("bonjout"); ime.onToggleSymbols(); ime.hudView.setSymbolPage(SymbolPalette.CODE);
+        ime.onInsertSymbol(";"); expect("Bonjout;");
+        check(SymbolPalette.symbol(SymbolPalette.ACCENTS,18,true)=='ẞ',"sharp s");
+        check(SymbolPalette.symbol(SymbolPalette.ACCENTS,8,true)=='Œ',"ligature");
+        check(SymbolPalette.symbol(SymbolPalette.LATIN,12,true)=='I',"dotless i");
+        check(SymbolPalette.symbol(SymbolPalette.LATIN,13,true)=='İ',"dotted i");
+        System.out.println("SYMBOLS_OK mapped="+count+" distinct="+characters.size()+" ASCII=32/32");
+    }
+    public static void main(String[] args) throws Exception {
+        Prefs.learn=false;
+        info.initialSelStart=info.initialSelEnd=0;
+        info.inputType=InputType.TYPE_CLASS_TEXT;
+        ime=new P26InputMethodService();
+        for(int i=0;i<2000&&!ime.decoder.isReady();i++) Thread.sleep(10);
+        check(ime.decoder.isReady(),"decoder");
+        holds(); alphabet(); pages();
+    }
+}

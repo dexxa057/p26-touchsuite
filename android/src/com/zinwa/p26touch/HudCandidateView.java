@@ -25,6 +25,7 @@ public final class HudCandidateView extends View {
         void onPickPrediction(int column, String word);
         void onPasteClipboard(String fullClip);
         void onToggleShift();
+        void onHoldShift();
         void onToggleSymbols();
         void onShowImePicker();
         void onInsertSymbol(String sym);
@@ -38,9 +39,9 @@ public final class HudCandidateView extends View {
     private static final String[] DIGITS_10 = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"};
     private static final String[] DIGIT_LONG_SYMS = {"@", "#", "€", "%", "&", "-", "+", "(", ")", "/"};
 
-    private static final String[] SYM_ROW_1 = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "@", "€"};
-    private static final String[] SYM_ROW_2_PUNCT = {".", ",", "?", "!", "'", "\"", "-", "_", "/", ":", "éàç", "ABC"};
-    private static final String[] SYM_ROW_2_ACCENT = {"é", "è", "ê", "à", "â", "ç", "ù", "ô", "î", "œ", "?!#", "ABC"};
+    private static final float TAB_HEIGHT = 36f, KEY_HEIGHT = 41f;
+    private static final int TAB_BASE = 30;
+    private static final long SHIFT_HOLD_MS = 350;
 
     private static volatile WeakReference<HudCandidateView> activeRef;
 
@@ -76,7 +77,9 @@ public final class HudCandidateView extends View {
     private String[] candidates = {"", "", ""};
     private int shiftState = SHIFT_OFF;
     private boolean symbolsMode = false;
-    private boolean accentsPage = false;
+    private int symbolPage = SymbolPalette.MAIN;
+    private int pressedSymbol = -1;
+    private PassportLayout.KeySpec[] symbolKeys;
     private int digitBarMode = Prefs.DIGIT_BAR_TACTILE;
     private boolean hideSysImeBar = true;
     private boolean cjkSwitchVisible = false;
@@ -342,12 +345,20 @@ public final class HudCandidateView extends View {
     public void setShiftState(int state) { this.shiftState = state; invalidate(); }
     public int getShiftState() { return shiftState; }
     public boolean isSymbolsMode() { return symbolsMode; }
+    int getSymbolPage() { return symbolPage; }
+
+    void setSymbolPage(int page) {
+        cancelContact();
+        symbolPage = page;
+        invalidate();
+    }
 
     public void setSymbolsMode(boolean enabled) {
         if (this.symbolsMode != enabled) {
             cancelContact();
             this.symbolsMode = enabled;
-            if (!enabled) accentsPage = false;
+            symbolPage = SymbolPalette.MAIN;
+            if (enabled) symbolKeys = PassportLayout.buildKeys(Prefs.getLayout(getContext()));
             requestLayout();
             invalidate();
         }
@@ -405,7 +416,7 @@ public final class HudCandidateView extends View {
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int w = MeasureSpec.getSize(widthMeasureSpec);
-        int predH = Math.round((symbolsMode ? 96f : 48f) * dp);
+        int predH = Math.round((symbolsMode ? TAB_HEIGHT + 3f * KEY_HEIGHT : 48f) * dp);
         setMeasuredDimension(w, predH + digitStripHeightPx() + bottomSystemDockPx());
     }
 
@@ -564,12 +575,8 @@ public final class HudCandidateView extends View {
         float scriptW = cjkSwitchVisible ? (44f * dp) : 0f;
         float pad = 3.5f * dp;
 
-        pillPaint.setColor(shiftState == SHIFT_CAPS ? 0xFF0284C7 : (shiftState == SHIFT_ONCE ? 0xFF1E3A5F : 0xFF1A212D));
         tmpRect.set(pad, pad, sideW, h - pad);
-        canvas.drawRoundRect(tmpRect, 8f * dp, 8f * dp, pillPaint);
-        textPaint.setTextSize(15f * dp);
-        textPaint.setColor(shiftState == SHIFT_OFF ? 0xFF94A3B8 : 0xFFFFFFFF);
-        canvas.drawText(shiftState == SHIFT_CAPS ? "⇪" : "⇧", tmpRect.centerX(), h * 0.61f, textPaint);
+        drawShift(canvas);
 
         if (cjkSwitchVisible) {
             boolean cjkActive = (inputScriptMode != CjkEngine.SCRIPT_LATIN);
@@ -586,7 +593,10 @@ public final class HudCandidateView extends View {
         canvas.drawRoundRect(tmpRect, 8f * dp, 8f * dp, pillPaint);
         textPaint.setTextSize(12f * dp);
         textPaint.setColor(0xFF38BDF8);
-        canvas.drawText("?!#", tmpRect.centerX(), h * 0.60f, textPaint);
+        canvas.drawText("?!#", tmpRect.centerX(), h * 0.46f, textPaint);
+        textPaint.setTextSize(10f * dp);
+        textPaint.setColor(0xFFB7CFDF);
+        canvas.drawText("{ }", tmpRect.centerX(), h * 0.75f, textPaint);
 
         float midStart = sideW + pad;
         float midEnd = w - sideW - scriptW - pad;
@@ -646,26 +656,65 @@ public final class HudCandidateView extends View {
         }
     }
 
-    private void drawSymbolsBar(Canvas canvas, int w, int h) {
-        float rowH = h / 2f;
-        float pad = 2.5f * dp;
-        String[] row2 = accentsPage ? SYM_ROW_2_ACCENT : SYM_ROW_2_PUNCT;
-        drawKeyRow(canvas, SYM_ROW_1, 0, rowH, w, pad);
-        drawKeyRow(canvas, row2, rowH, h, w, pad);
+    private void drawShift(Canvas canvas) {
+        boolean locked = shiftState == SHIFT_CAPS;
+        boolean lower = shiftState == SHIFT_OFF;
+        pillPaint.setColor(locked ? 0xFF0369A1 : lower ? 0xFF1A2534 : 0xFF19456C);
+        canvas.drawRoundRect(tmpRect, 7f * dp, 7f * dp, pillPaint);
+        textPaint.setColor(lower ? 0xFFCAD7E8 : 0xFFFFFFFF);
+        textPaint.setTextSize(Math.min(14f * dp, tmpRect.width() * .40f));
+        canvas.drawText(locked ? "⇪ A" : lower ? "⇧ a" : "⇧ A",
+                tmpRect.centerX(), tmpRect.centerY() + 4.5f * dp, textPaint);
     }
 
-    private void drawKeyRow(Canvas canvas, String[] keys, float y0, float y1, int totalW, float pad) {
-        float kw = (float) totalW / keys.length;
-        for (int i = 0; i < keys.length; i++) {
-            String label = keys[i];
-            boolean special = label.length() > 1;
-            pillPaint.setColor(special ? 0xFF0F3452 : 0xFF1A2230);
-            tmpRect.set(i * kw + pad, y0 + pad, (i + 1) * kw - pad, y1 - pad);
+    private void drawSymbolsBar(Canvas canvas, int w, int h) {
+        float bar = TAB_HEIGHT * dp, rowH = (h - bar) / 3f;
+        float pad = 1.8f * dp, kw = w / 10f, tw = (float) w / SymbolPalette.TABS.length;
+        for (int i = 0; i < SymbolPalette.TABS.length; i++) {
+            boolean active = i == symbolPage;
+            tmpRect.set(i * tw + pad, pad, (i + 1) * tw - pad, bar - pad);
+            pillPaint.setColor(active ? 0xFF0369A1 : 0xFF142133);
             canvas.drawRoundRect(tmpRect, 6f * dp, 6f * dp, pillPaint);
-            textPaint.setColor(special ? 0xFF38BDF8 : 0xFFF8FAFC);
-            textPaint.setTextSize((special ? 11.5f : 15.5f) * dp);
-            canvas.drawText(label, tmpRect.centerX(), tmpRect.centerY() + 5.2f * dp, textPaint);
+            textPaint.setColor(active ? 0xFFFFFFFF : 0xFFBAD8F4);
+            textPaint.setTextSize(Math.min(12f * dp, tw * .27f));
+            canvas.drawText(SymbolPalette.TABS[i], tmpRect.centerX(), bar * .62f, textPaint);
         }
+        for (int row = 0; row < 3; row++) {
+            for (int col = 0; col < 10; col++) {
+                int pos = SymbolPalette.cell(row, col);
+                boolean space = pos == SymbolPalette.SPACE;
+                float y = bar + row * rowH;
+                tmpRect.set(col * kw + pad, y + pad, (col + (space ? 2 : 1)) * kw - pad, y + rowH - pad);
+                if (space) col++;
+                if (pos == SymbolPalette.SHIFT) {
+                    drawShift(canvas);
+                    continue;
+                }
+                boolean abc = pos == SymbolPalette.ABC;
+                char glyph = SymbolPalette.symbol(symbolPage, pos, shiftState != SHIFT_OFF);
+                boolean brace = glyph == '{' || glyph == '}';
+                pillPaint.setColor(pressedSymbol == pos ? 0xFF0369A1 : abc ? 0xFF114363
+                        : brace ? 0xFF183D46 : 0xFF1B2533);
+                canvas.drawRoundRect(tmpRect, 6f * dp, 6f * dp, pillPaint);
+                if (!abc && !space) {
+                    subTextPaint.setTextSize(9f * dp);
+                    subTextPaint.setColor(0xFFA8BBD1);
+                    canvas.drawText(symbolKeys[pos].label, tmpRect.left + 6.5f * dp,
+                            tmpRect.top + 10f * dp, subTextPaint);
+                }
+                textPaint.setTextSize(Math.min((abc ? 12 : 18) * dp, kw * (abc ? .32f : .52f)));
+                textPaint.setColor(brace ? 0xFF83F3DB : 0xFFF8FAFC);
+                String label = abc ? "ABC" : space ? "␣" : String.valueOf(glyph);
+                canvas.drawText(label, tmpRect.centerX(), tmpRect.centerY() + (abc ? 4 : 8) * dp, textPaint);
+            }
+        }
+    }
+
+    private int symbolAt(float x, float y, int width, int height) {
+        float bar = TAB_HEIGHT * dp;
+        if (y < bar) return TAB_BASE + Math.min(SymbolPalette.TABS.length - 1,
+                (int) (x * SymbolPalette.TABS.length / width));
+        return SymbolPalette.cell((int) ((y - bar) * 3 / (height - bar)), (int) (x * 10 / width));
     }
 
     private String ellipsize(String s, int max) {
@@ -674,7 +723,8 @@ public final class HudCandidateView extends View {
 
     private void cancelContact() {
         handler.removeCallbacks(symLongPressRunnable);
-        boolean redraw = pressedDigitCol >= 0 || pressedWords != null;
+        boolean redraw = pressedDigitCol >= 0 || pressedWords != null || pressedSymbol >= 0;
+        pressedSymbol = -1;
         pressedWords = null;
         pressedWord = null;
         pressedDigitCol = -1;
@@ -700,6 +750,13 @@ public final class HudCandidateView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        // With no daemon, LineageOS routes the keyboard sensor as a second
+        // touchscreen. Only the real display should operate the IME ribbon.
+        android.view.InputDevice source = event.getDevice();
+        if (source != null && "touch_kbd".equals(source.getName())) {
+            cancelContact();
+            return true;
+        }
         float x = event.getX(), y = event.getY();
         int w = Math.max(1, getWidth());
         int contentH = Math.max(1, getHeight() - bottomSystemDockPx());
@@ -723,7 +780,10 @@ public final class HudCandidateView extends View {
             contactActive = true;
             downX = x;
             downY = y;
-            if (digit) {
+            if (symbolsMode) {
+                pressedSymbol = symbolAt(x, y, w, contentH);
+                invalidate();
+            } else if (digit) {
                 pressedDigitCol = column;
                 invalidate();
             } else if (!symbolsMode && x >= w - sideW) {
@@ -740,7 +800,8 @@ public final class HudCandidateView extends View {
 
         // A slide across the boundary, a second pointer or a cancelled Android
         // navigation gesture must never turn into a different button on UP.
-        if (digit != (pressedDigitCol >= 0)
+        if ((symbolsMode && symbolAt(x, y, w, contentH) != pressedSymbol)
+                || digit != (pressedDigitCol >= 0)
                 || (digit && (column != pressedDigitCol || Math.abs(x - downX) > touchSlop
                     || Math.abs(y - downY) > touchSlop))
                 || (!digit && (Math.abs(x - downX) > 2 * touchSlop || Math.abs(y - downY) > 2 * touchSlop))) {
@@ -753,6 +814,8 @@ public final class HudCandidateView extends View {
         int heldColumn = pressedAlternate;
         boolean toggle = symBtnDown && !symLongFired;
         boolean symbolButton = symBtnDown || symLongFired;
+        int picked = pressedSymbol;
+        boolean heldShift = event.getEventTime() - event.getDownTime() >= SHIFT_HOLD_MS;
         cancelContact();
         if (digit) {
             boolean held = digitBarMode == Prefs.DIGIT_BAR_TACTILE
@@ -767,18 +830,20 @@ public final class HudCandidateView extends View {
         if (!symbolsMode && x >= w - sideW) return true;
 
         if (symbolsMode) {
-            int row = (y < contentH * 0.5f) ? 0 : 1;
-            String[] arr = (row == 0) ? SYM_ROW_1 : (accentsPage ? SYM_ROW_2_ACCENT : SYM_ROW_2_PUNCT);
-            int idx = Math.min(arr.length - 1, Math.max(0, (int) ((x / w) * arr.length)));
-            String picked = arr[idx];
-            if ("ABC".equals(picked)) listener.onToggleSymbols();
-            else if ("éàç".equals(picked) || "?!#".equals(picked)) { accentsPage = !accentsPage; invalidate(); }
-            else listener.onInsertSymbol(picked);
+            if (picked >= TAB_BASE) setSymbolPage(picked - TAB_BASE);
+            else if (picked == SymbolPalette.ABC) listener.onToggleSymbols();
+            else if (picked == SymbolPalette.SHIFT) {
+                if (heldShift) listener.onHoldShift(); else listener.onToggleShift();
+            } else if (picked == SymbolPalette.SPACE) listener.onInsertSymbol(" ");
+            else if (picked >= 0) listener.onInsertSymbol(String.valueOf(
+                    SymbolPalette.symbol(symbolPage, picked, shiftState != SHIFT_OFF)));
             return true;
         }
 
         if (x <= sideW) {
-            listener.onToggleShift();
+            if (downX <= sideW) {
+                if (heldShift) listener.onHoldShift(); else listener.onToggleShift();
+            }
         } else if (cjkSwitchVisible && x >= w - sideW - scriptW) {
             listener.onCycleInputScript();
         } else {

@@ -111,7 +111,7 @@ public final class IpcClient {
     public int getProfile() { return profile; }
     public boolean getDaemonSwapYz() { return connected && swapYz; }
 
-    public void sendImeState(boolean active, boolean glideEnabled, boolean sensitive) {
+    public synchronized void sendImeState(boolean active, boolean glideEnabled, boolean sensitive) {
         String cmd = "IME " + (active ? 1 : 0) + " " + (glideEnabled ? 1 : 0) + " " + (sensitive ? 1 : 0) + "\n";
         lastImeCmd = cmd;
         if (connected) txQueue.offer(cmd);
@@ -241,12 +241,17 @@ public final class IpcClient {
 
                 sock.setSoTimeout(0);
 
-                txQueue.clear();
-                txQueue.offer("F_TRACK 1\n");
-                if (lastCfgCmd != null) txQueue.offer(lastCfgCmd);
-                if (lastProfileCmd != null) txQueue.offer(lastProfileCmd);
-                if (lastOverrideCmd != null) txQueue.offer(lastOverrideCmd);
-                if (lastImeCmd != null) txQueue.offer(lastImeCmd);
+                // Serialize the initial state with editor changes. A focus event
+                // arriving as we reconnect must reach this writer exactly in order.
+                synchronized (this) {
+                    txQueue.clear();
+                    txQueue.offer("F_TRACK 1\n");
+                    if (lastImeCmd != null) txQueue.offer(lastImeCmd);
+                    if (lastCfgCmd != null) txQueue.offer(lastCfgCmd);
+                    if (lastProfileCmd != null) txQueue.offer(lastProfileCmd);
+                    if (lastOverrideCmd != null) txQueue.offer(lastOverrideCmd);
+                    connected = true;
+                }
 
                 writer = new Thread(() -> {
                     try {
@@ -261,7 +266,6 @@ public final class IpcClient {
                 writer.setDaemon(true);
                 writer.start();
 
-                connected = true;
                 notifyConnected(true);
 
                 String line;

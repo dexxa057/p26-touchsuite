@@ -84,16 +84,22 @@ public class Run extends Instrumentation {
             String mode=params.getString("mode","smoke");
             String ime=Settings.Secure.getString(ctx.getContentResolver(),Settings.Secure.DEFAULT_INPUT_METHOD);
             if(ime==null||!ime.startsWith("com.zinwa.p26touch/"))throw new IllegalStateException("Inactive P26 IME");
+            boolean chatRaw=mode.equals("chat-direct");
+            String keyboard=chatRaw?"P26-keyboard":"p26-virtual-kbd";
             for(int id:InputDevice.getDeviceIds()){
                 InputDevice d=InputDevice.getDevice(id);
-                if(d!=null&&"p26-virtual-kbd".equals(d.getName())) device=id;
+                if(d!=null&&keyboard.equals(d.getName())) device=id;
             }
             if(device<0)throw new IllegalStateException("No P26 keyboard");
             log("RUN "+mode+" IME="+ime+" device="+device+" delay="+delay);
             f=(Field)startActivitySync(new Intent(ctx,Field.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS));
             SystemClock.sleep(1200);
             int normal=InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES;
-            if(mode.equals("contacts") || mode.equals("observe")) {
+            if(chatRaw || mode.equals("chat")){
+                new ChatTrials(this,chatRaw).execute();
+            } else if(mode.equals("symbols")) {
+                new ContactTrials(this,false).symbols();
+            } else if(mode.equals("contacts") || mode.equals("observe")) {
                 new ContactTrials(this,mode.equals("observe")).execute();
             } else if(mode.equals("actions")){
                 for (int action : new int[]{EditorInfo.IME_ACTION_SEND, EditorInfo.IME_ACTION_SEARCH}) {

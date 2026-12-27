@@ -333,3 +333,31 @@ python3 tests/gate374.py "$OUT" --compare --generation --context --learning --se
 ```
 
 Le test de génération doit constater de nouvelles formes correctes à l’écran. Un appel de calcul seul ne suffit pas. Le nombre de nouvelles réponses correctes dans les douze est rapproché du nombre de gains du test apparié. Les formes hors vocabulaire et le résultat d’une projection systématique sont des mesures de diagnostic sur ordinateur. Le clavier utilise le déclenchement sélectif du modèle testé sur Android.
+
+## Appuis longs, verrouillage des majuscules et caractères spéciaux
+
+Sur ordinateur, `python3 tests/symbols.py` vérifie la limite entre 349 et 350 ms, la répétition, les annulations, les champs sensibles et les cas où le curseur ou le clavier change. Les 26 lettres sont rejouées sur trois dispositions avec et sans inversion Y/Z, puis les huit pages de symboles sont vérifiées position par position.
+
+Sur le P26, activer le français et QWERTZ et installer l’éditeur temporaire selon le début de ce guide. Le test démarre avec la barre normale et utilise les dimensions du clavier Android sur l’écran carré.
+
+```bash
+adb -s "$SERIAL" shell am instrument -w -r -e mode symbols -e delay 35 local.p26.validation/.Run
+```
+
+Le résultat attendu est `SYMBOL_TRIALS_OK 22` suivi du code `-1`. Les contrôles comparent le texte du champ après chaque séquence, dont `XaA`, les deux méthodes de verrouillage, les accolades sur T et Z et à l’écran, les huit onglets et le retour aux lettres. Le mode facultatif `-e samples 1` ajoute au journal les images PNG de la barre de saisie et de la palette en base64, limitées à la zone du clavier. Pour finir, retirer le paquet temporaire avec `adb -s "$SERIAL" uninstall local.p26.validation`.
+
+## Défilement dans une conversation pendant la frappe
+
+Le scénario utilise un historique fictif dans une application de test locale. Il n’ouvre aucun client de messagerie. Le test exige la disposition QWERTZ et le français. Compiler avec le NDK 28 en ajoutant `--chat` au script de construction de cette page.
+
+```bash
+out="$(mktemp -d)"
+bash tests/device/build.sh "$out" --chat
+adb -s "$SERIAL" install -t --no-incremental "$out/validation.apk"
+adb -s "$SERIAL" shell am instrument -w -r -e mode chat -e delay 118 local.p26.validation/.Run
+```
+
+- Le mode `chat-direct` utilise le périphérique physique et envoie un mouvement directement à la liste locale. Celle-ci masque le clavier lorsqu’elle défile, ce qui reproduit le comportement de la messagerie. Ce témoin attend donc une liste déplacée et un clavier masqué.
+- Le mode `chat` exige le clavier virtuel du service. Le [rejeu natif](chat_replay.cpp) exécute la logique de production sur des coordonnées synthétiques. Un tube privé recueille les événements de souris et d’écran que le service aurait émis. Le mouvement doit produire des événements en navigation et aucun pendant la saisie, lors de la perte de focus ou d’une déconnexion. La saisie dans le [champ de discussion](ChatTrials.java) doit rester visible et la liste immobile. Un glissement volontaire sur la liste doit encore la faire défiler.
+
+Le test ne réinjecte rien dans le pilote physique. Le champ et le filtre sont testés séparément. Vérifier `CHAT_OK` et le code final `-1`. Retirer ensuite le paquet temporaire avec `adb -s "$SERIAL" uninstall local.p26.validation`.

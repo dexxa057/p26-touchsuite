@@ -1,5 +1,5 @@
 // p26_touchd.cpp — Low-level capacitive keyboard & touchpad daemon for Zinwa P26 (LineageOS 24)
-// Version: 3.7.4
+// Version: 3.7.7
 // Hardware:
 //   - Capacitive 2D 5-finger grid: "touch_kbd" (synaptics_dsx_kbd, 3232x906 @ ~112 Hz)
 //   - Mechanical 29-key matrix:    "P26-keyboard" (aw95016-key)
@@ -37,7 +37,7 @@
 
 namespace {
 
-constexpr const char* DAEMON_VERSION = "3.7.4";
+constexpr const char* DAEMON_VERSION = "3.7.7";
 constexpr int IPC_PORT = 26026;
 constexpr int64_t SPACE_CURSOR_HOLD_US = 265000LL;
 constexpr int64_t SPACE_EARLY_SLIDE_US = 175000LL;
@@ -314,6 +314,8 @@ public:
     bool side_kpd_grabbed = false;
 
     int64_t last_mech_key_us = 0;
+    int64_t navigation_resume_us = 0;
+    bool wait_for_pad_release = false;
     int held_speedkey_code = 0;
     bool speedkey_hold_fired = false;
 
@@ -868,6 +870,18 @@ public:
         gesture = TG_NONE;
     }
 
+    // A held thumb is never the start of a new scroll. Preserve this across
+    // focus changes even if the same contact outlives the typing lockout.
+    void discard_pad_contact() {
+        wait_for_pad_release = count_active_slots(nullptr, nullptr) > 0;
+        cancel_active_ime_gesture();
+        stop_wheel_and_touches();
+        flick_valid = false;
+        space_touch_valid = false;
+        primary_slot = -1;
+        stroke_buf.clear();
+    }
+
     void sync_cursor_slots() {
         for (int i = 0; i < MAX_SLOTS; ++i) {
             prev_slot_tracked[i] = slots[i].active;
@@ -944,6 +958,8 @@ public:
             phys_keys_down = std::max(0, phys_keys_down - 1);
         }
         last_mech_key_us = t;
+        if (!ime_active && val == 1 && !side_mod_held && prev_active_count > 0)
+            discard_pad_contact();
         flick_valid = false;
         stop_wheel_and_touches();
 
@@ -1215,6 +1231,16 @@ public:
             if (active_cnt == 0 && prev_active_count > 0) {
                 broadcast("VIZ 0 0 0 0 0\n", true);
             }
+        }
+
+        if (!wait_for_pad_release && active_cnt > 0 && !ime_active && !side_mod_held &&
+                (t < navigation_resume_us || in_typing_lockout(t))) {
+            discard_pad_contact();
+        }
+        if (wait_for_pad_release) {
+            if (active_cnt == 0) wait_for_pad_release = false;
+            prev_active_count = active_cnt;
+            return;
         }
 
         // --- Priority 0: Active Hold-SPACE 2D Cursor Trackpad (1-thumb & 2-thumb) ---
@@ -1964,8 +1990,10 @@ public:
                 end_space_cursor_mode();
             }
             if (next_active != ime_active) {
-                cancel_active_ime_gesture();
-                stop_wheel_and_touches();
+                discard_pad_contact();
+                // A chat composer may close and reopen its InputConnection.
+                // Only delay navigation, never an editor's next Swipe.
+                navigation_resume_us = next_active ? 0 : now_us() + lockout_ms * 1000LL;
             }
             if (next_active) {
                 stop_wheel_and_touches();
@@ -2057,8 +2085,7 @@ public:
         if (!any_auth) {
             space_pending = false;
             end_space_cursor_mode();
-            cancel_active_ime_gesture();
-            stop_wheel_and_touches();
+            discard_pad_contact();
             ime_sensitive = false;
             enter_fn_held = false;
             enter_fn_used = false;

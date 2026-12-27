@@ -9,10 +9,11 @@
     <string name="tile_pending_fmt">En espera (%1$s)</string>
     <string name="key_space">ESPACIO</string>
     <string name="dashboard_subtitle">Edición BlackBerry Passport • 9 Idiomas y Seguridad IPC</string>
-    <string name="badge_connected_fmt">● p26-touchd v3.7.4 (%1$d×%2$d) • %3$s • %4$s%5$s</string>
+    <string name="badge_connected_fmt">● p26-touchd (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• Contexto: ON</string>
-    <string name="badge_waiting">○ Daemon p26-touchd v3.7.4 en espera — inicio auto Root/Shizuku o deploy_adb.sh</string>
-    <string name="test_box_hint">Zona prueba: 2 pulgares, Swipe, Mantén Espacio=Cursor, ⌫← borrar o ↵+Q..P…</string>
+    <string name="badge_waiting">○ Servicio táctil desconectado. La página puede desplazarse al escribir. Tras reiniciar, ejecuta restore_touch.command por USB o usa un iniciador autorizado con root o Shizuku.</string>
+    <string name="touch_offline_notice">Servicio táctil desconectado. La página puede desplazarse al escribir.</string>
+    <string name="test_box_hint">Mantén a → A o ⇧ → ⇪ · Símbolos ?!# → { }</string>
     <string name="btn_my_words">📖 Mis Palabras</string>
     <string name="btn_speedkeys">⚡ SpeedKeys</string>
     <string name="btn_app_profiles">📱 Perfiles App</string>

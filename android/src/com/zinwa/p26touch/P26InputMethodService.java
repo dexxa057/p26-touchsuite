@@ -117,7 +117,10 @@ public final class P26InputMethodService extends InputMethodService
 
     private int expectedSelEnd = -1;
     private long lastSpaceKeyUpMs = 0;
-    private int longPressCapitalizedKeyCode = -1;
+    private static final long CAPITAL_HOLD_MS = 350;
+    private int heldLetterId = -1, heldLetterEnd, heldDevice;
+    private long heldLetterTime, lastShiftTapAt;
+    private char heldLetter;
     private boolean lastInsertWasAutoGlide = false;
     private String lastAutoCorrectedRaw = null;
     private String lastAutoCorrectedCommitted = null;
@@ -207,6 +210,7 @@ public final class P26InputMethodService extends InputMethodService
 
     @Override
     public void onDestroy() {
+        clipHandler.removeCallbacks(checkTouchService);
         invalidateStroke();
         previews.shutdownNow();
         P26InputMethodService cur = activeServiceRef.get();
@@ -250,10 +254,49 @@ public final class P26InputMethodService extends InputMethodService
         refreshImeWindowChrome();
     }
 
+    private boolean offlineNoticeShown;
+    private final Runnable checkTouchService = () -> {
+        if (offlineNoticeShown || !editorActive || isSensitiveField || !isInputViewShown()
+                || !Prefs.isUserUnlocked(this) || IpcClient.get().isConnected()) return;
+        android.hardware.input.InputManager inputs =
+                getSystemService(android.hardware.input.InputManager.class);
+        if (inputs == null) return;
+        for (int id : inputs.getInputDeviceIds()) {
+            android.view.InputDevice device = inputs.getInputDevice(id);
+            if (device != null && "touch_kbd".equals(device.getName())
+                    && device.supportsSource(android.view.InputDevice.SOURCE_TOUCHSCREEN)) {
+                offlineNoticeShown = true;
+                android.widget.Toast.makeText(this, R.string.touch_offline_notice,
+                        android.widget.Toast.LENGTH_LONG).show();
+                return;
+            }
+        }
+    };
+
+    private void updateTouchNotice(boolean connected) {
+        clipHandler.removeCallbacks(checkTouchService);
+        if (connected) offlineNoticeShown = false;
+        else if (!offlineNoticeShown && isInputViewShown())
+            clipHandler.postDelayed(checkTouchService, 3000);
+    }
+
+    @Override
+    public void onConnected(boolean connected, int w, int h, int mode, int profile, boolean swap) {
+        updateTouchNotice(connected);
+    }
+
     @Override
     public void onWindowShown() {
         super.onWindowShown();
         refreshImeWindowChrome();
+        updateTouchNotice(IpcClient.get().isConnected());
+    }
+
+    @Override
+    public void onWindowHidden() {
+        heldLetterId = -1;
+        clipHandler.removeCallbacks(checkTouchService);
+        super.onWindowHidden();
     }
 
     @Override
@@ -455,7 +498,8 @@ public final class P26InputMethodService extends InputMethodService
         lastSpaceKeyUpMs = 0;
         invalidateStroke();
         lastInsertWasAutoGlide = false;
-        longPressCapitalizedKeyCode = -1;
+        heldLetterId = -1;
+        lastShiftTapAt = 0;
 
         if (attribute != null && attribute.initialSelStart >= 0
                 && attribute.initialSelStart == attribute.initialSelEnd) {
@@ -485,6 +529,7 @@ public final class P26InputMethodService extends InputMethodService
                 hudView.setCandidates(Collections.emptyList());
             } else if (isNumericOnly) {
                 hudView.setSymbolsMode(true);
+                hudView.setSymbolPage(SymbolPalette.NUMBERS);
                 hudView.clearClipboardChip();
                 hudView.setCandidates(Collections.emptyList());
             } else {
@@ -505,6 +550,10 @@ public final class P26InputMethodService extends InputMethodService
         if (editorActive) {
             if (hudView != null) {
                 hudView.applyUiPrefs(Prefs.getDigitBarMode(this), Prefs.getHideSysImeBar(this));
+                if (isNumericOnly && !hudView.isSymbolsMode()) {
+                    hudView.setSymbolsMode(true);
+                    hudView.setSymbolPage(SymbolPalette.NUMBERS);
+                }
             }
             showWindow(true);
             refreshImeWindowChrome();
@@ -525,6 +574,7 @@ public final class P26InputMethodService extends InputMethodService
 
     @Override
     public void onFinishInput() {
+        heldLetterId = -1;
         if (hudView != null) hudView.resetContact();
         cancelFlick();
         editorActive = false;
@@ -564,6 +614,7 @@ public final class P26InputMethodService extends InputMethodService
         boolean hasRange = (newSelStart != newSelEnd);
         boolean unexpectedMove = (expectedSelEnd >= 0 && newSelStart != expectedSelEnd);
         if (hasRange || unexpectedMove || newSelStart == 0) {
+            heldLetterId = -1;
             if(glideCount>0)onGlideCancel();
             cancelFlick();
             confirmableTrace=false;
@@ -731,8 +782,44 @@ public final class P26InputMethodService extends InputMethodService
 
     // --- Physical Mechanical Key Handling ---
 
+    private static int letterId(int keyCode, KeyEvent event) {
+        return event.getScanCode() != 0 ? event.getScanCode() : 0x10000 + keyCode;
+    }
+
+    private char capital(char c) {
+        return c == 'i' && Prefs.getEnabledLangsMask(this) == Prefs.LANG_TR
+                ? 'İ' : Character.toUpperCase(c);
+    }
+
+    // Both the Android repeat and a release without repeats can finish a hold.
+    // Only the most recent, still unedited letter belongs to this key.
+    private boolean finishLetterHold(int keyCode, KeyEvent event) {
+        if (heldLetterId != letterId(keyCode, event) || event.getDeviceId() != heldDevice
+                || event.getDownTime() != heldLetterTime) return false;
+        long duration = event.getEventTime() - heldLetterTime;
+        if (duration < CAPITAL_HOLD_MS && event.getRepeatCount() > 0) return true;
+        heldLetterId = -1;
+        if (duration < CAPITAL_HOLD_MS || event.isCanceled() || !editorActive || isSensitiveField
+                || heldLetterEnd != expectedSelEnd || (hudView != null && hudView.isSymbolsMode())) return true;
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return true;
+        char upper = capital(heldLetter);
+        Edit edit = new Edit(String.valueOf(heldLetter), String.valueOf(upper), null, "", false, null);
+        if (applyEdit(ic, edit, "", false)) {
+            int last = currentWord.length() - 1;
+            if (last >= 0 && currentWord.charAt(last) == heldLetter) currentWord.setCharAt(last, upper);
+            hapticTick(18);
+            refreshPredictions();
+        }
+        return true;
+    }
+
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (event.getRepeatCount() == 0) {
+            heldLetterId = -1;
+            lastShiftTapAt = 0;
+        }
         if(glideCount>0)onGlideCancel();
         cancelFlick();
         if (!editorActive) return super.onKeyDown(keyCode, event);
@@ -807,43 +894,18 @@ public final class P26InputMethodService extends InputMethodService
             }
         }
 
-        // 1. BB10 Long-Press on physical letter -> capitalize previous lowercase letter (disabled in sensitive fields)
-        if (!isSensitiveField && event.getRepeatCount() == 1 && mappedLetter != 0) {
-            if (hudView == null || !hudView.isSymbolsMode()) {
-                CharSequence before = ic.getTextBeforeCursor(1, 0);
-                if (before != null && before.length() == 1 && Character.isLowerCase(before.charAt(0))) {
-                    char upper = Character.toUpperCase(before.charAt(0));
-                    ic.beginBatchEdit();
-                    deleteBeforeCursorTracked(ic, 1);
-                    commitTextTracked(ic, String.valueOf(upper));
-                    ic.endBatchEdit();
-                    if (predictionsAllowed && currentWord.length() > 0) {
-                        currentWord.setCharAt(currentWord.length() - 1, upper);
-                    }
-                    longPressCapitalizedKeyCode = event.getScanCode() != 0 ? event.getScanCode() : keyCode;
-                    hapticTick(18);
-                    refreshPredictions();
-                    return true;
-                }
-            }
-        }
-        int lpId = event.getScanCode() != 0 ? event.getScanCode() : keyCode;
-        if (event.getRepeatCount() > 1 && lpId == longPressCapitalizedKeyCode) {
-            return true;
-        }
-        // Never allow held letter repeats to leak through to Android's fallback .kcm layout!
         if (mappedLetter != 0 && event.getRepeatCount() >= 1) {
+            finishLetterHold(keyCode, event);
             return true;
         }
 
-        // 2. Swipe-Down Symbols Mode -> physical keys type 1..0 and punctuation according to active layout
+        // The displayed page and the physical keys always use the same positions.
         if (hudView != null && hudView.isSymbolsMode() && event.getRepeatCount() == 0 && mappedLetter != 0) {
-            char sym = PassportLayout.symForKeyEvent(event, layoutId, daemonSwapYz);
-            if (sym != 0) {
-                commitPunctuationWithOptionalAutoCorrect(ic, String.valueOf(sym));
-                refreshPredictions();
-                return true;
-            }
+            int pos = SymbolPalette.position(event.getScanCode(), keyCode, layoutId, daemonSwapYz);
+            char sym = SymbolPalette.symbol(hudView.getSymbolPage(), pos,
+                    hudView.getShiftState() != HudCandidateView.SHIFT_OFF || event.isShiftPressed());
+            if (sym != 0) onInsertSymbol(String.valueOf(sym));
+            return true;
         }
 
         // 3. Normal physical letter tracking via unified 29-position table
@@ -857,7 +919,7 @@ public final class P26InputMethodService extends InputMethodService
             char c = mappedLetter;
             int shift = (hudView != null) ? hudView.getShiftState() : HudCandidateView.SHIFT_OFF;
             if (shift != HudCandidateView.SHIFT_OFF || event.isShiftPressed()) {
-                c = Character.toUpperCase(c);
+                c = capital(c);
                 if (shift == HudCandidateView.SHIFT_ONCE && hudView != null) {
                     hudView.setShiftState(HudCandidateView.SHIFT_OFF);
                     IpcClient.get().sendShift(false);
@@ -868,6 +930,14 @@ public final class P26InputMethodService extends InputMethodService
                 lastInsertWasAutoGlide = false;
             }
             commitTextTracked(ic, String.valueOf(c));
+            if (!isSensitiveField && activeScript == CjkEngine.SCRIPT_LATIN
+                    && Character.isLowerCase(c) && expectedSelEnd > 0) {
+                heldLetterId = letterId(keyCode, event);
+                heldLetter = c;
+                heldLetterEnd = expectedSelEnd;
+                heldLetterTime = event.getDownTime();
+                heldDevice = event.getDeviceId();
+            }
             if (predictionsAllowed && !isSensitiveField) {
                 currentWord.append(c);
             } else {
@@ -1035,11 +1105,7 @@ public final class P26InputMethodService extends InputMethodService
             consumedEnter = false;
             return true;
         }
-        int lpId = event.getScanCode() != 0 ? event.getScanCode() : keyCode;
-        if (lpId == longPressCapitalizedKeyCode) {
-            longPressCapitalizedKeyCode = -1;
-            return true;
-        }
+        if (finishLetterHold(keyCode, event)) return true;
         return super.onKeyUp(keyCode, event);
     }
 
@@ -1791,7 +1857,10 @@ public final class P26InputMethodService extends InputMethodService
     @Override
     public void onToggleSymbols() {
         if (!editorActive || hudView == null) return;
+        heldLetterId = -1;
+        lastShiftTapAt = 0;
         hudView.setSymbolsMode(!hudView.isSymbolsMode());
+        if (isNumericOnly && hudView.isSymbolsMode()) hudView.setSymbolPage(SymbolPalette.NUMBERS);
         hapticTick(14);
     }
 
@@ -1990,7 +2059,25 @@ public final class P26InputMethodService extends InputMethodService
     @Override
     public void onToggleShift() {
         if (hudView == null) return;
-        int next = (hudView.getShiftState() + 1) % 3;
+        long now = SystemClock.uptimeMillis();
+        boolean twice = lastShiftTapAt != 0 && now - lastShiftTapAt <= 400;
+        boolean locked = hudView.getShiftState() == HudCandidateView.SHIFT_CAPS;
+        lastShiftTapAt = (twice || locked) ? 0 : now;
+        setManualShift(twice ? HudCandidateView.SHIFT_CAPS :
+                hudView.getShiftState() == HudCandidateView.SHIFT_OFF
+                        ? HudCandidateView.SHIFT_ONCE : HudCandidateView.SHIFT_OFF);
+    }
+
+    @Override
+    public void onHoldShift() {
+        if (hudView == null) return;
+        lastShiftTapAt = 0;
+        setManualShift(hudView.getShiftState() == HudCandidateView.SHIFT_CAPS
+                ? HudCandidateView.SHIFT_OFF : HudCandidateView.SHIFT_CAPS);
+    }
+
+    private void setManualShift(int next) {
+        heldLetterId = -1;
         hudView.setShiftState(next);
         IpcClient.get().sendShift(next != HudCandidateView.SHIFT_OFF);
         IpcClient.get().sendLed(next == HudCandidateView.SHIFT_CAPS ? 220 : 60);
@@ -2008,9 +2095,25 @@ public final class P26InputMethodService extends InputMethodService
     @Override
     public void onInsertSymbol(String sym) {
         InputConnection ic = getCurrentInputConnection();
-        if (ic == null || sym == null) return;
+        if (!editorActive || ic == null || sym == null || sym.isEmpty()) return;
+        heldLetterId = -1;
+        lastShiftTapAt = 0;
         deletedChunks.clear();
-        commitPunctuationWithOptionalAutoCorrect(ic, sym);
+        int page = hudView != null && hudView.isSymbolsMode() ? hudView.getSymbolPage() : -1;
+        if (page >= 0) hangulComposer.reset();
+        boolean letter = SymbolPalette.letters(page) && Character.isLetter(sym.charAt(0));
+        if (letter || page == SymbolPalette.CODE) {
+            clearAutoCorrectUndo();
+            if (letter && lastInsertWasAutoGlide) commitTextTracked(ic, " ");
+            commitTextTracked(ic, sym);
+            lastInsertWasAutoGlide = false;
+            if (letter && predictionsAllowed && !isSensitiveField) currentWord.append(sym);
+            else currentWord.setLength(0);
+            if (letter) consumeOneShotShift();
+        } else {
+            commitPunctuationWithOptionalAutoCorrect(ic, sym);
+        }
+        if (page >= 0 && " ".equals(sym) && !isNumericOnly) hudView.setSymbolsMode(false);
         hapticTick(8);
         refreshPredictions();
     }

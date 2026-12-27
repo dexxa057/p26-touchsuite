@@ -18,6 +18,14 @@ javac --release 11 -encoding UTF-8 -cp "$lib" -d classes *.java
 "$bt/d8" --min-api 33 --lib "$lib" --output . classes/local/p26/validation/*.class
 "$bt/aapt2" link -I "$lib" --manifest AndroidManifest.xml -A assets -o tmp.apk
 zip -q tmp.apk classes.dex
+if [[ "${2:-}" == "--chat" ]]; then
+    mkdir -p lib/arm64-v8a
+    ndk="$sdk/ndk/28.0.12674087/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+    "$ndk/aarch64-linux-android35-clang++" -std=c++20 -O2 -fPIC -shared -static-libstdc++ \
+        -fvisibility=hidden -ffunction-sections -Wl,--gc-sections,-z,max-page-size=16384 \
+        "$src/chat_replay.cpp" -o lib/arm64-v8a/libchat_replay.so
+    zip -q tmp.apk lib/arm64-v8a/libchat_replay.so
+fi
 "$bt/zipalign" -f -p 4 tmp.apk aligned.apk
 if ! test -f signing.jks; then keytool -genkeypair -keystore signing.jks -storepass testonly -keypass testonly -alias validation -keyalg RSA -keysize 2048 -validity 2 -dname CN=P26Test >/dev/null 2>&1; fi
 "$bt/apksigner" sign --ks signing.jks --ks-pass pass:testonly --out validation.apk aligned.apk

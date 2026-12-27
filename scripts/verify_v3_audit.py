@@ -235,6 +235,45 @@ int main() {{
         assert(trace.empty());
     }}
 
+    // A chat can briefly dismiss its composer while a thumb remains on the
+    // pad. A contact must not change from typing to navigation mid-stroke.
+    for (Profile profile : {{PROF_TOUCH_SCROLL, PROF_WHEEL_SCROLL, PROF_POINTER_1TO1,
+                            PROF_DPAD_TERM, PROF_DISCRETE_PAGE, PROF_MEDIA_SCRUB}}) {{
+        for (int reason=0; reason<5; ++reason) {{
+            trace.clear(); client_tx.clear();
+            P26Daemon d;
+            d.ufd_touch=2; d.ufd_mouse=3; d.ufd_kbd=1;
+            d.app_profile=profile;
+            d.handle_client_line("IME 1 1 0");
+            if(reason==0) touch(d,1380,254);
+            if(reason==3) {{
+                touch(d,1380,254);
+                d.on_client_disconnected();
+            }}
+            d.handle_client_line("IME 0 0 0");
+            if (reason==2 || reason==4) {{
+                tick+=1000000;
+                if(reason==2) touch(d,1380,254);
+                d.handle_phys_kbd_event({{EV_KEY,KEY_A,1}});
+                d.handle_phys_kbd_event({{EV_KEY,KEY_A,0}});
+                trace.clear();
+            }}
+            if(reason==1 || reason==4) touch(d,1380,254);
+            tick+=1000000; // the original lockout has expired, thumb still down
+            for(int y=272;y<=800;y+=36) touch(d,1380,y);
+            touch(d,1380,800,false);
+            d.step_inertia_120hz();
+            assert(trace.empty() && !d.vtouch_down && d.wheel_vy==0);
+            if(profile==PROF_TOUCH_SCROLL || profile==PROF_WHEEL_SCROLL) {{
+                tick+=1000000;
+                touch(d,1380,254);
+                for(int y=272;y<=660;y+=36) touch(d,1380,y);
+                touch(d,1380,660,false);
+                assert(!trace.empty()); // navigation still works on a fresh contact
+            }}
+        }}
+    }}
+
     // 4. Multi-step (6 x 75 = 450) upward Flick during lockout, after lockout, and blocked on 2 thumbs
     {{
         trace.clear(); client_tx.clear();
@@ -522,6 +561,7 @@ int main() {{
 def prepare_java(work: Path):
     os.symlink(ROOT / "android", work / "android")
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/PassportLayout.java", work / "PassportLayout.java")
+    shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/SymbolPalette.java", work / "SymbolPalette.java")
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/CjkEngine.java", work / "CjkEngine.java")
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/ContextualLanguageModel.java", work / "ContextualLanguageModel.java")
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/ContextDecision.java", work / "ContextDecision.java")
@@ -606,6 +646,14 @@ public class KeyEvent {
     public static final int KEYCODE_DPAD_UP = 19, KEYCODE_DPAD_DOWN = 20, KEYCODE_DPAD_LEFT = 21, KEYCODE_DPAD_RIGHT = 22;
     public static final int KEYCODE_A = 29, KEYCODE_Z = 54, KEYCODE_DEL = 67, KEYCODE_ENTER = 66, KEYCODE_SPACE = 62;
     private final int scan, repeat;
+    public long time = android.os.SystemClock.uptimeMillis();
+    public long downTime = time;
+    public long getDownTime() { return downTime; }
+    public boolean canceled;
+    public int device = 1;
+    public long getEventTime() { return time; }
+    public int getDeviceId() { return device; }
+    public boolean isCanceled() { return canceled; }
     public KeyEvent(int s) { this(s, 0); }
     public KeyEvent(int s, int r) { this.scan = s; this.repeat = r; }
     public KeyEvent(long downTime, long eventTime, int action, int code, int repeat, int metaState) {
@@ -817,6 +865,7 @@ class HudCandidateView {{
         void onPickPrediction(int column, String word);
         void onPasteClipboard(String fullClip);
         void onToggleShift();
+        void onHoldShift();
         void onToggleSymbols();
         void onShowImePicker();
         void onInsertSymbol(String sym);
@@ -824,13 +873,16 @@ class HudCandidateView {{
     }}
     static final int SHIFT_OFF = 0, SHIFT_ONCE = 1, SHIFT_CAPS = 2;
     boolean symbols;
+    int symbolPage;
+    void setSymbolPage(int page) {{ symbolPage = page; }}
+    int getSymbolPage() {{ return symbolPage; }}
     int shift;
     List<String> candidates = Collections.emptyList();
     String clipPrev, clipFull;
     static void notifyDigitModeChanged(Context c) {{}}
     void post(Runnable r) {{ r.run(); }}
     void setScriptState(boolean vis, int mode) {{}}
-    void setSymbolsMode(boolean b) {{ symbols = b; }}
+    void setSymbolsMode(boolean b) {{ if (symbols != b) symbolPage = SymbolPalette.MAIN; symbols = b; }}
     boolean isSymbolsMode() {{ return symbols; }}
     void applyUiPrefs(int d, boolean b) {{}}
     void clearTrail() {{}}
@@ -1659,7 +1711,7 @@ public class TestV3 {{
     run(
         [JAVAC, "--release", "11", "-encoding", "UTF-8", "-cp", ANDROID_JAR, "-d", "out",
          "Context.java", "SystemClock.java", "EditorInfo.java", "ExtractedText.java", "ExtractedTextRequest.java",
-         "KeyEvent.java", "PassportLayout.java", "CjkEngine.java", "ContextualLanguageModel.java",
+         "KeyEvent.java", "PassportLayout.java", "SymbolPalette.java", "CjkEngine.java", "ContextualLanguageModel.java",
          "GlideDecoder.java", "Polyglot.java", "ReadingIndex.java", "CompactWords.java", "Dialogue.java", "GestureTrace.java", "MotorProfile.java", "NextRanker.java", "WindowModel.java", "ShortlistRanker.java", "FinalRanker.java", "SequenceModel.java", "ModelData.java", "ContextDecision.java", "TestV3.java", "Perf.java"],
         cwd=work,
     )

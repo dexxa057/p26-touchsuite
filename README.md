@@ -4,6 +4,27 @@
 
 > 📥 **Download / Téléchargement :** Grab **`P26TouchSuite.apk`** (and optional **`P26-TouchSuite-Magisk.zip`** for root auto-boot) from the [**Latest GitHub Release**](https://github.com/dexxa057/p26-touchsuite/releases/latest).
 
+### [v3.7.7](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.7.7) · Majuscules et symboles / Capitals and symbols
+
+![Palette de symboles sur le P26 en QWERTZ / Symbol palette on the QWERTZ P26](tests/palette-v377.png)
+
+**Français**
+
+- En mode latin, un appui bref sur **A** écrit `a` en milieu de mot. Maintenez la touche au moins **350 ms** pour obtenir `A` à la première répétition ou au relâchement. En début de phrase, touchez **⇧ A** pour revenir en minuscule.
+- Touchez **⇧** une fois pour changer la casse de la prochaine lettre. Deux appuis rapides ou un appui long verrouillent les majuscules. Touchez **⇪** pour déverrouiller. Dans un mot de passe, utilisez **⇧** avant la lettre.
+- Touchez **?!#** puis le caractère à l’écran ou la touche physique indiquée dans son coin. Sur le QWERTZ du P26, **T** donne `{` et **Z** donne `}`. Sur QWERTY et AZERTY, utilisez **T** et **Y**. **ABC** revient aux lettres sans ajouter d’espace.
+- Les huit onglets donnent accès aux signes courants, chiffres, caractères de programmation, devises et maths, ponctuation typographique, deux pages de lettres accentuées et ponctuation asiatique. Dans **éàç**, **⇧** transforme aussi `é` en `É`. La page de programmation insère ses symboles sans corriger le mot précédent.
+- Le service tactile v3.7.7 évite qu’un pouce posé sur le clavier déclenche un défilement lorsque le champ de discussion perd brièvement le focus. L’application signale les déconnexions du service.
+
+**English**
+
+- In Latin mode, tap **A** for `a` mid-word or hold for **350 ms** to get `A` on repeat or release. Tap **⇧ A** to start a sentence in lowercase.
+- Tap **⇧** once to switch case for one letter. Double-tap or hold to lock capitals and tap **⇪** to unlock. In password fields, use **⇧** before the letter.
+- Tap **?!#**, then tap a symbol or press the physical letter in its corner. Use **T** and **Z** for `{}` on QWERTZ, **T** and **Y** on QWERTY or AZERTY. **ABC** returns to letters without adding a space. The code tab inserts symbols literally. Use **⇧** on the accent tabs for uppercase letters.
+- The v3.7.7 touch service prevents a resting thumb from scrolling a conversation when its text field briefly loses focus. The app warns when the service is disconnected.
+
+[Tests sur le P26 / Test results](tests/validation-v377.md) · [Service tactile par USB / USB touch service](#usb-touch)
+
 ### [v3.7.6](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.7.6) · Frappe physique / Physical typing
 
 **Français** — Un contact du pouce sur la rangée de chiffres est annulé si une touche physique intervient. La rangée est remontée au-dessus de la zone de navigation d’Android. Pour saisir un symbole, maintenir le chiffre puis relâcher. Si un espace manque, le clavier peut maintenant rétablir « je fais juste un test » à partir de « je fais juste untest ». Un retour arrière immédiat restaure la saisie.
@@ -151,6 +172,14 @@ Ensure Capacitive Touch Mode is enabled in LineageOS Settings (*Settings → Sys
   ```bash
   ./scripts/deploy_adb.sh
   ```
+
+<a id="usb-touch"></a>
+
+#### Relancer le service tactile par USB / Restart the touch service over USB
+
+**Français** — La mise à jour intégrée installe uniquement l’APK. Pour bénéficier du correctif de défilement, utilisez aussi le service tactile de la même version. En mode USB, le service s’arrête au redémarrage du téléphone. Dans les sources de la version installée, placez `P26TouchSuite.apk` et `p26-touchd` de la [v3.7.7](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.7.7) dans `dist/`. Avec ADB autorisé et TouchSuite sélectionné, lancez `bash scripts/restore_touch.command`. Le script laisse un service déjà actif en place. Pour passer d’un ancien service USB au nouveau, lancez-le après le prochain redémarrage du P26.
+
+**English** — The in-app updater installs the APK only. The scrolling fix also requires the matching touch service. A USB-started service stops when the phone reboots. In the source tree for the installed version, place the matching release files `P26TouchSuite.apk` and `p26-touchd` in `dist/`. With ADB authorized and TouchSuite selected, run `bash scripts/restore_touch.command`. This leaves a running service alone. When upgrading an older USB service, run the script after the next P26 reboot.
 
 <a id="updates"></a>
 
