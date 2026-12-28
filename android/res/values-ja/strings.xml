@@ -11,7 +11,15 @@
     <string name="dashboard_subtitle">BlackBerry Passport エディション • 9言語対応 &amp; セキュアIPC</string>
     <string name="badge_connected_fmt">● p26-touchd (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• 自動切替: ON</string>
-    <string name="badge_waiting">○ タッチサービス未接続。入力中に画面がスクロールする場合があります。 再起動後に USB 経由で restore_touch.command を実行するか、許可済みの root または Shizuku ランチャーを使用してください。</string>
+    <string name="badge_waiting">○ タッチサービス未接続。入力中に画面がスクロールする場合があります。</string>
+    <string name="shiz_open">Shizuku を開く</string>
+    <string name="shiz_authorized">許可済み · Shizuku を開く</string>
+    <string name="shiz_grant">ジェスチャー用に Shizuku を許可</string>
+    <string name="shiz_starting">Shizuku · タッチサービスを起動中…</string>
+    <string name="shiz_restart">Shizuku · 接続済み · タッチサービスを再起動</string>
+    <string name="shiz_standby">Shizuku · 許可済み · タッチサービスは起動済み</string>
+    <string name="shiz_retry">Shizuku · 再試行</string>
+    <string name="shiz_start">Shizuku · タッチサービスを起動</string>
     <string name="touch_offline_notice">タッチサービス未接続。入力中に画面がスクロールする場合があります。</string>
     <string name="test_box_hint">a 長押し → A · ⇧ 長押し → ⇪ · 記号 ?!# → { }</string>
     <string name="btn_my_words">📖 単語帳</string>

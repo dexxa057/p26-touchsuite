@@ -289,6 +289,7 @@ public final class P26InputMethodService extends InputMethodService
     public void onWindowShown() {
         super.onWindowShown();
         refreshImeWindowChrome();
+        ShizukuReconnect.schedule(this, true);
         updateTouchNotice(IpcClient.get().isConnected());
     }
 

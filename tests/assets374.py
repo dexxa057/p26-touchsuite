@@ -1,4 +1,4 @@
-"""Offline v3.7.7 distribution checks, including all mmap address ranges."""
+"""Offline v3.7.8 distribution checks, including all mmap address ranges."""
 from pathlib import Path
 from zipfile import ZipFile, ZIP_STORED, ZIP_DEFLATED
 import hashlib, math, re, struct, runpy
@@ -358,7 +358,7 @@ with ZipFile(dist/'P26TouchSuite.apk') as apk:
         assert ('Java_com_zinwa_p26touch_GlideDecoder_'+method).encode() in so
     with ZipFile(dist/'P26-TouchSuite-Magisk.zip') as mod:
         assert apk.read('assets/p26-touchd')==(dist/'p26-touchd').read_bytes()==mod.read('system/bin/p26-touchd')
-        assert b'version=v3.7.7\nversionCode=22' in mod.read('module.prop')
+        assert b'version=v3.7.8\nversionCode=23' in mod.read('module.prop')
     for line in (dist/'SHA256SUMS.txt').read_text().splitlines():
         digest,name=line.split()
         assert hashlib.sha256((dist/name).read_bytes()).hexdigest()==digest
@@ -378,10 +378,32 @@ for resource in translations:
     assert fields==reference,resource
 manifest=ET.parse(root/'android/AndroidManifest.xml').getroot()
 attr='{http://schemas.android.com/apk/res/android}'
-assert (manifest.get(attr+'versionName'),manifest.get(attr+'versionCode'))==('3.7.7','22')
+assert (manifest.get(attr+'versionName'),manifest.get(attr+'versionCode'))==('3.7.8','23')
 permissions={p.get(attr+'name') for p in manifest.findall('uses-permission')}
 assert {'android.permission.INTERNET','android.permission.REQUEST_INSTALL_PACKAGES'}<=permissions
 provider,=[p for p in manifest.findall('application/provider') if p.get(attr+'name')=='.UpdateApkProvider']
 assert provider.get(attr+'exported')=='false' and provider.get(attr+'grantUriPermissions')=='true'
 assert provider.get(attr+'authorities')=='com.zinwa.p26touch.updates'
+assert 'moe.shizuku.manager.permission.API_V23' in permissions
+assert 'android.permission.INTERACT_ACROSS_USERS_FULL' not in permissions
+assert manifest.find('application').get(attr+'name')=='.TouchApplication'
+shizuku,=[p for p in manifest.findall('application/provider') if p.get(attr+'name')=='rikka.shizuku.ShizukuProvider']
+assert shizuku.get(attr+'permission')=='android.permission.INTERACT_ACROSS_USERS_FULL'
+assert shizuku.get(attr+'authorities')=='com.zinwa.p26touch.shizuku'
+assert shizuku.get(attr+'exported')=='true' and shizuku.get(attr+'multiprocess')=='false'
+assert not any(s.get(attr+'name','').endswith('TouchStarter') for s in manifest.findall('application/service'))
+for path in translations:
+    labels=ET.parse(path.with_name('strings.xml')).getroot().findall("string")
+    assert {s.get('name') for s in labels if s.text and 'Shizuku' in s.text and s.get('name').startswith('shiz_')}=={
+        'shiz_'+k for k in ('open','authorized','grant','starting','restart','standby','retry','start')},path
+with ZipFile(dist/'P26TouchSuite.apk') as apk:
+    dex=apk.read('classes.dex')
+    for symbol in (b'Lrikka/shizuku/ShizukuProvider;',b'Lrikka/shizuku/Shizuku;',
+                   b'Lcom/zinwa/p26touch/TouchStarter;',b'Lcom/zinwa/p26touch/ShizukuControl;',
+                   b'Lcom/zinwa/p26touch/ShizukuReconnect;',b'rikka.shizuku.intent.action.REQUEST_BINDER'):
+        assert symbol in dex,symbol
+    assert b'/data/local/tmp/rish' not in dex
+    assert apk.getinfo('assets/p26-touchd').compress_type==ZIP_DEFLATED
+    assert b'RikkaW' in apk.read('assets/SHIZUKU-LICENSE.txt')
+print('Shizuku provider, binder classes, launcher and localized controls verified')
 print('Update permissions, provider and nine locales verified')

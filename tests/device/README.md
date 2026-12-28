@@ -334,6 +334,31 @@ python3 tests/gate374.py "$OUT" --compare --generation --context --learning --se
 
 Le test de génération doit constater de nouvelles formes correctes à l’écran. Un appel de calcul seul ne suffit pas. Le nombre de nouvelles réponses correctes dans les douze est rapproché du nombre de gains du test apparié. Les formes hors vocabulaire et le résultat d’une projection systématique sont des mesures de diagnostic sur ordinateur. Le clavier utilise le déclenchement sélectif du modèle testé sur Android.
 
+## Redémarrage sans USB et gestes physiques
+
+Sur ordinateur, `python3 tests/release378.py` rejoue la partie logicielle des gestes avec les deux profils de prédiction. Ce test ne mesure pas le redémarrage du service ni les contacts physiques.
+
+Avec l’éditeur temporaire installé, le clavier QWERTZ en français et le service connecté par Shizuku, vérifier que les options de chiffres, de curseur et de suppression par mot sont activées. Préparer l’essai sur le P26 avant de débrancher le câble.
+
+```bash
+adb -s "$SERIAL" shell am instrument -w -r -e mode hands-arm local.p26.validation/.Run | tee arm.log
+```
+
+Débrancher le câble, redémarrer le téléphone et le déverrouiller sur le réseau Wi-Fi de confiance. Ouvrir **P26 Gestes** sans ouvrir TouchSuite ni Shizuku. Suivre les consignes pour tracer « salut », tirer un chiffre, sélectionner une suggestion, déplacer le curseur, supprimer et rétablir un mot, saisir un chiffre avec Entrée et faire défiler hors saisie. Les boutons permettent de réessayer ou de passer une étape. Une étape passée reste à valider.
+
+Rebrancher le téléphone après l’essai et lire les résultats avant d’ouvrir les réglages. Pour distinguer un démarrage autonome d’une ouverture manuelle, relever les horaires depuis le démarrage du téléphone.
+
+```bash
+adb -s "$SERIAL" shell am instrument -w -r -e mode hands-report local.p26.validation/.Run | tee after.log
+adb -s "$SERIAL" shell 'logcat -d -b main -v monotonic -s P26Shizuku:I ShizukuProvider:D' > service.log
+adb -s "$SERIAL" shell 'logcat -d -b events -v monotonic -s am_proc_start:I wm_create_activity:I wm_restart_activity:I wm_resume_activity:I wm_on_create_called:I | grep -E "com.zinwa.p26touch|moe.shizuku.privileged.api|moe.shizuku.manager|local.p26.validation"' > events.log
+python3 tests/device/check_boot.py arm.log after.log service.log events.log
+```
+
+Vérifier que `testedBoot` est supérieur à `before`, que `usbTest=0` et que `passed=127/127`. Le masque de sept bits décrit les étapes réussies. Un état USB inconnu (`-1`) ne prouve pas l’absence du câble. Vérifier également l’origine Shizuku sur le tableau de bord. Aucun texte saisi ni tracé n’est enregistré. Retirer le paquet temporaire après la dernière série.
+
+Pour valider le démarrage autonome, `Touch starter result=0` doit précéder `readyAt` (en millisecondes), sans lancement d’activité TouchSuite ou Shizuku au préalable. Contrôler que les journaux couvrent le démarrage et que le processus tactile appartient à `shell`. Une intervention manuelle permet de valider les gestes séparément. Si le clavier démarre avant Shizuku sur Android 17, `Manager returned service binder on attempt` indique la reprise de connexion sans ouvrir TouchSuite.
+
 ## Appuis longs, verrouillage des majuscules et caractères spéciaux
 
 Sur ordinateur, `python3 tests/symbols.py` vérifie la limite entre 349 et 350 ms, la répétition, les annulations, les champs sensibles et les cas où le curseur ou le clavier change. Les 26 lettres sont rejouées sur trois dispositions avec et sans inversion Y/Z, puis les huit pages de symboles sont vérifiées position par position.

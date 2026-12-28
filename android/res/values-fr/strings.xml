@@ -11,7 +11,15 @@
     <string name="dashboard_subtitle">Édition BlackBerry Passport • 9 Langues (Latin + CJK) &amp; Sécurisée</string>
     <string name="badge_connected_fmt">● p26-touchd (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• Contexte: ON</string>
-    <string name="badge_waiting">○ Service tactile déconnecté. La page peut défiler pendant la frappe. Après un redémarrage, lancez restore_touch.command par USB ou utilisez un lanceur root ou Shizuku autorisé.</string>
+    <string name="badge_waiting">○ Service tactile déconnecté. La page peut défiler pendant la frappe.</string>
+    <string name="shiz_open">Ouvrir Shizuku</string>
+    <string name="shiz_authorized">Accès accordé · Ouvrir Shizuku</string>
+    <string name="shiz_grant">Autoriser Shizuku pour les gestes</string>
+    <string name="shiz_starting">Shizuku · Démarrage du service tactile…</string>
+    <string name="shiz_restart">Shizuku · Connecté · Relancer le service tactile</string>
+    <string name="shiz_standby">Shizuku · Autorisé · Service tactile déjà actif</string>
+    <string name="shiz_retry">Shizuku · Réessayer le démarrage</string>
+    <string name="shiz_start">Shizuku · Démarrer le service tactile</string>
     <string name="touch_offline_notice">Service tactile déconnecté. La page peut défiler pendant la frappe.</string>
     <string name="test_box_hint">Maintiens a → A ou ⇧ → ⇪ · Symboles ?!# → { }</string>
     <string name="btn_my_words">📖 Mes Mots</string>

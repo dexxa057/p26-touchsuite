@@ -6,8 +6,8 @@ DIST_DIR="$ROOT_DIR/dist"
 KEYSTORE_DIR="$ROOT_DIR/.keystore"
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/p26-touchsuite-build.XXXXXXXX")"
 trap 'rm -rf "$WORK_DIR"' EXIT
-APP_VERSION="3.7.7"
-APP_VERSION_CODE="22"
+APP_VERSION="3.7.8"
+APP_VERSION_CODE="23"
 
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home}"
 export PATH="$JAVA_HOME/bin:$PATH"
@@ -60,18 +60,20 @@ python3 "$ROOT_DIR/scripts/sections374.py" "$WORK_DIR/assets"
     -I "$ANDROID_JAR" \
     --manifest "$ROOT_DIR/android/AndroidManifest.xml" \
     -A "$WORK_DIR/assets" \
-    -0 "p26-touchd" \
     --java "$WORK_DIR/gen" \
     -o "$WORK_DIR/unsigned.apk" \
     "$WORK_DIR/res.zip"
 
+python3 "$ROOT_DIR/scripts/shizuku_deps.py" "$WORK_DIR/shizuku"
+"$BUILD_TOOLS/aidl" --lang=java -I "$ROOT_DIR/android/aidl" -o "$WORK_DIR/gen" \
+    "$ROOT_DIR/android/aidl/com/zinwa/p26touch/ITouchStarter.aidl"
 JAVA_SOURCES=()
 while IFS= read -r -d '' f; do
     JAVA_SOURCES+=("$f")
 done < <(find "$ROOT_DIR/android/src" "$WORK_DIR/gen" -name "*.java" -print0)
 
 javac --release 11 -encoding UTF-8 -Xlint:deprecation -Xlint:unchecked -Werror \
-    -cp "$ANDROID_JAR" \
+    -cp "$ANDROID_JAR:$WORK_DIR/shizuku/*" \
     -d "$WORK_DIR/classes" \
     "${JAVA_SOURCES[@]}"
 
@@ -84,7 +86,7 @@ done < <(find "$WORK_DIR/classes" -name "*.class" -print0)
     --lib "$ANDROID_JAR" \
     --min-api 33 \
     --output "$WORK_DIR/dex" \
-    "${CLASS_FILES[@]}"
+    "${CLASS_FILES[@]}" "$WORK_DIR"/shizuku/*.jar
 
 (cd "$WORK_DIR/dex" && zip -q "$WORK_DIR/unsigned.apk" classes.dex)
 # Bound the download size. ModelData opens these as read-only direct buffers.

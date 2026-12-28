@@ -11,7 +11,15 @@
     <string name="dashboard_subtitle">BlackBerry Passport Sürümü • 9 Dil ve Güvenli IPC</string>
     <string name="badge_connected_fmt">● p26-touchd (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• Bağlam: AÇIK</string>
-    <string name="badge_waiting">○ Dokunmatik hizmeti bağlı değil. Yazarken sayfa kayabilir. Yeniden başlattıktan sonra USB ile restore_touch.command çalıştırın veya yetkili bir root ya da Shizuku başlatıcısı kullanın.</string>
+    <string name="badge_waiting">○ Dokunmatik hizmeti bağlı değil. Yazarken sayfa kayabilir.</string>
+    <string name="shiz_open">Shizuku’yu aç</string>
+    <string name="shiz_authorized">İzin verildi · Shizuku’yu aç</string>
+    <string name="shiz_grant">Hareketler için Shizuku izni ver</string>
+    <string name="shiz_starting">Shizuku · Dokunma hizmeti başlatılıyor…</string>
+    <string name="shiz_restart">Shizuku · Bağlı · Dokunma hizmetini yeniden başlat</string>
+    <string name="shiz_standby">Shizuku · İzin verildi · Dokunma hizmeti etkin</string>
+    <string name="shiz_retry">Shizuku · Tekrar dene</string>
+    <string name="shiz_start">Shizuku · Dokunma hizmetini başlat</string>
     <string name="touch_offline_notice">Dokunmatik hizmeti bağlı değil. Yazarken sayfa kayabilir.</string>
     <string name="test_box_hint">a basılı → A · ⇧ basılı → ⇪ · Simgeler ?!# → { }</string>
     <string name="btn_my_words">📖 Kelimelerim</string>

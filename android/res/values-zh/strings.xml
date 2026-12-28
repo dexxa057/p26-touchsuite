@@ -11,7 +11,15 @@
     <string name="dashboard_subtitle">BlackBerry Passport 纯净版 • 9 种语言与安全通信</string>
     <string name="badge_connected_fmt">● p26-touchd (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• 上下文: 开启</string>
-    <string name="badge_waiting">○ 触控服务未连接。打字时页面可能会滚动。 重启后，请通过 USB 运行 restore_touch.command，或使用已授权的 root 或 Shizuku 启动器。</string>
+    <string name="badge_waiting">○ 触控服务未连接。打字时页面可能会滚动。</string>
+    <string name="shiz_open">打开 Shizuku</string>
+    <string name="shiz_authorized">已授权 · 打开 Shizuku</string>
+    <string name="shiz_grant">授权 Shizuku 启用手势</string>
+    <string name="shiz_starting">Shizuku · 正在启动触控服务…</string>
+    <string name="shiz_restart">Shizuku · 已连接 · 重启触控服务</string>
+    <string name="shiz_standby">Shizuku · 已授权 · 触控服务已在运行</string>
+    <string name="shiz_retry">Shizuku · 重试</string>
+    <string name="shiz_start">Shizuku · 启动触控服务</string>
     <string name="touch_offline_notice">触控服务未连接。打字时页面可能会滚动。</string>
     <string name="test_box_hint">长按 a → A · 长按 ⇧ → ⇪ · 符号 ?!# → { }</string>
     <string name="btn_my_words">📖 我的词库</string>

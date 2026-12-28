@@ -39,6 +39,7 @@ import java.util.List;
 public final class MainActivity extends Activity implements IpcClient.Listener {
     private AppUpdates updates;
     private TextView statusBadge;
+    private Button shizukuButton;
     private RadarView radarView;
     private final Button[] layoutBtns = new Button[3];
     private final Button[] langBtns = new Button[Prefs.LANG_COUNT];
@@ -141,6 +142,14 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
         badgeLp.topMargin = dpInt(8);
         root.addView(statusBadge, badgeLp);
         updateBadge(false, 3232, 906, 0, 0, Prefs.getSwapYz(this));
+        shizukuButton = actionButton("", 0xFF112B42, 0xFF24618B, v -> {
+            clearTestFocus(root);
+            ShizukuControl.click(this);
+        });
+        LinearLayout.LayoutParams shizukuLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        shizukuLp.topMargin = dpInt(6);
+        root.addView(shizukuButton, shizukuLp);
 
         // Live 29-key Capacitive Radar (3232 x 906)
         radarView = new RadarView(this);
@@ -699,6 +708,7 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
     @Override
     protected void onResume() {
         super.onResume();
+        ShizukuControl.observe(this::refreshShizuku);
         IpcClient.get().addListener(this);
         Prefs.pushToDaemon(this, true);
         updateLearnedButtonLabel();
@@ -707,10 +717,20 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
 
     @Override
     protected void onPause() {
+        ShizukuControl.observe(null);
         updates.pause();
         Prefs.pushToDaemon(this, false);
         IpcClient.get().removeListener(this);
         super.onPause();
+    }
+
+    private void refreshShizuku() {
+        boolean installed = getPackageManager().getLaunchIntentForPackage(ShizukuControl.MANAGER) != null;
+        shizukuButton.setVisibility(installed ? View.VISIBLE : View.GONE);
+        if (!installed) return;
+        int label = ShizukuControl.actionLabel();
+        shizukuButton.setText(label);
+        shizukuButton.setEnabled(!ShizukuControl.busy() && label != R.string.shiz_standby);
     }
 
     @Override

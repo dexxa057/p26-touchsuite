@@ -61,6 +61,7 @@ public final class IpcClient {
 
     private volatile Context appContext;
     private volatile boolean connected = false;
+    private volatile boolean shizukuInstance;
     private volatile int kbdW = 3232;
     private volatile int kbdH = 906;
     private volatile int confirmedOverrideMode = 0;
@@ -101,6 +102,10 @@ public final class IpcClient {
     }
 
     public boolean isConnected() { return connected; }
+    boolean fromShizuku() { return connected && shizukuInstance; }
+    boolean requestShizukuRestart() {
+        return fromShizuku() && txQueue.offer("SHIZUKU_RESTART\n");
+    }
     public int getKbdW() { return kbdW; }
     public int getKbdH() { return kbdH; }
     public int getConfirmedOverrideMode() { return confirmedOverrideMode; }
@@ -276,6 +281,7 @@ public final class IpcClient {
             } finally {
                 boolean wasConnected = connected;
                 connected = false;
+                shizukuInstance = false;
                 if (writer != null) writer.interrupt();
                 if (sock != null) {
                     try { sock.close(); } catch (Exception ignored) {}
@@ -316,6 +322,7 @@ public final class IpcClient {
                             if (desiredOverrideMode == confirmedOverrideMode) desiredOverrideMode = -1;
                             profile = Integer.parseInt(p[4]);
                             swapYz = Integer.parseInt(p[5]) != 0;
+                            shizukuInstance = p.length >= 7 && "1".equals(p[6]);
                             for (Listener l : listeners) {
                                 l.onConnected(true, kbdW, kbdH, confirmedOverrideMode, profile, swapYz);
                             }

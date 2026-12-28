@@ -11,7 +11,15 @@
     <string name="dashboard_subtitle">BlackBerry Passport Edition • 9 Sprachen &amp; Sicheres IPC</string>
     <string name="badge_connected_fmt">● p26-touchd (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• Kontext: AN</string>
-    <string name="badge_waiting">○ Touch-Dienst getrennt. Beim Tippen kann die Seite scrollen. Nach einem Neustart restore_touch.command über USB oder einen autorisierten Root- oder Shizuku-Starter verwenden.</string>
+    <string name="badge_waiting">○ Touch-Dienst getrennt. Beim Tippen kann die Seite scrollen.</string>
+    <string name="shiz_open">Shizuku öffnen</string>
+    <string name="shiz_authorized">Zugriff erlaubt · Shizuku öffnen</string>
+    <string name="shiz_grant">Shizuku für Gesten zulassen</string>
+    <string name="shiz_starting">Shizuku · Touchdienst wird gestartet…</string>
+    <string name="shiz_restart">Shizuku · Verbunden · Touchdienst neu starten</string>
+    <string name="shiz_standby">Shizuku · Erlaubt · Touchdienst bereits aktiv</string>
+    <string name="shiz_retry">Shizuku · Erneut versuchen</string>
+    <string name="shiz_start">Shizuku · Touchdienst starten</string>
     <string name="touch_offline_notice">Touch-Dienst getrennt. Beim Tippen kann die Seite scrollen.</string>
     <string name="test_box_hint">a halten → A · ⇧ halten → ⇪ · Symbole ?!# → { }</string>
     <string name="btn_my_words">📖 Meine Wörter</string>

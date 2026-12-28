@@ -82,6 +82,11 @@ public class Run extends Instrumentation {
             Context ctx=getTargetContext();
             delay=Integer.parseInt(params.getString("delay","25"));
             String mode=params.getString("mode","smoke");
+            if(mode.equals("hands-arm") || mode.equals("hands-report")){
+                out.putString("stream","HANDS "+Hands.result(ctx, mode.equals("hands-arm"))+"\n");
+                rc=Activity.RESULT_OK;
+                return;
+            }
             String ime=Settings.Secure.getString(ctx.getContentResolver(),Settings.Secure.DEFAULT_INPUT_METHOD);
             if(ime==null||!ime.startsWith("com.zinwa.p26touch/"))throw new IllegalStateException("Inactive P26 IME");
             boolean chatRaw=mode.equals("chat-direct");

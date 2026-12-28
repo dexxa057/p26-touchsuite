@@ -11,7 +11,15 @@
     <string name="dashboard_subtitle">BlackBerry Passport Edition • 9 Languages &amp; Secure IPC</string>
     <string name="badge_connected_fmt">● p26-touchd (%1$d×%2$d) • %3$s • %4$s%5$s</string>
     <string name="badge_ctx_on">• Context: ON</string>
-    <string name="badge_waiting">○ Touch service disconnected. Typing may scroll the page. After a restart, run restore_touch.command over USB or use an authorized root or Shizuku launcher.</string>
+    <string name="badge_waiting">○ Touch service disconnected. Typing may scroll the page.</string>
+    <string name="shiz_open">Open Shizuku</string>
+    <string name="shiz_authorized">Access granted · Open Shizuku</string>
+    <string name="shiz_grant">Allow Shizuku for touch gestures</string>
+    <string name="shiz_starting">Shizuku · Starting touch service…</string>
+    <string name="shiz_restart">Shizuku · Connected · Restart touch service</string>
+    <string name="shiz_standby">Shizuku · Allowed · Touch service already active</string>
+    <string name="shiz_retry">Shizuku · Retry touch service</string>
+    <string name="shiz_start">Shizuku · Start touch service</string>
     <string name="touch_offline_notice">Touch service disconnected. Typing may scroll the page.</string>
     <string name="test_box_hint">Try holding a → A or ⇧ → ⇪ · Symbols ?!# → { }</string>
     <string name="btn_my_words">📖 My Words</string>

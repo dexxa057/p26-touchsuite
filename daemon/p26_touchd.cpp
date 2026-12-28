@@ -1,5 +1,5 @@
 // p26_touchd.cpp — Low-level capacitive keyboard & touchpad daemon for Zinwa P26 (LineageOS 24)
-// Version: 3.7.7
+// Version: 3.7.8
 // Hardware:
 //   - Capacitive 2D 5-finger grid: "touch_kbd" (synaptics_dsx_kbd, 3232x906 @ ~112 Hz)
 //   - Mechanical 29-key matrix:    "P26-keyboard" (aw95016-key)
@@ -37,7 +37,7 @@
 
 namespace {
 
-constexpr const char* DAEMON_VERSION = "3.7.7";
+constexpr const char* DAEMON_VERSION = "3.7.8";
 constexpr int IPC_PORT = 26026;
 constexpr int64_t SPACE_CURSOR_HOLD_US = 265000LL;
 constexpr int64_t SPACE_EARLY_SLIDE_US = 175000LL;
@@ -265,6 +265,7 @@ public:
 
     // Mutual IPC authentication state
     int authorized_app_uid = -1;
+    bool started_by_shizuku = false;
     std::string ipc_secret_hex;
     int64_t last_secret_broadcast_us = 0;
 
@@ -459,9 +460,9 @@ public:
 
     void send_hello(int fd) {
         char buf[128];
-        int n = snprintf(buf, sizeof(buf), "HELLO %d %d %d %d %d\n",
+        int n = snprintf(buf, sizeof(buf), "HELLO %d %d %d %d %d %d\n",
                          kbd_w, kbd_h, static_cast<int>(override_mode),
-                         static_cast<int>(app_profile), swap_yz ? 1 : 0);
+                         static_cast<int>(app_profile), swap_yz ? 1 : 0, started_by_shizuku ? 1 : 0);
         if (n > 0) (void)send(fd, buf, static_cast<size_t>(n), MSG_NOSIGNAL | MSG_DONTWAIT);
     }
 
@@ -1983,6 +1984,11 @@ public:
     void handle_client_line(const std::string& line, ClientConn* client = nullptr) {
         int a = 0, b = 0, s = 0;
         if (line == "F_TRACK 1") { track_flick = true; return; }
+        // Restart only our Shizuku instance and only for an authenticated client.
+        if (line == "SHIZUKU_RESTART") {
+            if (started_by_shizuku && client && client->authenticated) g_running = 0;
+            return;
+        }
         if (sscanf(line.c_str(), "IME %d %d %d", &a, &b, &s) >= 1) {
             bool next_active = (a != 0);
             if (!next_active) {
@@ -2232,12 +2238,14 @@ void write_pid_file() {
 int main(int argc, char** argv) {
     bool daemonize = false;
     bool replace = true;
+    bool shizuku = false;
     bool init_swap_yz = true;
     int explicit_uid = -1;
 
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--daemon") == 0 || strcmp(argv[i], "-d") == 0) daemonize = true;
         else if (strcmp(argv[i], "--no-replace") == 0) replace = false;
+        else if (strcmp(argv[i], "--shizuku") == 0) { shizuku = true; replace = false; }
         else if (strcmp(argv[i], "--swap-yz") == 0) init_swap_yz = true;
         else if (strcmp(argv[i], "--no-swap-yz") == 0) init_swap_yz = false;
         else if (strcmp(argv[i], "--app-uid") == 0 && i + 1 < argc) explicit_uid = atoi(argv[++i]);
@@ -2284,6 +2292,7 @@ int main(int argc, char** argv) {
 
     P26Daemon daemon;
     daemon.swap_yz = init_swap_yz;
+    daemon.started_by_shizuku = shizuku;
     if (!daemon.discover_inputs() || !daemon.setup_uinput() || !daemon.setup_ipc_server()) {
         if (ready_pipe[1] >= 0) {
             char fail = '0';

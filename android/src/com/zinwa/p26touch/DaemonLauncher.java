@@ -7,71 +7,79 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.concurrent.TimeUnit;
 
-/**
- * Direct-Boot-safe launcher that extracts p26-touchd into Device-Protected storage
- * and starts it via Root (su) or Shizuku (rish), waiting for confirmed daemon readiness.
- */
+/** Serialize boot, binder, lifecycle and retry signals. An authenticated IPC session wins. */
 public final class DaemonLauncher {
-    private static volatile boolean starting = false;
+    private static final android.os.Handler MAIN = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static boolean starting;
+    private static boolean pending;
+    private static final java.util.List<Runnable> completions = new java.util.ArrayList<>();
 
     private DaemonLauncher() {}
 
-    public static void ensureRunningAsync(Context ctx) {
-        ensureRunningAsync(ctx, null);
-    }
+    static boolean starting() { return starting; }
 
-    public static void ensureRunningAsync(Context ctx, final Runnable onComplete) {
-        if (ctx == null) {
+    public static void ensureRunningAsync(Context ctx) { ensureRunningAsync(ctx, null); }
+
+    public static void ensureRunningAsync(Context ctx, Runnable onComplete) {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            MAIN.post(() -> ensureRunningAsync(ctx, onComplete));
+            return;
+        }
+        if (ctx == null || IpcClient.get().isConnected()) {
             if (onComplete != null) onComplete.run();
             return;
         }
-        IpcClient.get().init(ctx);
-        if (IpcClient.get().isConnected() || starting) {
-            if (onComplete != null) onComplete.run();
-            return;
-        }
-        final Context deCtx = Prefs.storageContext(ctx.getApplicationContext());
-        final int myUid = Process.myUid();
+        if (onComplete != null) completions.add(onComplete);
+        if (starting) { pending = true; return; }
+        Context app = ctx.getApplicationContext();
+        IpcClient.get().init(app);
+        boolean useShizuku = ShizukuControl.canLaunch();
+        if (!useShizuku) ShizukuReconnect.schedule(app, false);
         starting = true;
+        ShizukuControl.changed();
         Thread t = new Thread(() -> {
             try {
-                Thread.sleep(300);
+                Thread.sleep(350); // Give an already running USB or Magisk daemon time to answer.
                 if (IpcClient.get().isConnected()) return;
-                File bin = extractBundledBinary(deCtx);
-                if (bin == null) return;
-                String binPath = bin.getAbsolutePath();
-                String uidArg = " --app-uid " + myUid;
-
-                String rootCmd = "cp \"" + binPath + "\" /data/local/tmp/p26-touchd && "
-                        + "chmod 755 /data/local/tmp/p26-touchd && "
-                        + "for f in /sys/devices/platform/soc/1101a000.i2c/i2c-6/6-0020/input/input*/key_mode_enable; do echo 0 > \"$f\" 2>/dev/null; done; "
-                        + "/data/local/tmp/p26-touchd --daemon" + uidArg;
-                if (tryExec(new String[]{"su", "-c", rootCmd})) {
-                    waitForIpcReady(1500);
-                    return;
+                if (useShizuku) {
+                    if (ShizukuControl.start()) waitForIpcReady(2500);
+                } else if (hasSu()) {
+                    startWithSu(app);
                 }
-
-                String shizukuCmd = "cp \"" + binPath + "\" /data/local/tmp/p26-touchd 2>/dev/null; "
-                        + "chmod 755 /data/local/tmp/p26-touchd && /data/local/tmp/p26-touchd --daemon" + uidArg;
-                if (new File("/data/local/tmp/rish").canExecute()) {
-                    if (tryExec(new String[]{"/data/local/tmp/rish", "-c", shizukuCmd})) {
-                        waitForIpcReady(1500);
-                        return;
-                    }
-                }
-                if (tryExec(new String[]{"rish", "-c", shizukuCmd})) {
-                    waitForIpcReady(1500);
-                }
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                android.util.Log.w(ShizukuControl.TAG, "Touch service unavailable", e);
             } finally {
-                starting = false;
-                if (onComplete != null) {
-                    try { onComplete.run(); } catch (Exception ignored) {}
-                }
+                MAIN.post(() -> {
+                    starting = false;
+                    boolean again = pending && !IpcClient.get().isConnected() &&
+                            !useShizuku && ShizukuControl.canLaunch();
+                    pending = false;
+                    ShizukuControl.finished(useShizuku);
+                    if (again) { ensureRunningAsync(app); return; }
+                    for (Runnable completion : completions) completion.run();
+                    completions.clear();
+                });
             }
         }, "p26-daemon-starter");
         t.setDaemon(true);
         t.start();
+    }
+
+    private static boolean hasSu() {
+        String path = System.getenv("PATH");
+        if (path == null) return false;
+        for (String dir : path.split(":")) if (new File(dir, "su").canExecute()) return true;
+        return false;
+    }
+
+    private static void startWithSu(Context app) throws InterruptedException {
+        File bin = extractBundledBinary(Prefs.storageContext(app));
+        if (bin == null) return;
+        String rootCmd = "cp \"" + bin.getAbsolutePath() + "\" /data/local/tmp/p26-touchd && "
+                + "chmod 755 /data/local/tmp/p26-touchd && "
+                + "for f in /sys/devices/platform/soc/1101a000.i2c/i2c-6/6-0020/input/input*/key_mode_enable; do echo 0 > \"$f\" 2>/dev/null; done; "
+                + "/data/local/tmp/p26-touchd --daemon --no-replace --app-uid " + Process.myUid();
+        if (tryExec(new String[]{"su", "-c", rootCmd})) waitForIpcReady(1500);
     }
 
     private static void waitForIpcReady(long timeoutMs) throws InterruptedException {

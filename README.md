@@ -4,6 +4,22 @@
 
 > 📥 **Download / Téléchargement :** Grab **`P26TouchSuite.apk`** (and optional **`P26-TouchSuite-Magisk.zip`** for root auto-boot) from the [**Latest GitHub Release**](https://github.com/dexxa057/p26-touchsuite/releases/latest).
 
+### [v3.7.8](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.7.8) · Shizuku
+
+**Français** — Démarrez [Shizuku](https://shizuku.rikka.app/guide/setup/) en mode débogage sans fil. Ouvrez TouchSuite et touchez **Autoriser Shizuku pour les gestes**. Pour retrouver les gestes après redémarrage, choisissez l’autorisation permanente. Le voyant vert confirme la connexion au service tactile. Le bouton **Relancer le service tactile** permet de redémarrer l’instance lancée par Shizuku. Aucune application de terminal supplémentaire n’est nécessaire.
+
+Après un redémarrage, TouchSuite attend le déverrouillage et la disponibilité de Shizuku. [Shizuku 13.6](https://github.com/RikkaApps/Shizuku/releases/tag/v13.6.0) peut démarrer automatiquement sur Android 13 ou ultérieur avec un Wi-Fi de confiance. Si Shizuku ne démarre pas, ouvrez-le et lancez-le depuis le téléphone. Un service déjà lancé par USB ou Magisk garde la main jusqu’à son arrêt.
+
+**Android 17** — [Shizuku 13.6 peut afficher une liste vide](https://github.com/RikkaApps/Shizuku/issues/1988) même après une autorisation permanente. Le bouton **Accès accordé · Ouvrir Shizuku** indique que l’autorisation Android existe mais que la connexion à Shizuku est en attente. Si le clavier démarre en premier, il redemande cette connexion pendant environ deux minutes puis à l’ouverture du clavier, au maximum une fois toutes les 30 secondes. TouchSuite ne démarre pas le serveur Shizuku lui-même.
+
+**English** — Start [Shizuku](https://shizuku.rikka.app/guide/setup/) using wireless debugging. In TouchSuite, tap **Allow Shizuku for touch gestures**. Choose persistent access to restore gestures after a reboot. A green indicator confirms the connection. **Restart touch service** restarts the Shizuku instance. No separate terminal app is needed.
+
+After a reboot, TouchSuite waits for unlock and for Shizuku to be available. [Shizuku 13.6](https://github.com/RikkaApps/Shizuku/releases/tag/v13.6.0) supports automatic startup on Android 13 or later with trusted Wi-Fi. If Shizuku stays offline, start it on the phone. A running USB or Magisk service stays in place until it stops.
+
+**Android 17** — [Shizuku 13.6 can show an empty app list](https://github.com/RikkaApps/Shizuku/issues/1988) even with persistent access. **Access granted · Open Shizuku** means Android has saved the permission and the Shizuku connection is pending. If the keyboard starts first, it retries for about two minutes, then once per keyboard opening at most every 30 seconds. TouchSuite cannot start the Shizuku server itself.
+
+[Validation sur le P26, démarrage sans USB et sept gestes / P26 validation, unplugged startup and seven gestures](tests/validation-v378.md)
+
 ### [v3.7.7](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.7.7) · Majuscules et symboles / Capitals and symbols
 
 ![Palette de symboles sur le P26 en QWERTZ / Symbol palette on the QWERTZ P26](tests/palette-v377.png)
@@ -167,7 +183,7 @@ Ensure Capacitive Touch Mode is enabled in LineageOS Settings (*Settings → Sys
 3. Open **P26 TouchSuite**, enable **P26 Touch IME** as your active keyboard (with *Show virtual keyboard while physical keyboard is active* enabled), and optionally enable the **P26 TouchSuite Accessibility Service** for automatic per-app profiles and SpeedKeys.
 
 ### Option B — Without Root (ADB or Shizuku)
-- **Via Shizuku on device**: Start Shizuku, grant shell access (`rish`), and open **P26 TouchSuite** — the bundled `p26-touchd` daemon starts automatically.
+- **Shizuku on the device** — Start Shizuku in wireless debugging mode and authorize **P26 TouchSuite** using the button under the touch service indicator. The app uses the Shizuku UserService API to launch its bundled `p26-touchd`. The app requests permission only from this button. Access can be revoked in Shizuku.
 - **Via ADB from computer**:
   ```bash
   ./scripts/deploy_adb.sh
@@ -211,7 +227,11 @@ Outputs are generated in `dist/`:
 - `dist/p26-touchd`
 - `dist/SHA256SUMS.txt`
 
+The SDK-only build downloads the [Shizuku API](https://github.com/RikkaApps/Shizuku-API) libraries from Maven Central and AndroidX Annotation from Google Maven on the first build. [The dependency script](scripts/shizuku_deps.py) pins each SHA-256 digest and verifies cached files in `build/shizuku-13.1.5/` before use.
+
 ## 📄 License
+
+Shizuku API 13.1.5 and AndroidX Annotation 1.3.0 are distributed under their [respective licenses](android/assets/SHIZUKU-LICENSE.txt).
 
 The code is released under the [MIT License](LICENSE).
 

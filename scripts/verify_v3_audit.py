@@ -57,6 +57,10 @@ def build_and_run_cpp_tests(work: Path):
         "    bool any_viz_subscriber() const {",
         "    void broadcast(const char* msg, bool viz_only = false) {",
     )
+    hello_method = extract_lines_between(
+        ROOT / "daemon/p26_touchd.cpp", "    void send_hello(int fd) {", "    void init_ipc_security(",
+    ).replace("(void)send(fd, buf, static_cast<size_t>(n), MSG_NOSIGNAL | MSG_DONTWAIT)",
+              "send_raw(fd, std::string(buf, n))")
     gesture_methods = extract_lines_between(
         ROOT / "daemon/p26_touchd.cpp",
         "    void release_all_forwarded_keys() {",
@@ -100,6 +104,7 @@ struct input_event {{ int type, code, value; }};
 enum {{ {', '.join(defs)} }};
 
 std::string trace;
+int g_running = 1;
 std::map<int, std::string> client_tx;
 int64_t tick = 2000000;
 int64_t now_us() {{ return tick; }}
@@ -139,13 +144,7 @@ public:
         }}
     }}
     void send_raw(int fd, const std::string& msg) {{ client_tx[fd] += msg; }}
-    void send_hello(int fd) {{
-        char buf[128];
-        snprintf(buf, sizeof(buf), "HELLO %d %d %d %d %d\\n",
-                 kbd_w, kbd_h, static_cast<int>(override_mode),
-                 static_cast<int>(app_profile), swap_yz ? 1 : 0);
-        client_tx[fd] += buf;
-    }}
+{hello_method}
 {gesture_methods}
 {ipc_handlers}
 }};
@@ -165,6 +164,25 @@ static ClientConn make_authed_client(int fd) {{
 }}
 
 int main() {{
+    {{
+        P26Daemon d;
+        auto client = make_authed_client(9);
+        d.send_hello(9);
+        assert(client_tx[9].ends_with(" 0\\n"));
+        d.handle_client_line("SHIZUKU_RESTART", &client);
+        assert(g_running); // USB and Magisk stay in place
+        d.started_by_shizuku = true;
+        d.send_hello(9);
+        assert(client_tx[9].ends_with(" 1\\n"));
+        client.authenticated = false;
+        d.handle_client_line("SHIZUKU_RESTART", &client);
+        d.handle_client_line("SHIZUKU_RESTART");
+        assert(g_running);
+        client.authenticated = true;
+        d.handle_client_line("SHIZUKU_RESTART", &client);
+        assert(!g_running);
+        g_running = 1;
+    }}
     // 1. Stuck key test: A down -> Enter down -> A up -> Enter up
     {{
         trace.clear(); client_tx.clear();
@@ -910,7 +928,18 @@ class HudCandidateView {{
         else candidates = new ArrayList<>(l);
     }}
     void pinPhysicalWords(String[] words) {{}}
-    void setGlideCandidates(List<String> l) {{ candidates = new ArrayList<>(l); }}
+    // The production HUD places the highest scoring Swipe prediction in column 1.
+    void setGlideCandidates(List<String> l) {{
+        if (l == null || l.isEmpty()) return;
+        candidates = Arrays.asList(l.size() > 1 ? glideCase(l.get(1)) : "",
+                glideCase(l.get(0)), l.size() > 2 ? glideCase(l.get(2)) : "");
+    }}
+    private String glideCase(String word) {{
+        if (word == null || word.isEmpty()) return "";
+        if (CjkEngine.containsCjkOrHangul(word)) return word;
+        if (shift == SHIFT_CAPS) return word.toUpperCase();
+        return shift == SHIFT_ONCE ? Character.toUpperCase(word.charAt(0)) + word.substring(1) : word;
+    }}
     String getCandidateAt(int col) {{
         if (candidates.isEmpty()) return "";
         if (candidates.size() == 1) return col == 1 ? candidates.get(0) : "";
