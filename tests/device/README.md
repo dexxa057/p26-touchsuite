@@ -334,6 +334,35 @@ python3 tests/gate374.py "$OUT" --compare --generation --context --learning --se
 
 Le test de génération doit constater de nouvelles formes correctes à l’écran. Un appel de calcul seul ne suffit pas. Le nombre de nouvelles réponses correctes dans les douze est rapproché du nombre de gains du test apparié. Les formes hors vocabulaire et le résultat d’une projection systématique sont des mesures de diagnostic sur ordinateur. Le clavier utilise le déclenchement sélectif du modèle testé sur Android.
 
+## Préparation des deux générations de pilotes P26
+
+Ces contrôles visent la version 3.7.9. Le binaire de la publication 3.7.8 ne connaît pas `--check-inputs` et pourrait démarrer le service si on lui passe cette option.
+
+| Fonction | Pilotes d’origine | Pilotes en revue |
+|---|---|---|
+| Touches | `P26-keyboard` (AW95016) | `qpnp_keypad` ([matrice GPIO](https://review.lineageos.org/c/LineageOS/android_kernel_xelex_mt6789/+/523105/7)) |
+| Surface du clavier | `touch_kbd` | `touch_keypad` ([profil Android](https://review.lineageos.org/c/LineageOS/android_device_xelex_P26/+/523304/1)) |
+| Écran principal | Exclu | `touch_display` exclu |
+
+Sur ordinateur, lancer `python3 tests/drivers.py` pour la découverte des périphériques simulés et les filtres Android. Lancer `python3 scripts/verify_v3_audit.py` pour les 29 touches, les flèches et la comparaison des tracés avec et sans [pression F11](https://review.lineageos.org/c/LineageOS/android_kernel_xelex_mt6789/+/524501/1). Les tests utilisent les codes d’entrée du NDK pour les capacités matérielles et des événements synthétiques pour la saisie.
+
+Sur la future ROM d’essai, utiliser le binaire issu de cette compilation sous un nom distinct. Le diagnostic inspecte les capacités en lecture seule. Il ne lit aucune frappe, ne réserve aucun périphérique et laisse le service existant en place.
+
+```bash
+set -e
+test -n "$SERIAL"
+strings "$OUT/p26-touchd" | grep -Fx -- '--check-inputs'
+adb -s "$SERIAL" push "$OUT/p26-touchd" /data/local/tmp/p26-check-inputs
+adb -s "$SERIAL" shell 'chmod 700 /data/local/tmp/p26-check-inputs && /data/local/tmp/p26-check-inputs --check-inputs'
+```
+
+`OUT` désigne le dossier des binaires compilés. Attendre une seule matrice et un seul capteur. Le service traite chaque pilote indépendamment pour permettre une migration par étapes. Un périphérique requis absent, ambigu ou incompatible bloque la prise de contrôle. `pressure=no` est acceptable. `mode=unknown` signifie que le réglage n’a pas pu être lu. Vérifier alors le mode sur le téléphone. Un résultat positif ne démontre ni l’accès exclusif ni le fonctionnement de Shizuku.
+
+1. Sans service, vérifier le [mode directionnel](https://review.lineageos.org/c/LineageOS/android_kernel_xelex_mt6789/+/523305/7) dans une liste. Avec `mode=arrows`, le diagnostic doit refuser le démarrage. Passer en **Touch Input Mode** et recommencer le diagnostic.
+2. Avec le service de cette compilation, tester les 29 touches, Y/Z, les majuscules, Entrée, Espace, Retour arrière, la touche latérale et les gestes de la section suivante. Vérifier l’écran principal en parallèle. Aucune frappe, prédiction ou navigation ne doit être doublée.
+3. Rejouer les scénarios `ribbon`, `symbols` et `chat`, puis contrôler la veille et le réveil. Basculer temporairement en mode directionnel pendant que le service tourne. Vérifier chaque flèche une fois, puis le retour du Swipe en mode tactile.
+4. Après redémarrage, confirmer que le service Shizuku démarre et que les sept gestes physiques passent sans lancer TouchSuite à la main. Consigner séparément les résultats des deux ROM.
+
 ## Redémarrage sans USB et gestes physiques
 
 Sur ordinateur, `python3 tests/release378.py` rejoue la partie logicielle des gestes avec les deux profils de prédiction. Ce test ne mesure pas le redémarrage du service ni les contacts physiques.
@@ -358,6 +387,26 @@ python3 tests/device/check_boot.py arm.log after.log service.log events.log
 Vérifier que `testedBoot` est supérieur à `before`, que `usbTest=0` et que `passed=127/127`. Le masque de sept bits décrit les étapes réussies. Un état USB inconnu (`-1`) ne prouve pas l’absence du câble. Vérifier également l’origine Shizuku sur le tableau de bord. Aucun texte saisi ni tracé n’est enregistré. Retirer le paquet temporaire après la dernière série.
 
 Pour valider le démarrage autonome, `Touch starter result=0` doit précéder `readyAt` (en millisecondes), sans lancement d’activité TouchSuite ou Shizuku au préalable. Contrôler que les journaux couvrent le démarrage et que le processus tactile appartient à `shell`. Une intervention manuelle permet de valider les gestes séparément. Si le clavier démarre avant Shizuku sur Android 17, `Manager returned service binder on attempt` indique la reprise de connexion sans ouvrir TouchSuite.
+
+## Rangée de chiffres et bord de l’écran
+
+Sur le P26 à 416 dpi, activer le ruban tactile et masquer les boutons Android dans TouchSuite. Utiliser le clavier français QWERTZ et l’éditeur temporaire décrit en début de document. Sélectionner la disposition dans TouchSuite avant chaque essai. Le paramètre `ribbon` indique au banc les caractères attendus et ne modifie aucun réglage.
+
+| Aperçu | Valeur de `ribbon` | Appui court | Appui long |
+|---|---|---|---|
+| Gauche | `classic` (par défaut) | `1234567890` | `@#€%&-+()/` |
+| Centre | `digits` | `1234567890` | `@.-_!$*:/?` |
+| Droite | `symbols` | `@.-_!$*:/?` | `1234567890` |
+
+```bash
+RIBBON=symbols
+adb -s "$SERIAL" shell am instrument -w -r -e mode ribbon -e ribbon "$RIBBON" -e dock compact local.p26.validation/.Run
+adb -s "$SERIAL" shell am instrument -w -r -e mode contacts -e ribbon "$RIBBON" -e dock compact -e delay 35 local.p26.validation/.Run
+```
+
+Le mode `ribbon` vérifie les dix appuis courts, les dix maintiens de 550 ms, deux contacts au dernier pixel de l’écran et les appuis brefs en bas des touches. Le mode `contacts` vérifie notamment les appuis parasites pendant la frappe et les glissements annulés. Les résultats attendus sont `RIBBON_OK 23` et `CONTACTS_OK 17`. Chaque commande doit aussi retourner le code d’instrumentation `-1`.
+
+Avec `-e dock compact`, la hauteur mesurée doit être la somme des deux rangées, soit 265 pixels sur ce P26. Pour saisir le petit caractère, maintenir le doigt sur le grand caractère en haut de la touche. Un appui long tout en bas au centre reste réservé à la recherche Android. Pour tester avec les boutons Android visibles, désactiver le masquage et employer `-e dock visible`. Rétablir ensuite le réglage de départ.
 
 ## Appuis longs, verrouillage des majuscules et caractères spéciaux
 

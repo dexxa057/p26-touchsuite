@@ -30,7 +30,8 @@
     <string name="btn_touch_mode">터치 모드</string>
     <string name="sec_layout">29키 물리 키보드 배열</string>
     <string name="sec_languages">사용 언어 (복수 선택 가능 • Shift+스페이스 또는 HUD 버튼 = ABC / 拼 / 한 / あ)</string>
-    <string name="sec_digits">입력 시 Q..P 상단 1..0 숫자 바 표시 방식</string>
+    <string name="sec_digits">물리 키보드 위의 키 행</string>
+    <string name="ribbon_hint">짧게 눌러 위쪽 문자 입력 · 길게 눌러 아래쪽 문자 입력</string>
     <string name="digit_tactile">터치 숫자 바</string>
     <string name="digit_micro">미니 가이드</string>
     <string name="digit_hidden">숨김</string>

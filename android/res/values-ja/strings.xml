@@ -30,7 +30,8 @@
     <string name="btn_touch_mode">タッチ設定</string>
     <string name="sec_layout">29キー物理キーボード配列</string>
     <string name="sec_languages">有効な言語（複数選択可 • Shift+Space または HUD ボタンで ABC / 拼 / 한 / あ 切替）</string>
-    <string name="sec_digits">文字入力時の Q..P 上部 1..0 数字バー表示</string>
+    <string name="sec_digits">物理キーボード上部のキー列</string>
+    <string name="ribbon_hint">タップで上の文字、長押しで下の文字を入力</string>
     <string name="digit_tactile">タッチ数字バー</string>
     <string name="digit_micro">ミニ数字バー</string>
     <string name="digit_hidden">非表示</string>

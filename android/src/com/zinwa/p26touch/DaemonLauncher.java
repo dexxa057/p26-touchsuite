@@ -77,7 +77,9 @@ public final class DaemonLauncher {
         if (bin == null) return;
         String rootCmd = "cp \"" + bin.getAbsolutePath() + "\" /data/local/tmp/p26-touchd && "
                 + "chmod 755 /data/local/tmp/p26-touchd && "
-                + "for f in /sys/devices/platform/soc/1101a000.i2c/i2c-6/6-0020/input/input*/key_mode_enable; do echo 0 > \"$f\" 2>/dev/null; done; "
+                + "for dir in /sys/devices/platform/soc/1101a000.i2c/i2c-6/6-0020/input/input*; do "
+                + "[ -f \"$dir/key_mode_enable\" ] && [ \"$(cat \"$dir/name\")\" = touch_kbd ] "
+                + "&& echo 0 > \"$dir/key_mode_enable\"; done; "
                 + "/data/local/tmp/p26-touchd --daemon --no-replace --app-uid " + Process.myUid();
         if (tryExec(new String[]{"su", "-c", rootCmd})) waitForIpcReady(1500);
     }

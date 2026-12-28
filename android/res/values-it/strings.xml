@@ -30,7 +30,8 @@
     <string name="btn_touch_mode">Modo Touch</string>
     <string name="sec_layout">Layout fisico a 29 tasti</string>
     <string name="sec_languages">Lingue attive (Shift+Spazio o tasto HUD = ABC / 拼 / 한 / あ)</string>
-    <string name="sec_digits">Barra cifre 1..0 sopra Q..P (nei campi di testo)</string>
+    <string name="sec_digits">Barra sopra la tastiera fisica</string>
+    <string name="ribbon_hint">Tocco breve per il carattere in alto · Pressione lunga per quello in basso</string>
     <string name="digit_tactile">Barra Touch</string>
     <string name="digit_micro">Micro-Barra</string>
     <string name="digit_hidden">Nascosto</string>

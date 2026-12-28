@@ -77,7 +77,8 @@ def build_and_run_cpp_tests(work: Path):
     )
 
     all_cpp = sha_block + enums_block + scancode_and_structs + fields_and_core + viz_helper + gesture_methods + ipc_handlers
-    defs = sorted(set(re.findall(r"\b(?:KEY|EV|BTN|ABS|SYN|REL)_[A-Z0-9_]+", all_cpp)))
+    driver_tests = (ROOT / "tests/driver_events.cpp").read_text(encoding="utf-8")
+    defs = sorted(set(re.findall(r"\b(?:KEY|EV|BTN|ABS|SYN|REL|MSC)_[A-Z0-9_]+", all_cpp + driver_tests)))
 
     harness = f"""
 #include <algorithm>
@@ -95,7 +96,7 @@ constexpr int SCREEN_W = 1440;
 constexpr int SCREEN_H = 1440;
 constexpr int DEFAULT_KBD_W = 3232;
 constexpr int DEFAULT_KBD_H = 906;
-constexpr int MAX_SLOTS = 5;
+constexpr int MAX_SLOTS = 10;
 constexpr int64_t SPACE_CURSOR_HOLD_US = 265000LL;
 constexpr int64_t SPACE_EARLY_SLIDE_US = 175000LL;
 constexpr int64_t SPACE_RELEASE_GRACE_US = 90000LL;
@@ -104,6 +105,7 @@ struct input_event {{ int type, code, value; }};
 enum {{ {', '.join(defs)} }};
 
 std::string trace;
+std::vector<input_event> sent_keys;
 int g_running = 1;
 std::map<int, std::string> client_tx;
 int64_t tick = 2000000;
@@ -111,6 +113,7 @@ int64_t now_us() {{ return tick; }}
 
 void emit_ev(int, uint16_t type, uint16_t code, int32_t val) {{
     if (type == EV_KEY) {{
+        sent_keys.push_back({{type, code, val}});
         const char* name = (code == KEY_A) ? "A"
             : (code == KEY_B ? "B"
             : (code == KEY_SPACE ? "Space"
@@ -163,7 +166,9 @@ static ClientConn make_authed_client(int fd) {{
     return c;
 }}
 
+{driver_tests}
 int main() {{
+    check_drivers();
     {{
         P26Daemon d;
         auto client = make_authed_client(9);
@@ -573,6 +578,7 @@ int main() {{
     run(cmd, cwd=work)
     out = run(["./check_v3"], cwd=work)
     assert "CPP_AUDIT_TESTS_OK" in out, out
+    print("[OK] P26 events: 29 keys with MSC_SCAN, D-pad switching, invalid slots and identical Swipe with/without F11 pressure")
     print("[OK] C++ daemon tests passed (stuck keys, Mute+B, wheel lockout, flick during lockout, WDEL_END, mutual SHA-256 IPC & VIZ cutoff)")
 
 

@@ -13,13 +13,21 @@ final class ContactTrials {
     private final Run run;
     private final UiAutomation automation;
     private int width, height, imeHeight;
+    private int lettersHeight;
     private float dp;
     private int checked;
     private final boolean observe;
+    private final String tapKeys, holdKeys;
 
     ContactTrials(Run run, boolean observe) {
         this.run=run;
         this.observe=observe;
+        switch (run.params.getString("ribbon","classic")) {
+            case "classic": tapKeys="1234567890"; holdKeys="@#€%&-+()/"; break;
+            case "digits": tapKeys="1234567890"; holdKeys="@.-_!$*:/?"; break;
+            case "symbols": tapKeys="@.-_!$*:/?"; holdKeys="1234567890"; break;
+            default: throw new IllegalArgumentException("Unknown ribbon layout");
+        }
         automation=run.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
     }
 
@@ -74,7 +82,26 @@ final class ContactTrials {
         } finally { e.recycle(); }
     }
 
+    // Target the printed digit, including for holds longer than Android's 400 ms.
     private float ribbon() { return height-imeHeight+63*dp; }
+
+    private int lettersContent(int measured) {
+        int choices=Math.round(48*dp);
+        int edge=choices+Math.round(54*dp);
+        return measured==edge ? edge : choices+Math.round(30*dp);
+    }
+
+    private void checkRibbonHeight() {
+        int content=lettersContent(imeHeight);
+        int dock=imeHeight-content;
+        run.log("RIBBON height="+imeHeight+" content="+content+" dock="+dock);
+        if(dock<0 || (dock>0 && dock<Math.round(34*dp)))
+            throw new AssertionError("Unexpected bottom inset "+dock);
+        String layout=run.params.getString("dock","auto");
+        if(("compact".equals(layout) && (dock!=0 || imeHeight!=Math.round(48*dp)+Math.round(54*dp)))
+                || ("visible".equals(layout) && dock==0))
+            throw new AssertionError("Expected "+layout+" bottom controls, dock="+dock);
+    }
 
     private void contact(float y,int col,int ms,String overlap,boolean cancel) {
         contact(y,col,ms,overlap,cancel,62);
@@ -119,7 +146,9 @@ final class ContactTrials {
     private void resize(boolean symbols) {
         SystemClock.sleep(290);
         geometry();
-        if(symbols!=(imeHeight>180*dp)) throw new AssertionError("Wrong IME height "+imeHeight);
+        int expected=lettersHeight;
+        if(symbols)expected+=Math.round(159*dp)-lettersContent(lettersHeight);
+        if(imeHeight!=expected)throw new AssertionError("Wrong IME height "+imeHeight+" expected "+expected);
     }
 
     private void key(int row,int col) { tap(width*(col+.5f)/10,36+(row+.5f)*41,45); }
@@ -168,6 +197,8 @@ final class ContactTrials {
 
     void symbols() {
         reset("xa");
+        lettersHeight=imeHeight;
+        checkRibbonHeight();
         check("tap","Xa");
         sample("letters");
         holdA("release"); check("hold","XaA");
@@ -216,7 +247,7 @@ final class ContactTrials {
         reset("je fais juste un test ");
         check("clean","Je fais juste un test ");
         if(observe)return;
-        if(imeHeight<110*dp)throw new AssertionError("Missing gesture margin");
+        checkRibbonHeight();
         reset("je");
         SystemClock.sleep(310);
         contact(ribbon(),5,365," ",false);
@@ -246,14 +277,15 @@ final class ContactTrials {
         check("other-digit-and-back","");
         drag(width*.55f,height-imeHeight+23*dp);
         check("other-row-and-back","");
-        drag(width*.55f,edge);
+        // Visit the actual bottom edge and return to the same button.
+        drag(width*.55f,height-1);
         check("bottom-edge-and-back","");
         reset("");
         SystemClock.sleep(410);
         contact(ribbon(),5,80,"",false);
-        check("intentional-six","6");
+        check("intentional-tap",tapKeys.substring(5,6));
         contact(ribbon(),5,410,"",false);
-        check("intentional-hyphen","6-");
+        check("intentional-hold",tapKeys.substring(5,6)+holdKeys.charAt(5));
         reset("je fais juste untest ");
         type("<");
         check("undo","Je fais juste untest");
@@ -262,5 +294,28 @@ final class ContactTrials {
         reset("plusieurs unites ");
         check("actual-plural","Plusieurs unités ");
         run.log("CONTACTS_OK "+checked);
+    }
+
+    void ribbonTrials() {
+        reset("");
+        checkRibbonHeight();
+        sample("ribbon");
+        contact(height-1,5,85,"",false);
+        check("edge-tap","");
+        contact(height-1,5,375,"",false);
+        check("edge-hold","");
+        for(int i=0;i<10;i++) {
+            contact(ribbon(),i,85,"",false);
+            check("tap-column-"+i,tapKeys.substring(0,i+1));
+        }
+        reset("");
+        for(int i=0;i<10;i++) {
+            contact(ribbon(),i,550,"",false);
+            check("hold-column-"+i,holdKeys.substring(0,i+1));
+        }
+        reset("");
+        for(int i=0;i<10;i++)contact(height-imeHeight+lettersContent(imeHeight)-10*dp,i,75,"",false);
+        check("lower-button-taps",tapKeys);
+        run.log("RIBBON_OK "+checked);
     }
 }

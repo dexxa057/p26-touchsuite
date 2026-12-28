@@ -4,6 +4,24 @@
 
 > 📥 **Download / Téléchargement :** Grab **`P26TouchSuite.apk`** (and optional **`P26-TouchSuite-Magisk.zip`** for root auto-boot) from the [**Latest GitHub Release**](https://github.com/dexxa057/p26-touchsuite/releases/latest).
 
+### [v3.7.9](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.7.9) · Ruban tactile / Touch ribbon
+
+![Symboles en accès direct sur le P26 / One-tap symbols on P26](tests/ribbon-v379.png)
+
+**Français** — Dans TouchSuite, sélectionnez **Ruban Tactile**, puis le troisième aperçu pour saisir `@ . - _ ! $ * : / ?` d’un appui. Maintenez la touche pour saisir le chiffre indiqué en dessous. Le deuxième aperçu inverse les deux gestes. Le premier conserve la disposition d’origine, sélectionnée par défaut. Les raccourcis **Entrée + Q à P** et le glissement vers le bas donnent toujours les chiffres.
+
+**Après un redémarrage**, si les gestes restent indisponibles, vérifiez que le serveur Shizuku fonctionne. Sur le P26 testé, une tentative de démarrage automatique a échoué au retour du recovery. Touchez alors **Démarrer** dans Shizuku, dans la section du débogage sans fil. Le clavier déjà autorisé se reconnecte.
+
+Après la mise à jour, touchez **Relancer le service tactile** si vous utilisez Shizuku. Les utilisateurs USB et Magisk peuvent récupérer le service de la même version sur la page de téléchargement. Pour le Swipe, choisissez **Touch Input Mode** dans les réglages du P26.
+
+**English** — Select **Touch Ribbon** in TouchSuite, then choose the third preview to type `@ . - _ ! $ * : / ?` with a tap. Hold a key for the digit below it. The second preview reverses these actions. The first is the original layout and remains the default. **Enter + Q through P** and downward swipes still enter digits.
+
+**After a reboot**, if gestures are unavailable, check that the Shizuku server is running. On the test P26, it failed to start automatically once after leaving recovery. Tap **Start** in Shizuku under wireless debugging. An authorized keyboard reconnects when the server starts.
+
+After updating, tap **Restart touch service** if using Shizuku. USB and Magisk users can get the matching service from the release page. For Swipe, select **Touch Input Mode** in the P26 settings.
+
+[Résultats et protocole sur le P26 / P26 validation and test procedure](tests/validation-v379.md)
+
 ### [v3.7.8](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.7.8) · Shizuku
 
 **Français** — Démarrez [Shizuku](https://shizuku.rikka.app/guide/setup/) en mode débogage sans fil. Ouvrez TouchSuite et touchez **Autoriser Shizuku pour les gestes**. Pour retrouver les gestes après redémarrage, choisissez l’autorisation permanente. Le voyant vert confirme la connexion au service tactile. Le bouton **Relancer le service tactile** permet de redémarrer l’instance lancée par Shizuku. Aucune application de terminal supplémentaire n’est nécessaire.
@@ -146,7 +164,7 @@ The keyboard now waits for context before changing ambiguous words. It preserves
      - **Prise en compte du dictionnaire** de mots modernes (`texting`, `chargers`, `wallpapers`), protection du slang/tech (`idk`, `tbh`, `apk`, `adb`, `rtk`, `mdr`, `tkt`), séparation des espaces oubliés & des `V`/`B` voisins de `SPACE` (`thisis → this is`, `thevbest → the best`), complétion tolérante aux fautes (`keyvo → keyboard`), et **annulation atomique immédiate via un seul `⌫`**.
    - **Immunité 2 pouces posés** + **verrouillage anti-effleurement réglable (`360 ms`)** + coupure automatique des modes `Scroll` / `Souris` / `D-Pad` dès qu'une zone de texte est active.
 3. **Chiffres `1..0` & Gestes BlackBerry Passport** :
-   - **3 modes HUD au choix** : `Ruban Tactile 1..0` (appui court = chiffre, appui long = symbole), `Micro-Frise 1..0`, ou `Masqué` (suppression propre de la barre système `⌄` / `🌐` d'Android 15+ ; appui long sur `?!#` = sélecteur de clavier).
+   - Choisissez le **Ruban Tactile** avec chiffres ou symboles en accès direct, la **Micro-Frise** ou le mode **Masqué**. Maintenez `?!#` pour ouvrir le sélecteur de clavier Android.
    - **Pavé mécanique `Maintenir ↵ Entrée + Q..P = 1..0`** en rafale + **Glisser `↓` depuis la 1ʳᵉ ligne (`Q..P`) = Chiffres `1..0`** avec prévisualisation HUD en direct et bascule automatique en Swipe de mot dès que le doigt bifurque horizontalement (chacun avec son option On/Off).
    - **Curseur Trackpad 2D façon iPhone (`Maintenir ESPACE + glisser`, option On/Off)** : maintenez la barre `ESPACE` physique ~0,26 s pour transformer les 29 touches capacitives en trackpad de curseur 2D fluide (fonctionne aussi bien **à 1 seul pouce** en continuant de glisser sur tout le clavier qu'**à 2 pouces**, avec maintien de `Mute` ou `Shift` pour sélectionner du texte, sans jamais quitter la zone de saisie ni gêner la frappe rapide).
    - **Glisser `←` depuis `⌫` (option On/Off)** : suppression mot par mot active instantanément même juste après avoir frappé un mot, avec glissement `→` pour restaurer un mot effacé par erreur, et **`Mute + C/V/X/A/Z/Y`** = raccourcis `Ctrl`.

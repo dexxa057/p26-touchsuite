@@ -123,6 +123,25 @@ public final class Symbols extends Editing {
         check(SymbolPalette.symbol(SymbolPalette.LATIN,13,true)=='İ',"dotted i");
         System.out.println("SYMBOLS_OK mapped="+count+" distinct="+characters.size()+" ASCII=32/32");
     }
+    static void ribbons() {
+        check(RibbonLayout.from(null)==RibbonLayout.CLASSIC,"existing installs");
+        check(RibbonLayout.from("unknown")==RibbonLayout.CLASSIC,"unknown setting");
+        for (RibbonLayout row : RibbonLayout.values()) {
+            check(RibbonLayout.from(row.name())==row,"saved layout");
+            for (boolean held : new boolean[]{false,true}) {
+                String expected = row==RibbonLayout.CLASSIC && held ? "@#€%&-+()/"
+                        : (row==RibbonLayout.SYMBOLS) != held ? "@.-_!$*:/?" : "1234567890";
+                check(expected.equals(held ? row.hold : row.tap),"ribbon labels");
+                start("");
+                for (int i=0; i<10; i++) {
+                    ime.onInsertSymbol(row.key(i,held));
+                    expect(expected.substring(0,i+1));
+                }
+            }
+        }
+        System.out.println("RIBBONS_OK 3 layouts, 60 taps and holds");
+    }
+
     public static void main(String[] args) throws Exception {
         Prefs.learn=false;
         info.initialSelStart=info.initialSelEnd=0;
@@ -130,6 +149,6 @@ public final class Symbols extends Editing {
         ime=new P26InputMethodService();
         for(int i=0;i<2000&&!ime.decoder.isReady();i++) Thread.sleep(10);
         check(ime.decoder.isReady(),"decoder");
-        holds(); alphabet(); pages();
+        holds(); alphabet(); pages(); ribbons();
     }
 }

@@ -30,7 +30,8 @@
     <string name="btn_touch_mode">Dokunma Modu</string>
     <string name="sec_layout">29 tuşlu fiziksel klavye düzeni</string>
     <string name="sec_languages">Etkin diller (Shift+Boşluk veya HUD düğmesi = ABC / 拼 / 한 / あ)</string>
-    <string name="sec_digits">Q..P üzerinde 1..0 Rakam çubuğu (metin alanlarında)</string>
+    <string name="sec_digits">Fiziksel klavyenin üstündeki satır</string>
+    <string name="ribbon_hint">Üstteki karakter için dokun · Alttaki için basılı tut</string>
     <string name="digit_tactile">Dokunmatik Şerit</string>
     <string name="digit_micro">İnce Şerit</string>
     <string name="digit_hidden">Gizli</string>

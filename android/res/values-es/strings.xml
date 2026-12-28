@@ -30,7 +30,8 @@
     <string name="btn_touch_mode">Modo Táctil</string>
     <string name="sec_layout">Distribución física de las 29 teclas</string>
     <string name="sec_languages">Idiomas activos (Shift+Espacio o botón HUD = ABC / 拼 / 한 / あ)</string>
-    <string name="sec_digits">Barra de números 1..0 sobre Q..P (en campos de texto)</string>
+    <string name="sec_digits">Barra sobre el teclado físico</string>
+    <string name="ribbon_hint">Toque breve para el carácter superior · Pulsación larga para el inferior</string>
     <string name="digit_tactile">Cinta Táctil</string>
     <string name="digit_micro">Micro-Barra</string>
     <string name="digit_hidden">Oculto</string>

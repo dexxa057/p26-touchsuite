@@ -30,7 +30,8 @@
     <string name="btn_touch_mode">Mode Tactile</string>
     <string name="sec_layout">Disposition physique des 29 touches</string>
     <string name="sec_languages">Langues cumulables (Shift+Espace ou bouton HUD = ABC / 拼 / 한 / あ)</string>
-    <string name="sec_digits">Affichage des Chiffres 1..0 au-dessus de Q..P (en zone de texte)</string>
+    <string name="sec_digits">Rangée au-dessus du clavier physique</string>
+    <string name="ribbon_hint">Appui court pour le caractère du haut · Appui long pour celui du bas</string>
     <string name="digit_tactile">Ruban Tactile</string>
     <string name="digit_micro">Micro-Frise</string>
     <string name="digit_hidden">Masqué</string>

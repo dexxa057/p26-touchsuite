@@ -44,6 +44,9 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
     private final Button[] layoutBtns = new Button[3];
     private final Button[] langBtns = new Button[Prefs.LANG_COUNT];
     private final Button[] digitStyleBtns = new Button[3];
+    private final Button[] ribbonBtns = new Button[RibbonLayout.values().length];
+    private TextView ribbonHint;
+    private LinearLayout ribbonChoices;
     private final Button[] modeBtns = new Button[5];
     private Button enterFnBtn;
     private Button pullDigitBtn;
@@ -271,6 +274,27 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
             digitRow.addView(digitStyleBtns[i], weightLp(1, i == 0 ? 0 : dpInt(5)));
         }
         root.addView(digitRow);
+        ribbonHint = sectionLabel(getString(R.string.ribbon_hint));
+        root.addView(ribbonHint);
+        ribbonChoices = horizRow(dpInt(3));
+        for (RibbonLayout layout : RibbonLayout.values()) {
+            int i = layout.ordinal();
+            Button b = pillButton(layout.tap + "\n" + layout.hold, v -> {
+                Prefs.setRibbonLayout(this, layout);
+                P26InputMethodService.notifyUiPrefsChanged(this);
+                refreshDigitStyleButtons();
+            });
+            b.setTypeface(Typeface.MONOSPACE);
+            b.setTextDirection(View.TEXT_DIRECTION_LTR);
+            b.setLetterSpacing(0.10f);
+            b.setMinHeight(dpInt(50));
+            b.setMinWidth(0);
+            LinearLayout.LayoutParams lp = weightLp(1, i == 0 ? 0 : dpInt(5));
+            lp.height = LinearLayout.LayoutParams.WRAP_CONTENT;
+            ribbonChoices.addView(b, lp);
+            ribbonBtns[i] = b;
+        }
+        root.addView(ribbonChoices);
         refreshDigitStyleButtons();
 
         // Section: 5 Touchpad Modes (strictly outside text fields!)
@@ -815,6 +839,18 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
             digitStyleBtns[i].setBackground(roundRect(sel ? 0xFF0284C7 : 0xFF182232, sel ? 0xFF38BDF8 : 0xFF293548, 8));
             digitStyleBtns[i].setTextColor(sel ? 0xFFFFFFFF : 0xFF94A3B8);
         }
+        int visibility = cur == Prefs.DIGIT_BAR_TACTILE ? View.VISIBLE : View.GONE;
+        ribbonHint.setVisibility(visibility);
+        ribbonChoices.setVisibility(visibility);
+        int selected = Prefs.getRibbonLayout(this).ordinal();
+        for (int i = 0; i < ribbonBtns.length; i++) {
+            boolean on = i == selected;
+            Button b = ribbonBtns[i];
+            b.setSelected(on);
+            b.setBackground(roundRect(on ? 0xFF06476A : 0xFF182232,
+                    on ? 0xFF38BDF8 : 0xFF293548, 8));
+            b.setTextColor(on ? 0xFFFFFFFF : 0xFFADC0D5);
+        }
     }
 
     private void refreshModeButtons(int ovr) {
@@ -938,10 +974,11 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
     private static final class RadarView extends View {
         private PassportLayout.KeySpec[] keys;
         private float maxW = 3232f, maxH = 906f;
-        private final boolean[] slotDown = new boolean[5];
-        private final int[] slotX = new int[5];
-        private final int[] slotY = new int[5];
-        private final int[] slotMaj = new int[5];
+        private static final int MAX_SLOTS = 10; // F11 slot numbers may run from 0 to 9.
+        private final boolean[] slotDown = new boolean[MAX_SLOTS];
+        private final int[] slotX = new int[MAX_SLOTS];
+        private final int[] slotY = new int[MAX_SLOTS];
+        private final int[] slotMaj = new int[MAX_SLOTS];
         private int lastPressedLinuxKey = -1;
 
         private final Paint keyPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -976,8 +1013,8 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
 
         void updateTouch(int slot, int x, int y, int maj, boolean down) {
             if (slot == 0 && !down) {
-                for (int i = 0; i < 5; i++) slotDown[i] = false;
-            } else if (slot >= 0 && slot < 5) {
+                java.util.Arrays.fill(slotDown, false);
+            } else if (slot >= 0 && slot < MAX_SLOTS) {
                 slotDown[slot] = down; slotX[slot] = x; slotY[slot] = y; slotMaj[slot] = maj;
             }
             invalidate();
@@ -1013,12 +1050,12 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
             }
 
             int[] colors = {0xCC38BDF8, 0xCC4ADE80, 0xCCF472B6, 0xCCFBBF24, 0xCCA78BFA};
-            for (int i = 0; i < 5; i++) {
+            for (int i = 0; i < MAX_SLOTS; i++) {
                 if (!slotDown[i]) continue;
                 float fx = (slotX[i] / maxW) * w;
                 float fy = (slotY[i] / maxH) * h;
                 float rad = Math.max(10f, (4f + slotMaj[i] * 1.5f)) * dp;
-                fingerPaint.setColor(colors[i]);
+                fingerPaint.setColor(colors[i % colors.length]);
                 canvas.drawCircle(fx, fy, rad, fingerPaint);
             }
         }

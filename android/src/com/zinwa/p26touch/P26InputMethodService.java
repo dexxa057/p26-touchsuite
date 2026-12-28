@@ -263,8 +263,7 @@ public final class P26InputMethodService extends InputMethodService
         if (inputs == null) return;
         for (int id : inputs.getInputDeviceIds()) {
             android.view.InputDevice device = inputs.getInputDevice(id);
-            if (device != null && "touch_kbd".equals(device.getName())
-                    && device.supportsSource(android.view.InputDevice.SOURCE_TOUCHSCREEN)) {
+            if (P26Hardware.hasPadMotion(device)) {
                 offlineNoticeShown = true;
                 android.widget.Toast.makeText(this, R.string.touch_offline_notice,
                         android.widget.Toast.LENGTH_LONG).show();
@@ -380,6 +379,9 @@ public final class P26InputMethodService extends InputMethodService
         }
 
         View navFrame = findNavBarFrame(rootVg);
+        if (hudView != null && hudView.setImeNavFrameHidden(navFrame != null && hideSys)) {
+            changedLayout = true;
+        }
         if (navFrame != null) {
             ViewGroup.LayoutParams lp = navFrame.getLayoutParams();
             if (hideSys) {

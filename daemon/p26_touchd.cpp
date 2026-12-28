@@ -1,8 +1,8 @@
 // p26_touchd.cpp — Low-level capacitive keyboard & touchpad daemon for Zinwa P26 (LineageOS 24)
-// Version: 3.7.8
+// Version: 3.7.9
 // Hardware:
-//   - Capacitive 2D 5-finger grid: "touch_kbd" (synaptics_dsx_kbd, 3232x906 @ ~112 Hz)
-//   - Mechanical 29-key matrix:    "P26-keyboard" (aw95016-key)
+//   - Capacitive 2D 5-finger grid: "touch_kbd" or "touch_keypad" (Synaptics)
+//   - Mechanical 29-key matrix:    "P26-keyboard" (AW95016) or "qpnp_keypad" (GPIO)
 //   - Side shortcut key:           "mtk-kpd" (KEY_MUTE between Vol+ and Vol-)
 // Security:
 //   - Kernel socket UID verification via /proc/net/tcp & /proc/net/tcp6 (uid == com.zinwa.p26touch)
@@ -17,7 +17,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/input.h>
@@ -33,11 +32,13 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include <utility>
 #include <vector>
+#include "p26_inputs.h"
 
 namespace {
 
-constexpr const char* DAEMON_VERSION = "3.7.8";
+constexpr const char* DAEMON_VERSION = "3.7.9";
 constexpr int IPC_PORT = 26026;
 constexpr int64_t SPACE_CURSOR_HOLD_US = 265000LL;
 constexpr int64_t SPACE_EARLY_SLIDE_US = 175000LL;
@@ -46,7 +47,8 @@ constexpr int SCREEN_W = 1440;
 constexpr int SCREEN_H = 1440;
 constexpr int DEFAULT_KBD_W = 3232;
 constexpr int DEFAULT_KBD_H = 906;
-constexpr int MAX_SLOTS = 5;
+// F11 may reserve ten slots even on a five-finger surface.
+constexpr int MAX_SLOTS = 10;
 constexpr const char* PID_FILE = "/data/local/tmp/p26_touchd.pid";
 constexpr const char* SECRET_FILE = "/data/local/tmp/p26_touchd.secret";
 
@@ -321,7 +323,11 @@ public:
     bool speedkey_hold_fired = false;
 
     // Capacitive multi-touch state
+    int pad_x_min = 0, pad_x_max = DEFAULT_KBD_W;
+    int pad_y_min = 0, pad_y_max = DEFAULT_KBD_H;
+    int slot_count = MAX_SLOTS;
     int cur_slot = 0;
+    bool pad_frame_changed = false;
     SlotState slots[MAX_SLOTS];
     int prev_active_count = 0;
 
@@ -598,59 +604,18 @@ public:
     }
 
     bool discover_inputs() {
-        DIR* dir = opendir("/dev/input");
-        if (!dir) {
-            perror("opendir(/dev/input)");
-            return false;
-        }
-        struct dirent* ent = nullptr;
-        while ((ent = readdir(dir)) != nullptr) {
-            if (strncmp(ent->d_name, "event", 5) != 0) continue;
-            char path[64];
-            snprintf(path, sizeof(path), "/dev/input/%s", ent->d_name);
-            int fd = open(path, O_RDONLY | O_NONBLOCK);
-            if (fd < 0) continue;
-            char name[128] = {0};
-            if (ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name) >= 0) {
-                if (strcmp(name, "touch_kbd") == 0 && fd_touch_kbd < 0) {
-                    fd_touch_kbd = fd;
-                    struct input_absinfo ax {}, ay {};
-                    if (ioctl(fd, EVIOCGABS(ABS_MT_POSITION_X), &ax) == 0 && ax.maximum > 0) kbd_w = ax.maximum;
-                    if (ioctl(fd, EVIOCGABS(ABS_MT_POSITION_Y), &ay) == 0 && ay.maximum > 0) kbd_h = ay.maximum;
-                    fprintf(stderr, "[p26-touchd] Found touch_kbd at %s (%dx%d)\n", path, kbd_w, kbd_h);
-                    continue;
-                } else if (strcmp(name, "P26-keyboard") == 0 && fd_phys_kbd < 0) {
-                    fd_phys_kbd = fd;
-                    fprintf(stderr, "[p26-touchd] Found P26-keyboard at %s\n", path);
-                    continue;
-                } else if (strcmp(name, "mtk-kpd") == 0 && fd_side_kpd < 0) {
-                    fd_side_kpd = fd;
-                    fprintf(stderr, "[p26-touchd] Found side mtk-kpd at %s\n", path);
-                    continue;
-                }
-            }
-            close(fd);
-        }
-        closedir(dir);
-
-        if (fd_touch_kbd < 0 || fd_phys_kbd < 0) {
-            fprintf(stderr, "[p26-touchd] Missing required devices (touch_kbd=%d, phys_kbd=%d)\n",
-                    fd_touch_kbd, fd_phys_kbd);
-            return false;
-        }
-
-        if (ioctl(fd_touch_kbd, EVIOCGRAB, 1) < 0) {
-            perror("EVIOCGRAB(touch_kbd)");
-            return false;
-        }
-        if (ioctl(fd_phys_kbd, EVIOCGRAB, 1) < 0) {
-            perror("EVIOCGRAB(P26-keyboard)");
-            ioctl(fd_touch_kbd, EVIOCGRAB, 0);
-            return false;
-        }
-        if (fd_side_kpd >= 0 && ioctl(fd_side_kpd, EVIOCGRAB, 1) == 0) {
-            side_kpd_grabbed = true;
-        }
+        p26::Inputs inputs(MAX_SLOTS);
+        if (!inputs.scan() || !inputs.grab()) return false;
+        fd_touch_kbd = std::exchange(inputs.pad_fd, -1);
+        fd_phys_kbd = std::exchange(inputs.matrix_fd, -1);
+        fd_side_kpd = std::exchange(inputs.side_fd, -1);
+        side_kpd_grabbed = fd_side_kpd >= 0;
+        pad_x_min = inputs.pad.x.minimum;
+        pad_x_max = inputs.pad.x.maximum;
+        pad_y_min = inputs.pad.y.minimum;
+        pad_y_max = inputs.pad.y.maximum;
+        slot_count = inputs.pad.slots.maximum + 1;
+        cur_slot = inputs.pad.slots.value;
         return true;
     }
 
@@ -939,6 +904,7 @@ public:
     }
 
     void handle_phys_kbd_event(const struct input_event& ev) {
+        // qpnp_keypad also sends MSC_SCAN for the physical row and column.
         if (ev.type != EV_KEY) return;
         int raw_code = ev.code & 0xFF;
         int code = map_keycode(ev.code);
@@ -1176,21 +1142,43 @@ public:
         return c;
     }
 
+    // Keep gesture thresholds, Swipe geometry and the IPC coordinate system
+    // in the original P26 grid even if the driver changes its reported range.
+    static int grid(int raw, int low, int high, int extent) {
+        const int64_t offset = static_cast<int64_t>(std::clamp(raw, low, high)) - low;
+        const int64_t span = static_cast<int64_t>(high) - low;
+        return static_cast<int>((offset * extent + span / 2) / span);
+    }
+
     void handle_touch_kbd_event(const struct input_event& ev) {
+        // DeviceSettings can switch to D-pad while grabbed. Some shell
+        // contexts cannot read sysfs. Preserve those four keys exactly once.
+        if (ev.type == EV_KEY && (ev.code == KEY_UP || ev.code == KEY_DOWN ||
+                                 ev.code == KEY_LEFT || ev.code == KEY_RIGHT)) {
+            if (ev.value == 1) discard_pad_contact();
+            emit_ev(ufd_kbd, EV_KEY, ev.code, ev.value);
+            emit_syn(ufd_kbd);
+            return;
+        }
         if (ev.type == EV_ABS) {
+            if (ev.code == ABS_MT_SLOT) {
+                cur_slot = (ev.value >= 0 && ev.value < slot_count) ? ev.value : -1;
+                return;
+            }
+            if (cur_slot < 0 || cur_slot >= slot_count) return;
             switch (ev.code) {
-                case ABS_MT_SLOT:
-                    if (ev.value >= 0 && ev.value < MAX_SLOTS) cur_slot = ev.value;
-                    break;
                 case ABS_MT_TRACKING_ID:
                     slots[cur_slot].tracking_id = ev.value;
                     slots[cur_slot].active = (ev.value >= 0);
+                    pad_frame_changed = true;
                     break;
                 case ABS_MT_POSITION_X:
-                    slots[cur_slot].x = ev.value;
+                    slots[cur_slot].x = grid(ev.value, pad_x_min, pad_x_max, kbd_w);
+                    pad_frame_changed = true;
                     break;
                 case ABS_MT_POSITION_Y:
-                    slots[cur_slot].y = ev.value;
+                    slots[cur_slot].y = grid(ev.value, pad_y_min, pad_y_max, kbd_h);
+                    pad_frame_changed = true;
                     break;
                 case ABS_MT_TOUCH_MAJOR:
                     slots[cur_slot].major = ev.value;
@@ -1198,7 +1186,10 @@ public:
                 default:
                     break;
             }
-        } else if (ev.type == EV_SYN && ev.code == SYN_REPORT) {
+        } else if (ev.type == EV_SYN && ev.code == SYN_REPORT && pad_frame_changed) {
+            // F11 may send a whole frame for ABS_MT_PRESSURE alone. It must
+            // neither end a contact nor inject a stationary point into Swipe.
+            pad_frame_changed = false;
             process_touch_frame();
         }
     }
@@ -2163,6 +2154,11 @@ public:
 
             int rc = poll(pfds.data(), static_cast<nfds_t>(pfds.size()), timeout_ms);
             if (rc < 0 && errno != EINTR) break;
+            if ((pfds[0].revents | pfds[1].revents |
+                    (fd_side_kpd >= 0 ? pfds[2].revents : 0)) & (POLLERR | POLLHUP | POLLNVAL)) {
+                fprintf(stderr, "[p26-touchd] Input disconnected, releasing devices\n");
+                break;
+            }
 
             if (pfds[0].revents & POLLIN) {
                 struct input_event ev {};
@@ -2236,6 +2232,11 @@ void write_pid_file() {
 } // namespace
 
 int main(int argc, char** argv) {
+    // Never replace a running daemon, read typing events or grab an input
+    // when inspecting a ROM before migration.
+    for (int i = 1; i < argc; ++i) {
+        if (!strcmp(argv[i], "--check-inputs")) return p26::Inputs(MAX_SLOTS).scan() ? 0 : 1;
+    }
     bool daemonize = false;
     bool replace = true;
     bool shizuku = false;

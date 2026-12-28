@@ -30,7 +30,8 @@
     <string name="btn_touch_mode">键盘触控设置</string>
     <string name="sec_layout">29 键物理键盘布局</string>
     <string name="sec_languages">启用语言（可多选 • Shift+空格 或状态栏按钮切换 ABC / 拼 / 한 / あ）</string>
-    <string name="sec_digits">输入时 Q..P 上方的 1..0 数字栏样式</string>
+    <string name="sec_digits">实体键盘上方的按键栏</string>
+    <string name="ribbon_hint">轻点输入上方字符，长按输入下方字符</string>
     <string name="digit_tactile">触控数字栏</string>
     <string name="digit_micro">迷你数字条</string>
     <string name="digit_hidden">隐藏</string>

@@ -16,7 +16,7 @@ import java.util.List;
 
 /**
  * Ultra-compact bottom HUD bar for the 1440x1440 1:1 display with 3 user-selectable Digit Modes:
- *   0 = DIGIT_BAR_TACTILE : 10 touchable 1..0 buttons aligned above Q..P (short tap = 1..0, long-press = @#€%&-+()/)
+ *   0 = DIGIT_BAR_TACTILE : 10 digits and symbols above Q..P, with configurable tap and hold
  *   1 = DIGIT_BAR_MICRO   : Sleek 14 dp 1..0 visual guide aligned above Q..P (also tappable)
  *   2 = DIGIT_BAR_HIDDEN  : Pure 48 dp bar at rest; 1..0 pops up dynamically on Pull-Down or Hold-Enter!
  */
@@ -37,7 +37,7 @@ public final class HudCandidateView extends View {
     public static final int SHIFT_CAPS = 2;
 
     private static final String[] DIGITS_10 = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"};
-    private static final String[] DIGIT_LONG_SYMS = {"@", "#", "€", "%", "&", "-", "+", "(", ")", "/"};
+    private RibbonLayout ribbon;
 
     private static final float TAB_HEIGHT = 36f, KEY_HEIGHT = 41f;
     private static final int TAB_BASE = 30;
@@ -94,6 +94,10 @@ public final class HudCandidateView extends View {
     // Tactile 1..0 & ?!# long-press tracking
     private int pressedDigitCol = -1;
     private static final long DIGIT_HOLD_MS = 280;
+    private static final float DIGIT_BOTTOM_PAD_DP = 2f;
+    // Launcher3 watches a long press within 32 dp of the P26's bottom edge.
+    // Keep the number itself 39 dp up and extend the same key to the bezel.
+    private static final float EDGE_DIGIT_HEIGHT_DP = 54f;
     private static final long SPACE_GUARD_MS = 175;
     private static final long LETTER_GUARD_MS = 90;
     private long blockDigitsUntil;
@@ -118,6 +122,9 @@ public final class HudCandidateView extends View {
     private String statusToast = null;
     private long statusToastUntilMs = 0;
     private int bottomNavInsetPx = 0;
+    private int bottomTapInsetPx = 0;
+    private int bottomCutoutPx = 0;
+    private boolean imeNavFrameHidden;
 
     public HudCandidateView(Context context, ActionListener listener) {
         super(context);
@@ -133,17 +140,18 @@ public final class HudCandidateView extends View {
         };
         this.dp = context.getResources().getDisplayMetrics().density;
         this.digitBarMode = Prefs.getDigitBarMode(context);
+        this.ribbon = Prefs.getRibbonLayout(context);
         this.hideSysImeBar = Prefs.getHideSysImeBar(context);
         activeRef = new WeakReference<>(this);
 
         setOnApplyWindowInsetsListener((v, insets) -> {
-            int navBottom = insets.getInsets(WindowInsets.Type.navigationBars()
+            int oldDock = bottomSystemDockPx();
+            bottomNavInsetPx = insets.getInsets(WindowInsets.Type.navigationBars()
                     | WindowInsets.Type.mandatorySystemGestures()).bottom;
-            if (navBottom != bottomNavInsetPx) {
-                bottomNavInsetPx = navBottom;
-                requestLayout();
-                invalidate();
-            }
+            bottomTapInsetPx = insets.getInsets(WindowInsets.Type.tappableElement()
+                    | WindowInsets.Type.displayCutout()).bottom;
+            bottomCutoutPx = insets.getInsets(WindowInsets.Type.displayCutout()).bottom;
+            updateDock(oldDock);
             return insets;
         });
 
@@ -193,8 +201,10 @@ public final class HudCandidateView extends View {
     }
 
     public void applyUiPrefs(int mode, boolean hideSys) {
-        if (this.digitBarMode != mode || this.hideSysImeBar != hideSys) {
+        RibbonLayout layout = Prefs.getRibbonLayout(getContext());
+        if (this.digitBarMode != mode || this.hideSysImeBar != hideSys || ribbon != layout) {
             cancelContact();
+            ribbon = layout;
             this.digitBarMode = mode;
             this.hideSysImeBar = hideSys;
             requestLayout();
@@ -402,15 +412,33 @@ public final class HudCandidateView extends View {
 
     private int digitStripHeightPx() {
         if (symbolsMode) return 0;
-        if (digitBarMode == Prefs.DIGIT_BAR_TACTILE) return Math.round(30f * dp);
+        if (digitBarMode == Prefs.DIGIT_BAR_TACTILE) {
+            return Math.round((bottomSystemDockPx() == 0 ? EDGE_DIGIT_HEIGHT_DP : 30f) * dp);
+        }
         if (digitBarMode == Prefs.DIGIT_BAR_MICRO) return Math.round(15f * dp);
         return 0;
     }
 
+    boolean setImeNavFrameHidden(boolean hidden) {
+        if (imeNavFrameHidden == hidden) return false;
+        int oldDock = bottomSystemDockPx();
+        imeNavFrameHidden = hidden;
+        return updateDock(oldDock);
+    }
+
+    private boolean updateDock(int oldDock) {
+        if (oldDock == bottomSystemDockPx()) return false;
+        cancelContact();
+        requestLayout();
+        invalidate();
+        return true;
+    }
+
     private int bottomSystemDockPx() {
-        // Android can keep the gesture handle even when its IME buttons are
-        // hidden. Never draw or hit-test keys under the bottom gesture area.
-        return Math.max(bottomNavInsetPx, Math.round(34f * dp));
+        // On P26 the IME still receives a 48 dp inset after its own button
+        // frame is hidden. Respect system-owned navigation and cutouts.
+        if (hideSysImeBar) return imeNavFrameHidden ? bottomCutoutPx : bottomTapInsetPx;
+        return Math.max(bottomTapInsetPx, Math.max(bottomNavInsetPx, Math.round(34f * dp)));
     }
 
     @Override
@@ -485,14 +513,16 @@ public final class HudCandidateView extends View {
         }
     }
 
-    /** Draws the 10 digits 1..0 aligned 1:1 with the 10 physical columns Q W E R T Z U I O P right below! */
+    /** The compact guide and the physical shortcuts always represent digits. */
     private void drawAlignedDigitStrip(Canvas canvas, int w, float y0, float y1, boolean tactileButtons) {
         float colW = w / 10f;
         float pad = tactileButtons ? 2.2f * dp : 1f * dp;
+        boolean atEdge = tactileButtons && bottomSystemDockPx() == 0;
 
         for (int i = 0; i < 10; i++) {
             boolean highlighted = (i == previewDigitCol) || (i == pressedDigitCol) || fnHoldActive;
-            tmpRect.set(i * colW + pad, y0 + 1f * dp, (i + 1) * colW - pad, y1 - 2f * dp);
+            tmpRect.set(i * colW + pad, y0 + 1f * dp, (i + 1) * colW - pad,
+                    y1 - DIGIT_BOTTOM_PAD_DP * dp);
 
             if (tactileButtons || highlighted) {
                 pillPaint.setColor((i == previewDigitCol || i == pressedDigitCol)
@@ -502,12 +532,17 @@ public final class HudCandidateView extends View {
 
             if (tactileButtons) {
                 textPaint.setColor(highlighted ? 0xFFFFFFFF : 0xFFE2E8F0);
-                textPaint.setTextSize((i == previewDigitCol ? 16f : 14f) * dp);
-                canvas.drawText(DIGITS_10[i], tmpRect.centerX() - 2f * dp, tmpRect.centerY() + 5f * dp, textPaint);
+                textPaint.setTextSize(((atEdge ? 17f : 14f) + (i == previewDigitCol ? 2f : 0f)) * dp);
+                float cx = tmpRect.centerX();
+                canvas.drawText(ribbon.tap, i, i + 1, atEdge ? cx : cx - 2f * dp,
+                        atEdge ? y0 + 21f * dp : tmpRect.centerY() + 5f * dp, textPaint);
 
+                boolean digitHint = ribbon == RibbonLayout.SYMBOLS && (fnHoldActive || i == previewDigitCol);
+                subTextPaint.setColor(digitHint ? 0xFFFFFFFF : atEdge ? 0xFFA8BBD1 : 0xFF64748B);
+                subTextPaint.setTextSize((atEdge ? 12f : 8.5f) * dp);
+                canvas.drawText(ribbon.hold, i, i + 1, atEdge ? cx : tmpRect.right - 5.5f * dp,
+                        atEdge ? y1 - 11f * dp : tmpRect.top + 9.5f * dp, subTextPaint);
                 subTextPaint.setColor(0xFF64748B);
-                subTextPaint.setTextSize(8.5f * dp);
-                canvas.drawText(DIGIT_LONG_SYMS[i], tmpRect.right - 5.5f * dp, tmpRect.top + 9.5f * dp, subTextPaint);
                 subTextPaint.setTextSize(9.5f * dp);
             } else {
                 // Sleek 15 dp Micro-Frise aligned above Q..P
@@ -750,10 +785,9 @@ public final class HudCandidateView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        // With no daemon, LineageOS routes the keyboard sensor as a second
-        // touchscreen. Only the real display should operate the IME ribbon.
-        android.view.InputDevice source = event.getDevice();
-        if (source != null && "touch_kbd".equals(source.getName())) {
+        // An unclaimed keyboard sensor may reach the ribbon as either
+        // touchscreen or touchpad input, depending on the ROM's IDC.
+        if (P26Hardware.isKeyboardPad(event.getDevice())) {
             cancelContact();
             return true;
         }
@@ -768,7 +802,8 @@ public final class HudCandidateView extends View {
         boolean down = action == MotionEvent.ACTION_DOWN;
         if (down) cancelContact();
         if (action == MotionEvent.ACTION_CANCEL || event.getPointerCount() != 1
-                || x < 0 || x >= w || y < 0 || y >= contentH) {
+                || x < 0 || x >= w || y < 0 || y >= contentH
+                || (digit && y >= contentH - DIGIT_BOTTOM_PAD_DP * dp)) {
             cancelContact();
             return true;
         }
@@ -820,7 +855,8 @@ public final class HudCandidateView extends View {
         if (digit) {
             boolean held = digitBarMode == Prefs.DIGIT_BAR_TACTILE
                     && event.getEventTime() - event.getDownTime() >= DIGIT_HOLD_MS;
-            listener.onInsertSymbol(held ? DIGIT_LONG_SYMS[column] : DIGITS_10[column]);
+            listener.onInsertSymbol(digitBarMode == Prefs.DIGIT_BAR_TACTILE
+                    ? ribbon.key(column, held) : DIGITS_10[column]);
             return true;
         }
         if (symbolButton) {

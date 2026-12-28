@@ -6,8 +6,8 @@ DIST_DIR="$ROOT_DIR/dist"
 KEYSTORE_DIR="$ROOT_DIR/.keystore"
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/p26-touchsuite-build.XXXXXXXX")"
 trap 'rm -rf "$WORK_DIR"' EXIT
-APP_VERSION="3.7.8"
-APP_VERSION_CODE="23"
+APP_VERSION="3.7.9"
+APP_VERSION_CODE="24"
 
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home}"
 export PATH="$JAVA_HOME/bin:$PATH"
@@ -133,7 +133,7 @@ name=P26 TouchSuite Auto-Boot Daemon
 version=v${APP_VERSION}
 versionCode=${APP_VERSION_CODE}
 author=P26 TouchSuite
-description=Active automatiquement le mode tactile Synaptics 3232x906 et lance p26-touchd (IPC authentifié) au démarrage du Zinwa P26.
+description=Lance p26-touchd sur le Zinwa P26. Avec touch_keypad, choisir Touch Input Mode dans les réglages du téléphone.
 EOF
 
 cat > "$WORK_DIR/magisk/service.sh" << 'EOF'
@@ -142,8 +142,9 @@ MODDIR=${0%/*}
 while [ "$(getprop sys.boot_completed)" != "1" ]; do
     sleep 2
 done
-for f in /sys/devices/platform/soc/1101a000.i2c/i2c-6/6-0020/input/input*/key_mode_enable; do
-    [ -f "$f" ] && echo 0 > "$f"
+# Only legacy root installs force touch mode. Respect DeviceSettings on touch_keypad.
+for dir in /sys/devices/platform/soc/1101a000.i2c/i2c-6/6-0020/input/input*; do
+    [ -f "$dir/key_mode_enable" ] && [ "$(cat "$dir/name")" = touch_kbd ] && echo 0 > "$dir/key_mode_enable"
 done
 cp "$MODDIR/system/bin/p26-touchd" /data/local/tmp/p26-touchd
 chmod 755 /data/local/tmp/p26-touchd

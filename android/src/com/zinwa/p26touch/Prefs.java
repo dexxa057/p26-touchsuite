@@ -293,6 +293,14 @@ public final class Prefs {
         sp(ctx).edit().putInt("digit_bar_mode", mode).apply();
     }
 
+    static RibbonLayout getRibbonLayout(Context ctx) {
+        return RibbonLayout.from(sp(ctx).getString("ribbon_layout", null));
+    }
+
+    static void setRibbonLayout(Context ctx, RibbonLayout layout) {
+        sp(ctx).edit().putString("ribbon_layout", layout.name()).apply();
+    }
+
     public static boolean getEnterFnDigits(Context ctx) {
         return sp(ctx).getBoolean("enter_fn_digits", true);
     }

@@ -30,7 +30,8 @@
     <string name="btn_touch_mode">Touch-Modus</string>
     <string name="sec_layout">Physisches 29-Tasten-Layout</string>
     <string name="sec_languages">Aktive Sprachen (Shift+Leertaste oder HUD-Taste = ABC / 拼 / 한 / あ)</string>
-    <string name="sec_digits">Ziffernleiste 1..0 über Q..P (in Textfeldern)</string>
+    <string name="sec_digits">Leiste über der physischen Tastatur</string>
+    <string name="ribbon_hint">Kurz tippen für das obere Zeichen · Gedrückt halten für das untere</string>
     <string name="digit_tactile">Touch-Leiste</string>
     <string name="digit_micro">Kompaktleiste</string>
     <string name="digit_hidden">Ausgeblendet</string>

@@ -30,7 +30,8 @@
     <string name="btn_touch_mode">Touch Mode</string>
     <string name="sec_layout">Physical 29-key layout</string>
     <string name="sec_languages">Active languages (Shift+Space or HUD badge = ABC / 拼 / 한 / あ)</string>
-    <string name="sec_digits">1..0 Digits bar above Q..P (inside text fields)</string>
+    <string name="sec_digits">Row above the physical keyboard</string>
+    <string name="ribbon_hint">Tap for the top character · Hold for the bottom character</string>
     <string name="digit_tactile">Touch Ribbon</string>
     <string name="digit_micro">Micro-Strip</string>
     <string name="digit_hidden">Hidden</string>

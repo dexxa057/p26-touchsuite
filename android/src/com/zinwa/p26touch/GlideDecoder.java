@@ -3314,7 +3314,11 @@ public final class GlideDecoder {
                     return replacement;
                 }
             }
-            return Character.toUpperCase(replacement.charAt(0)) + replacement.substring(1);
+            // Preserve a dotted capital that the user or IME already supplied.
+            // Locale-independent uppercasing would turn "İyi" into "Iyi" at Space.
+            char initial = typed.charAt(0) == 'İ' && replacement.charAt(0) == 'i'
+                    ? 'İ' : Character.toUpperCase(replacement.charAt(0));
+            return initial + replacement.substring(1);
         }
         return replacement;
     }
