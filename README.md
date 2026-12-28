@@ -4,6 +4,20 @@
 
 > 📥 **Download / Téléchargement :** Grab **`P26TouchSuite.apk`** (and optional **`P26-TouchSuite-Magisk.zip`** for root auto-boot) from the [**Latest GitHub Release**](https://github.com/dexxa057/p26-touchsuite/releases/latest).
 
+### [v3.7.10](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.7.10) · Emojis Android / Android emoji
+
+![Touche emoji et ruban des symboles sur le P26 / Emoji key and symbol ribbon on P26](tests/emoji-key.png)
+
+**Français** — Touchez **😊** à gauche de **?!#** pour ouvrir la palette. La première page réunit les emojis récents et une sélection courante. Choisissez une catégorie, puis balayez horizontalement ou utilisez **‹** et **›**. Un point bleu indique les variantes disponibles par appui long. Touchez **ABC** ou tapez une lettre physique pour reprendre la saisie.
+
+Les emojis utilisent la police de votre téléphone et fonctionnent hors ligne. Les récents restent sur l’appareil. La palette respecte le réglage d’apprentissage et les champs qui demandent une saisie privée. Si les gestes ne reviennent pas après redémarrage, ouvrez Shizuku et touchez **Démarrer** dans la section du débogage sans fil.
+
+**English** — Tap **😊** to the left of **?!#**. The first page combines recent and frequently used emoji. Choose a category, then swipe horizontally or tap **‹** and **›**. Hold an emoji marked with a blue dot for variants. Tap **ABC** or type a physical letter to return to the keyboard.
+
+The picker works offline and uses your phone’s font. Recents stay on your device and respect the learning setting and private input fields. If gestures are missing after a reboot, open Shizuku and tap **Start** under wireless debugging.
+
+[Tests sur le P26 / P26 validation](tests/validation-v3710.md) · [Données Unicode / Unicode data](https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt) · [Licence / License](android/assets/UNICODE-LICENSE.txt)
+
 ### [v3.7.9](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.7.9) · Ruban tactile / Touch ribbon
 
 ![Symboles en accès direct sur le P26 / One-tap symbols on P26](tests/ribbon-v379.png)

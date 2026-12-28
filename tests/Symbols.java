@@ -142,6 +142,56 @@ public final class Symbols extends Editing {
         System.out.println("RIBBONS_OK 3 layouts, 60 taps and holds");
     }
 
+    static void emojis() throws Exception {
+        EmojiCatalog catalog = new EmojiCatalog(new java.io.FileInputStream("android/assets/emoji.txt"), s -> true);
+        HashSet<String> all = new HashSet<>();
+        for (int i=1;i<EmojiCatalog.TABS.length;i++) {
+            check(!catalog.category(i).isEmpty(), "empty emoji group");
+            for (String[] row:catalog.category(i)) {
+                check(row.length>0 && row.length<=EmojiCatalog.PAGE, "tone menu");
+                for (String form:row) check(all.add(form), "duplicate emoji");
+            }
+        }
+        check(all.size()==3944, "incomplete catalogue");
+        String recents = "";
+        for (String form:EmojiCatalog.COMMON) recents=catalog.remember(recents,form);
+        recents=catalog.remember(recents,"👍🏾");
+        check(catalog.home(recents).get(0)[0].equals("👍🏾"),"preferred tone");
+        check(catalog.home(recents).size()==30 && recents.split(" ").length==30,"bounded recents");
+        check(catalog.remember(recents,"plain").equals(recents),"only known emoji");
+        EmojiCatalog limited = new EmojiCatalog(new java.io.FileInputStream("android/assets/emoji.txt"),
+                s -> s.equals("👍🏽") || s.equals("😂"));
+        check(limited.category(2).size()==1 && limited.category(2).get(0)[0].equals("👍🏽"),"glyph check");
+        info.inputType=InputType.TYPE_CLASS_TEXT;
+        info.imeOptions=android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
+        start("x");
+        check(ime.hudView.emojiAllowed && !ime.hudView.rememberEmoji,"private editor");
+        for(String s:new String[]{"😊","❤️","👍🏾","🇫🇷","👩🏿‍💻","👨‍👩‍👧‍👦","1️⃣","🏳️‍🌈"}) {
+            check(ime.onInsertEmoji(s),"insert");
+            expect("X"+s);
+            ime.onEmojiBackspace(); expect("X");
+            ime.onInsertEmoji(s); back(); expect("X");
+            ime.onInsertEmoji(s); ime.onWordDeleteStep(-1); expect("X");
+            ime.onWordDeleteStep(1); expect("X"+s);
+            ime.onEmojiBackspace(); expect("X");
+        }
+        ime.onInsertEmoji("😂"); ime.onInsertEmoji("❤️"); expect("X😂❤️");
+        ime.conn.setSelection(1,3); ime.onInsertEmoji("😊"); expect("X😊❤️");
+        ime.conn.setSelection(1,3); ime.onEmojiBackspace(); expect("X❤️");
+        for (int field : new int[]{InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_PHONE,
+                InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+                InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI}) {
+            info.inputType=field;
+            start("");
+            check(!ime.hudView.emojiAllowed && !ime.onInsertEmoji("😀"), "restricted field");
+            expect("");
+        }
+        info.inputType=InputType.TYPE_CLASS_TEXT;
+        info.imeOptions=0;
+        System.out.println("EMOJI_OK 3944 sequences, recents, glyphs, privacy, insertion, selection and deletion");
+    }
+
     public static void main(String[] args) throws Exception {
         Prefs.learn=false;
         info.initialSelStart=info.initialSelEnd=0;
@@ -149,6 +199,6 @@ public final class Symbols extends Editing {
         ime=new P26InputMethodService();
         for(int i=0;i<2000&&!ime.decoder.isReady();i++) Thread.sleep(10);
         check(ime.decoder.isReady(),"decoder");
-        holds(); alphabet(); pages(); ribbons();
+        holds(); alphabet(); pages(); ribbons(); emojis();
     }
 }

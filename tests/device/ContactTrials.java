@@ -296,6 +296,88 @@ final class ContactTrials {
         run.log("CONTACTS_OK "+checked);
     }
 
+    private void emojiHeight(boolean open) {
+        SystemClock.sleep(300);
+        geometry();
+        int expected = lettersHeight;
+        if (open) expected += Math.round(214*dp)-lettersContent(lettersHeight);
+        if (imeHeight != expected) throw new AssertionError("Emoji height "+imeHeight+", expected "+expected);
+    }
+
+    private void emojiSwipe() {
+        long start=SystemClock.uptimeMillis();
+        float y=height-imeHeight+66*dp;
+        send(start,MotionEvent.ACTION_DOWN,width*.28f,y);
+        SystemClock.sleep(70);
+        send(start,MotionEvent.ACTION_MOVE,width*.44f,y);
+        SystemClock.sleep(70);
+        send(start,MotionEvent.ACTION_UP,width*.71f,y);
+        SystemClock.sleep(140);
+    }
+
+    void emojiTrials() {
+        reset("xa");
+        lettersHeight=imeHeight;
+        checkRibbonHeight();
+        check("before-emoji","Xa");
+        sample("emoji-key");
+        tap(width-74*dp,24,55);
+        emojiHeight(true);
+        SystemClock.sleep(600);
+        sample("emoji-home");
+        check("open-emoji","Xa");
+        tap(width*.05f,61,55);
+        tap(width*.15f,61,55);
+        check("two-emoji","Xa😂❤️");
+        tap(width*.90f,191,55);
+        check("erase-heart","Xa😂");
+        type("<");
+        check("hardware-erase","Xa");
+        tap(width*.25f,20,55);
+        tap(width*.05f,61,480);
+        sample("emoji-tones");
+        check("hold-without-insert","Xa");
+        tap(width*.35f,61,55);
+        check("skin-tone","Xa👋🏽");
+        type("<");
+        check("erase-tone","Xa");
+        tap(width*.15f,20,55);
+        tap(width*.55f,191,55);
+        tap(width*.05f,61,55);
+        SystemClock.sleep(140);
+        run.read();
+        if(!run.result.startsWith("Xa") || run.result.equals("Xa") || run.result.equals("Xa😀"))
+            throw new AssertionError("Page did not change");
+        checked++;
+        tap(width*.90f,191,55);
+        emojiSwipe();
+        check("swipe-cancel","Xa");
+        tap(width*.05f,61,55);
+        check("first-page","Xa😀");
+        tap(width*.95f,20,55);
+        tap(width*.05f,61,55);
+        check("flags","Xa😀🏁");
+        tap(width*.70f,191,55);
+        check("emoji-space","Xa😀🏁 ");
+        tap(width*.10f,191,55);
+        emojiHeight(false);
+        check("abc","Xa😀🏁 ");
+        tap(width-74*dp,24,55);
+        emojiHeight(true);
+        tap(width*.05f,61,55);
+        check("no-history-in-private-editor","Xa😀🏁 😂");
+        type("a");
+        emojiHeight(false);
+        check("typing-closes-emoji","Xa😀🏁 😂a");
+        reset("");
+        tap(width-74*dp,24,55);
+        emojiHeight(true);
+        reset("");
+        emojiHeight(false);
+        check("new-editor","");
+        run.log("EMOJI_OK "+checked);
+    }
+
     void ribbonTrials() {
         reset("");
         checkRibbonHeight();

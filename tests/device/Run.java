@@ -112,6 +112,8 @@ public class Run extends Instrumentation {
                 new ContactTrials(this,false).symbols();
             } else if(mode.equals("ribbon")) {
                 new ContactTrials(this,false).ribbonTrials();
+            } else if(mode.equals("emoji")) {
+                new ContactTrials(this,false).emojiTrials();
             } else if(mode.equals("contacts") || mode.equals("observe")) {
                 new ContactTrials(this,mode.equals("observe")).execute();
             } else if(mode.equals("actions")){

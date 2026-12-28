@@ -668,7 +668,7 @@ public class KeyEvent {
     public static final int ACTION_DOWN = 0, ACTION_UP = 1;
     public static final int META_SHIFT_ON = 1;
     public static final int KEYCODE_DPAD_UP = 19, KEYCODE_DPAD_DOWN = 20, KEYCODE_DPAD_LEFT = 21, KEYCODE_DPAD_RIGHT = 22;
-    public static final int KEYCODE_A = 29, KEYCODE_Z = 54, KEYCODE_DEL = 67, KEYCODE_ENTER = 66, KEYCODE_SPACE = 62;
+    public static final int KEYCODE_A = 29, KEYCODE_Z = 54, KEYCODE_DEL = 67, KEYCODE_ENTER = 66, KEYCODE_SPACE = 62, KEYCODE_BACK = 4;
     private final int scan, repeat;
     public long time = android.os.SystemClock.uptimeMillis();
     public long downTime = time;
@@ -836,6 +836,9 @@ class InputConnection {{
         int s = Math.max(0, pos - n);
         return buf.substring(s, pos);
     }}
+    CharSequence getSelectedText(int flags) {{
+        return selStart == cursor ? null : buf.substring(Math.min(selStart,cursor),Math.max(selStart,cursor));
+    }}
     CharSequence getTextAfterCursor(int n, int f) {{
         int pos = Math.max(selStart, cursor);
         int e = Math.min(buf.length(), pos + n);
@@ -893,10 +896,15 @@ class HudCandidateView {{
         void onToggleSymbols();
         void onShowImePicker();
         void onInsertSymbol(String sym);
+        boolean onInsertEmoji(String emoji);
+        void onEmojiBackspace();
         default void onCycleInputScript() {{}}
     }}
     static final int SHIFT_OFF = 0, SHIFT_ONCE = 1, SHIFT_CAPS = 2;
-    boolean symbols;
+    boolean symbols, emoji, emojiAllowed, rememberEmoji;
+    boolean isEmojiMode() {{ return emoji; }}
+    void setEmojiPolicy(boolean allowed,boolean remember) {{ emojiAllowed=allowed; rememberEmoji=remember; if(!allowed)closeEmoji(); }}
+    void closeEmoji() {{ emoji=false; }}
     int symbolPage;
     void setSymbolPage(int page) {{ symbolPage = page; }}
     int getSymbolPage() {{ return symbolPage; }}
@@ -906,7 +914,7 @@ class HudCandidateView {{
     static void notifyDigitModeChanged(Context c) {{}}
     void post(Runnable r) {{ r.run(); }}
     void setScriptState(boolean vis, int mode) {{}}
-    void setSymbolsMode(boolean b) {{ if (symbols != b) symbolPage = SymbolPalette.MAIN; symbols = b; }}
+    void setSymbolsMode(boolean b) {{ closeEmoji(); if (symbols != b) symbolPage = SymbolPalette.MAIN; symbols = b; }}
     boolean isSymbolsMode() {{ return symbols; }}
     void applyUiPrefs(int d, boolean b) {{}}
     void clearTrail() {{}}
@@ -914,7 +922,7 @@ class HudCandidateView {{
     void addTrailPoint(float x, float y) {{}}
     int previewCol = -1;
     void onPhysicalKey(boolean space) {{}}
-    void resetContact() {{}}
+    void resetContact() {{ closeEmoji(); }}
     void setPreviewDigitCol(int i) {{ previewCol = i; }}
     void setFnHoldActive(boolean b) {{}}
     boolean cursorTrackpad;

@@ -37,14 +37,14 @@ if [[ -n "$eval_dir" ]]; then
         fi
     done
 fi
-# Mirror the app's compile classpath. Only the two test drivers go into the
+# Mirror the app's compile classpath. Only the test drivers go into the
 # benchmark DEX. The isolated package does not request Shizuku access.
 python3 "$root/scripts/shizuku_deps.py" "$tmp/shizuku"
 "$bt/aidl" --lang=java -I "$root/android/aidl" -o gen \
     "$root/android/aidl/com/zinwa/p26touch/ITouchStarter.aidl"
-javac --release 11 -encoding UTF-8 -cp "$lib:$tmp/shizuku/*" -d classes "$src/Measure.java" "$src/PredictionTrials.java" \
+javac --release 11 -encoding UTF-8 -cp "$lib:$tmp/shizuku/*" -d classes "$src/Measure.java" "$src/PredictionTrials.java" "$src/EmojiViewTrials.java" \
     "$root"/android/src/com/zinwa/p26touch/*.java gen/com/zinwa/p26touch/{R,ITouchStarter}.java
-"$bt/d8" --min-api 33 --lib "$lib" --classpath classes --output . classes/local/p26/benchmark/Measure.class classes/com/zinwa/p26touch/PredictionTrials.class
+"$bt/d8" --min-api 33 --lib "$lib" --classpath classes --output . classes/local/p26/benchmark/Measure.class classes/com/zinwa/p26touch/{PredictionTrials,EmojiViewTrials}.class
 "$bt/aapt2" link -0 bin -0 idx -I "$lib" --manifest "$src/AndroidManifest.xml" -A assets -o tmp.apk
 # Exercise the exact same storage path as the release, including compressed
 # dictionary reads. Earlier APKs keep their original, mapped WD73 files.

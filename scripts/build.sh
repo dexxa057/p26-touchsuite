@@ -6,8 +6,8 @@ DIST_DIR="$ROOT_DIR/dist"
 KEYSTORE_DIR="$ROOT_DIR/.keystore"
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/p26-touchsuite-build.XXXXXXXX")"
 trap 'rm -rf "$WORK_DIR"' EXIT
-APP_VERSION="3.7.9"
-APP_VERSION_CODE="24"
+APP_VERSION="3.7.10"
+APP_VERSION_CODE="25"
 
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home}"
 export PATH="$JAVA_HOME/bin:$PATH"

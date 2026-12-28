@@ -408,6 +408,30 @@ Le mode `ribbon` vérifie les dix appuis courts, les dix maintiens de 550 ms, de
 
 Avec `-e dock compact`, la hauteur mesurée doit être la somme des deux rangées, soit 265 pixels sur ce P26. Pour saisir le petit caractère, maintenir le doigt sur le grand caractère en haut de la touche. Un appui long tout en bas au centre reste réservé à la recherche Android. Pour tester avec les boutons Android visibles, désactiver le masquage et employer `-e dock visible`. Rétablir ensuite le réglage de départ.
 
+## Palette d’emojis Android
+
+Pour la v3.7.10, lancer `python3 tests/symbols.py` sur ordinateur. Le catalogue est construit à partir des entrées entièrement qualifiées du [fichier officiel Unicode Emoji 17.0](https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt). Pour le régénérer, lancer `python3 scripts/emoji_catalog.py /chemin/vers/emoji-test.txt`. La compilation courante utilise les données déjà présentes dans le dépôt.
+
+Sur le P26 à 416 dpi avec ruban tactile compact et français QWERTZ, installer l’éditeur de test décrit plus haut et lancer le scénario suivant.
+
+```bash
+adb -s "$SERIAL" shell am instrument -w -r -e mode emoji -e dock compact -e ribbon symbols -e delay 35 local.p26.validation/.Run
+```
+
+Le test vérifie les appuis, les variantes, les changements de page, la suppression d’une séquence complète avec les deux touches d’effacement, le retour à la saisie physique et le changement de champ. Le champ interdit l’apprentissage personnalisé. L’ordre de la première page doit donc rester stable après fermeture et réouverture.
+
+Le banc isolé permet aussi de vérifier la couverture de la police, les limites de suppression des caractères et l’affichage de la palette avec des récents fictifs. Lancer les commandes depuis la racine du dépôt en vérifiant d’abord que le paquet de test est absent. Le banc utilise le DEX de la version 3.7.10 et son propre stockage.
+
+```bash
+out="$(mktemp -d)"
+bash tests/device/bench/build.sh dist/P26TouchSuite.apk "$out"
+adb -s "$SERIAL" install -t --no-incremental "$out/benchmark.apk"
+adb -s "$SERIAL" shell am instrument -w -r -e emoji 1 local.p26.benchmark/.Measure
+adb -s "$SERIAL" uninstall local.p26.benchmark
+```
+
+Vérifier `EMOJI_VIEW_OK 28`, `GLYPHS_OK`, `split=0` et le code final `-1`. La valeur de `selected` doit correspondre à `supported`, le nombre de séquences reconnues par la police installée. Les 28 contrôles de la vue utilisent un catalogue préchargé et un récepteur de test. Le scénario précédent vérifie le chargement à l’ouverture et la communication avec l’éditeur Android.
+
 ## Appuis longs, verrouillage des majuscules et caractères spéciaux
 
 Sur ordinateur, `python3 tests/symbols.py` vérifie la limite entre 349 et 350 ms, la répétition, les annulations, les champs sensibles et les cas où le curseur ou le clavier change. Les 26 lettres sont rejouées sur trois dispositions avec et sans inversion Y/Z, puis les huit pages de symboles sont vérifiées position par position.

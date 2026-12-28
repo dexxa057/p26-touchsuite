@@ -15,9 +15,11 @@ public final class Measure extends Instrumentation {
     private int mask, target, ranking;
     private boolean novel,quick,predictions,audit,fresh,damage,draw,replay,paths,fixed,sections;
     private int layout;
+    private boolean emoji;
 
     public void onCreate(Bundle args) {
         super.onCreate(args);
+        emoji = "1".equals(args.getString("emoji"));
         mask = Integer.parseInt(args.getString("mask","1"));
         ranking = Integer.parseInt(args.getString("ranking","-1"));
         layout=Integer.parseInt(args.getString("layout",String.valueOf(PassportLayout.LAYOUT_QWERTZ)));
@@ -189,6 +191,42 @@ public final class Measure extends Instrumentation {
         int rc = Activity.RESULT_CANCELED;
         try {
             Context c = getTargetContext();
+            if (emoji) {
+                android.graphics.Paint glyph = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                java.text.BreakIterator clusters = java.text.BreakIterator.getCharacterInstance(Locale.ROOT);
+                int all=0, supported=0, split=0;
+                int[] groups = new int[9];
+                try (java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(
+                        c.getAssets().open("emoji.txt"),java.nio.charset.StandardCharsets.UTF_8))) {
+                    for (String line; (line=in.readLine())!=null;) {
+                        for (String form:line.substring(2).split(" ")) {
+                            all++;
+                            if (!glyph.hasGlyph(form)) continue;
+                            groups[line.charAt(0)-'1']++;
+                            supported++;
+                            clusters.setText("x"+form);
+                            if (clusters.preceding(form.length()+1)!=1) split++;
+                        }
+                    }
+                }
+                for(int n:groups) if(n==0) throw new AssertionError("Empty emoji category");
+                if(all!=3944 || split!=0) throw new AssertionError("forms="+all+" split="+split);
+                final String[] viewResult = {null};
+                final int expected = supported;
+                runOnMainSync(() -> {
+                    try {
+                        viewResult[0]=new com.zinwa.p26touch.EmojiViewTrials(c).run(expected);
+                    } catch (Throwable t) {
+                        viewResult[0]=android.util.Log.getStackTraceString(t);
+                    }
+                });
+                if(viewResult[0]==null || !viewResult[0].startsWith("EMOJI_VIEW_OK"))
+                    throw new AssertionError(viewResult[0]);
+                result.putString("stream",viewResult[0]+"GLYPHS_OK supported="+supported+" total="+all+" split="+split+
+                        " groups="+Arrays.toString(groups)+"\n");
+                finish(Activity.RESULT_OK,result);
+                return;
+            }
             if(sections) {
                 result.putString("stream",com.zinwa.p26touch.PredictionTrials.sections(c));
                 finish(Activity.RESULT_OK,result);

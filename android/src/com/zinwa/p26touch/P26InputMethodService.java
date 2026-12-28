@@ -112,6 +112,7 @@ public final class P26InputMethodService extends InputMethodService
     private boolean enterInsertsLine;
     private boolean predictionsAllowed = false;
     private boolean transformsAllowed = false;
+    private boolean emojiAllowed, consumedEmojiBack;
     private boolean learningAllowed = false, shortcutsAllowed;
     private boolean glideAllowed = false;
 
@@ -244,6 +245,7 @@ public final class P26InputMethodService extends InputMethodService
     @Override
     public View onCreateInputView() {
         hudView = new HudCandidateView(this, this);
+        hudView.setEmojiPolicy(emojiAllowed, learningAllowed);
         hudView.post(this::refreshImeWindowChrome);
         return hudView;
     }
@@ -295,6 +297,7 @@ public final class P26InputMethodService extends InputMethodService
     @Override
     public void onWindowHidden() {
         heldLetterId = -1;
+        if (hudView != null) hudView.closeEmoji();
         clipHandler.removeCallbacks(checkTouchService);
         super.onWindowHidden();
     }
@@ -478,6 +481,8 @@ public final class P26InputMethodService extends InputMethodService
         transformsAllowed = predictionsAllowed && !isUriOrEmail;
         shortcutsAllowed=transformsAllowed && !incognito && (inputType & InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)==0;
         learningAllowed = transformsAllowed && !incognito && Prefs.getLearnWords(this);
+        emojiAllowed = cls == InputType.TYPE_CLASS_TEXT && transformsAllowed;
+        if (hudView != null) hudView.setEmojiPolicy(emojiAllowed, learningAllowed);
         glideAllowed = transformsAllowed;
     }
 
@@ -499,6 +504,7 @@ public final class P26InputMethodService extends InputMethodService
         deletedChunks.clear();
         clearAutoCorrectUndo();
         lastSpaceKeyUpMs = 0;
+        consumedEmojiBack = false;
         invalidateStroke();
         lastInsertWasAutoGlide = false;
         heldLetterId = -1;
@@ -635,16 +641,17 @@ public final class P26InputMethodService extends InputMethodService
         }
     }
 
-    private void commitTextTracked(InputConnection ic, CharSequence text) {
-        if (ic == null || text == null) return;
+    private boolean commitTextTracked(InputConnection ic, CharSequence text) {
+        if (ic == null || text == null) return false;
         if (!ic.commitText(text, 1)) {
             expectedSelEnd = -1;
             clearAutoCorrectUndo();
-            return;
+            return false;
         }
         if (expectedSelEnd >= 0) {
             expectedSelEnd += text.length();
         }
+        return true;
     }
 
     private void deleteBeforeCursorTracked(InputConnection ic, int beforeLen) {
@@ -830,6 +837,13 @@ public final class P26InputMethodService extends InputMethodService
         if (ic == null) return super.onKeyDown(keyCode, event);
 
         if (hudView != null) hudView.onPhysicalKey(keyCode == KeyEvent.KEYCODE_SPACE);
+        if (hudView != null && hudView.isEmojiMode() && keyCode != KeyEvent.KEYCODE_DEL) {
+            hudView.closeEmoji();
+            if (keyCode == KeyEvent.KEYCODE_BACK) {
+                consumedEmojiBack = true;
+                return true;
+            }
+        }
         // Any physical key interaction terminates any prior swipe-delete undo stack
         deletedChunks.clear();
         confirmableTrace=false;
@@ -993,6 +1007,7 @@ public final class P26InputMethodService extends InputMethodService
                     return true;
                 }
             }
+            if (emojiAllowed && currentWord.length() == 0 && deleteCluster(ic, false)) return true;
             if (predictionsAllowed && currentWord.length() > 0) {
                 currentWord.setLength(currentWord.length() - 1);
                 if (expectedSelEnd > 0) expectedSelEnd -= 1;
@@ -1104,6 +1119,10 @@ public final class P26InputMethodService extends InputMethodService
 
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_BACK && consumedEmojiBack) {
+            consumedEmojiBack = false;
+            return true;
+        }
         if (keyCode == KeyEvent.KEYCODE_ENTER && consumedEnter) {
             consumedEnter = false;
             return true;
@@ -1787,7 +1806,7 @@ public final class P26InputMethodService extends InputMethodService
         flickDeadline=SystemClock.elapsedRealtime()+500;
         flickPrefix=currentWord.toString();
         flickPosition=expectedSelEnd;
-        flickSymbols=hudView.isSymbolsMode();
+        flickSymbols=hudView.isSymbolsMode() || hudView.isEmojiMode();
         flickClip=hudView.hasClipboardChip()?hudView.getClipboardFullText():null;
         flickEdit=hudEdit;
         flickWords=new String[]{hudView.getCandidateAt(0),hudView.getCandidateAt(1),hudView.getCandidateAt(2)};
@@ -1800,7 +1819,8 @@ public final class P26InputMethodService extends InputMethodService
         try {
             if(!editorActive || isSensitiveField || hudView==null || column<0 || column>2 ||
                     SystemClock.elapsedRealtime()>flickDeadline || expectedSelEnd!=flickPosition ||
-                    !flickPrefix.contentEquals(currentWord) || flickSymbols!=hudView.isSymbolsMode())return;
+                    !flickPrefix.contentEquals(currentWord) ||
+                    flickSymbols!=(hudView.isSymbolsMode() || hudView.isEmojiMode()))return;
             if(flickSymbols) {onFlickUp(column);return;}
             if(!predictionsAllowed)return;
             InputConnection ic=getCurrentInputConnection();
@@ -1818,7 +1838,7 @@ public final class P26InputMethodService extends InputMethodService
     @Override
     public void onFlickUp(int column) {
         if (!editorActive || hudView == null || column<0 || column>2) return;
-        if (hudView.isSymbolsMode() && !isNumericOnly) {
+        if (hudView.isEmojiMode() || (hudView.isSymbolsMode() && !isNumericOnly)) {
             hudView.setSymbolsMode(false);
             hapticTick(10);
             return;
@@ -1909,8 +1929,7 @@ public final class P26InputMethodService extends InputMethodService
                         }
                     }
                 } else {
-                    // Delete one full Unicode code point atomically (preserves UTF-16 surrogate pairs / emojis)
-                    i -= Character.charCount(firstCp);
+                    i -= clusterLength(before, i);
                 }
             }
             int delCount = len - i;
@@ -2093,6 +2112,67 @@ public final class P26InputMethodService extends InputMethodService
         hapticTick(20);
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) imm.showInputMethodPicker();
+    }
+
+    // Both Android and the host JDK use extended grapheme boundaries for
+    // flags, skin tone modifiers, variation selectors and ZWJ sequences.
+    private static int clusterLength(CharSequence s, int end) {
+        if (end == 0) return 0;
+        if (s.charAt(end - 1) < 128) return 1;
+        java.text.BreakIterator it = java.text.BreakIterator.getCharacterInstance(java.util.Locale.ROOT);
+        it.setText(s.subSequence(0, end).toString());
+        int start = it.preceding(end);
+        return start < 0 ? Character.charCount(Character.codePointBefore(s, end)) : end - start;
+    }
+
+    private boolean deleteCluster(InputConnection ic, boolean fromPalette) {
+        CharSequence before = ic.getTextBeforeCursor(64, 0);
+        if (!fromPalette && (before == null || before.length() == 0
+                || before.charAt(before.length()-1) < 0x2000)) return false;
+        CharSequence selected = ic.getSelectedText(0);
+        boolean hasSelection = selected != null && selected.length() != 0;
+        if (!fromPalette && hasSelection) return false;
+        if (!hasSelection && (before == null || before.length() == 0)) return false;
+        int length = hasSelection ? 0 : clusterLength(before, before.length());
+        if (!fromPalette && length < 2) return false;
+        if (hasSelection) {
+            if (!commitTextTracked(ic, "")) return false;
+            expectedSelEnd = -1;
+        } else {
+            if (!ic.deleteSurroundingText(length, 0)) return false;
+            if (expectedSelEnd >= 0) expectedSelEnd = Math.max(0, expectedSelEnd - length);
+        }
+        finishEmojiEdit();
+        return true;
+    }
+
+    @Override
+    public void onEmojiBackspace() {
+        InputConnection ic = getCurrentInputConnection();
+        if (editorActive && emojiAllowed && ic != null) deleteCluster(ic, true);
+    }
+
+    @Override
+    public boolean onInsertEmoji(String emoji) {
+        if (!editorActive || !emojiAllowed || emoji == null || emoji.isEmpty()) return false;
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null || !commitTextTracked(ic, emoji)) return false;
+        finishEmojiEdit();
+        return true;
+    }
+
+    private void finishEmojiEdit() {
+        heldLetterId = -1;
+        lastShiftTapAt = lastSpaceKeyUpMs = 0;
+        confirmableTrace = lastInsertWasAutoGlide = false;
+        currentWord.setLength(0);
+        hangulComposer.reset();
+        deletedChunks.clear();
+        cancelFlick();
+        clearAutoCorrectUndo();
+        updateAutoShiftFromCursor();
+        refreshPredictions();
+        hapticTick(8);
     }
 
     @Override

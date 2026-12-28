@@ -29,6 +29,8 @@ public final class HudCandidateView extends View {
         void onToggleSymbols();
         void onShowImePicker();
         void onInsertSymbol(String sym);
+        boolean onInsertEmoji(String emoji);
+        void onEmojiBackspace();
         default void onCycleInputScript() {}
     }
 
@@ -77,6 +79,8 @@ public final class HudCandidateView extends View {
     private String[] candidates = {"", "", ""};
     private int shiftState = SHIFT_OFF;
     private boolean symbolsMode = false;
+    private boolean emojiAllowed, rememberEmoji, emojiMode, emojiButtonDown;
+    private EmojiPanel emojiPanel;
     private int symbolPage = SymbolPalette.MAIN;
     private int pressedSymbol = -1;
     private PassportLayout.KeySpec[] symbolKeys;
@@ -184,6 +188,7 @@ public final class HudCandidateView extends View {
 
     @Override
     protected void onDetachedFromWindow() {
+        closeEmoji();
         handler.removeCallbacksAndMessages(null);
         pressedDigitCol = -1;
         contactActive = false;
@@ -355,6 +360,37 @@ public final class HudCandidateView extends View {
     public void setShiftState(int state) { this.shiftState = state; invalidate(); }
     public int getShiftState() { return shiftState; }
     public boolean isSymbolsMode() { return symbolsMode; }
+    boolean isEmojiMode() { return emojiMode; }
+
+    void setEmojiPolicy(boolean allowed, boolean remember) {
+        if (allowed == emojiAllowed && remember == rememberEmoji) return;
+        cancelContact();
+        closeEmoji();
+        emojiAllowed = allowed;
+        rememberEmoji = remember;
+        invalidate();
+    }
+
+    private void openEmoji() {
+        if (!emojiAllowed || symbolsMode || emojiMode) return;
+        cancelContact();
+        if (emojiPanel == null) emojiPanel = new EmojiPanel(this, listener, dp);
+        emojiMode = true;
+        emojiPanel.open(rememberEmoji);
+        requestLayout();
+        invalidate();
+    }
+
+    void closeEmoji() {
+        if (!emojiMode) return;
+        cancelContact();
+        emojiMode = false;
+        emojiPanel.close();
+        requestLayout();
+        invalidate();
+    }
+
+    private float emojiWidth() { return emojiAllowed ? 48f * dp : 0f; }
     int getSymbolPage() { return symbolPage; }
 
     void setSymbolPage(int page) {
@@ -364,6 +400,7 @@ public final class HudCandidateView extends View {
     }
 
     public void setSymbolsMode(boolean enabled) {
+        closeEmoji();
         if (this.symbolsMode != enabled) {
             cancelContact();
             this.symbolsMode = enabled;
@@ -411,7 +448,7 @@ public final class HudCandidateView extends View {
     }
 
     private int digitStripHeightPx() {
-        if (symbolsMode) return 0;
+        if (symbolsMode || emojiMode) return 0;
         if (digitBarMode == Prefs.DIGIT_BAR_TACTILE) {
             return Math.round((bottomSystemDockPx() == 0 ? EDGE_DIGIT_HEIGHT_DP : 30f) * dp);
         }
@@ -444,7 +481,7 @@ public final class HudCandidateView extends View {
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int w = MeasureSpec.getSize(widthMeasureSpec);
-        int predH = Math.round((symbolsMode ? TAB_HEIGHT + 3f * KEY_HEIGHT : 48f) * dp);
+        int predH = Math.round((emojiMode ? EmojiPanel.HEIGHT : symbolsMode ? TAB_HEIGHT + 3f * KEY_HEIGHT : 48f) * dp);
         setMeasuredDimension(w, predH + digitStripHeightPx() + bottomSystemDockPx());
     }
 
@@ -456,6 +493,11 @@ public final class HudCandidateView extends View {
         int contentH = Math.max(1, fullH - dockPx);
         canvas.drawRect(0, 0, w, fullH, bgPaint);
         canvas.drawLine(0, 0, w, 0, borderPaint);
+
+        if (emojiMode) {
+            emojiPanel.draw(canvas, w, contentH);
+            return;
+        }
 
         if (accentCompassActive) {
             drawAccentCompass(canvas, w, contentH);
@@ -616,7 +658,7 @@ public final class HudCandidateView extends View {
         if (cjkSwitchVisible) {
             boolean cjkActive = (inputScriptMode != CjkEngine.SCRIPT_LATIN);
             pillPaint.setColor(cjkActive ? 0xFF065F46 : 0xFF1A212D);
-            tmpRect.set(w - sideW - scriptW, pad, w - sideW - 2f * dp, h - pad);
+            tmpRect.set(w - sideW - emojiWidth() - scriptW, pad, w - sideW - emojiWidth() - 2f * dp, h - pad);
             canvas.drawRoundRect(tmpRect, 8f * dp, 8f * dp, pillPaint);
             textPaint.setTextSize((cjkActive ? 13.5f : 11f) * dp);
             textPaint.setColor(cjkActive ? 0xFF6EE7B7 : 0xFF94A3B8);
@@ -633,8 +675,16 @@ public final class HudCandidateView extends View {
         textPaint.setColor(0xFFB7CFDF);
         canvas.drawText("{ }", tmpRect.centerX(), h * 0.75f, textPaint);
 
+        if (emojiAllowed) {
+            tmpRect.set(w - sideW - emojiWidth(), pad, w - sideW - 2f * dp, h - pad);
+            pillPaint.setColor(emojiButtonDown ? 0xFF075985 : 0xFF1A2534);
+            canvas.drawRoundRect(tmpRect, 8f * dp, 8f * dp, pillPaint);
+            textPaint.setTextSize(22f * dp);
+            canvas.drawText("😊", tmpRect.centerX(), tmpRect.centerY() -
+                    (textPaint.ascent() + textPaint.descent()) * .5f, textPaint);
+        }
         float midStart = sideW + pad;
-        float midEnd = w - sideW - scriptW - pad;
+        float midEnd = w - sideW - scriptW - emojiWidth() - pad;
         float slotW = (midEnd - midStart) / 3f;
 
         if (statusToast != null && System.currentTimeMillis() < statusToastUntilMs) {
@@ -651,13 +701,14 @@ public final class HudCandidateView extends View {
             float sx0 = midStart + i * slotW + 2f * dp;
             float sx1 = midStart + (i + 1) * slotW - 2f * dp;
             tmpRect.set(sx0, pad, sx1, h - pad);
+            float available = Math.max(1f, tmpRect.width() - 8f * dp);
 
             if (i == 0 && hasClipboardChip()) {
                 pillPaint.setColor(0xFF064E3B);
                 canvas.drawRoundRect(tmpRect, 8f * dp, 8f * dp, pillPaint);
                 textPaint.setColor(0xFF6EE7B7);
                 textPaint.setTextSize(12.8f * dp);
-                canvas.drawText("📋 " + ellipsize(clipPreview, 10), tmpRect.centerX(), h * 0.60f, textPaint);
+                drawFitted(canvas, "📋 " + ellipsize(clipPreview, 10), h * 0.60f, available, textPaint);
                 canvas.drawText(getContext().getString(R.string.hud_paste_hint), tmpRect.centerX(), 10.5f * dp, subTextPaint);
                 continue;
             }
@@ -684,11 +735,19 @@ public final class HudCandidateView extends View {
             int slot=pressedWords==null?alternateColumn:pressedAlternate;
             String alt=pressedWords==null?alternateWord:pressedWord;
             if (!word.isEmpty()) {
-                canvas.drawText(ellipsize(word, 13), tmpRect.centerX(), h * 0.60f, textPaint);
-                canvas.drawText(i==slot ? "↑   ⏱ "+ellipsize(alt,10) : "↑",
-                        tmpRect.centerX(), 10.5f * dp, subTextPaint);
+                drawFitted(canvas, ellipsize(word, 13), h * 0.60f, available, textPaint);
+                drawFitted(canvas, i==slot ? "↑   ⏱ "+ellipsize(alt,10) : "↑",
+                        10.5f * dp, available, subTextPaint);
             }
         }
+    }
+
+    private void drawFitted(Canvas canvas, String label, float baseline, float width, Paint p) {
+        float size = p.getTextSize();
+        float measured = p.measureText(label);
+        if (measured > width) p.setTextSize(size * width / measured);
+        canvas.drawText(label, tmpRect.centerX(), baseline, p);
+        if (measured > width) p.setTextSize(size);
     }
 
     private void drawShift(Canvas canvas) {
@@ -758,7 +817,9 @@ public final class HudCandidateView extends View {
 
     private void cancelContact() {
         handler.removeCallbacks(symLongPressRunnable);
-        boolean redraw = pressedDigitCol >= 0 || pressedWords != null || pressedSymbol >= 0;
+        if (emojiMode) emojiPanel.cancel();
+        boolean redraw = pressedDigitCol >= 0 || pressedWords != null || pressedSymbol >= 0 || emojiButtonDown;
+        emojiButtonDown = false;
         pressedSymbol = -1;
         pressedWords = null;
         pressedWord = null;
@@ -770,6 +831,7 @@ public final class HudCandidateView extends View {
     }
 
     void resetContact() {
+        closeEmoji();
         cancelContact();
         blockDigitsUntil = 0;
     }
@@ -808,8 +870,16 @@ public final class HudCandidateView extends View {
             return true;
         }
 
+        if (emojiMode) {
+            if (down) contactActive = true;
+            if (contactActive) emojiPanel.touch(event, w);
+            if (action == MotionEvent.ACTION_UP) contactActive = false;
+            return true;
+        }
         float sideW = 50f * dp;
         float scriptW = cjkSwitchVisible ? (44f * dp) : 0f;
+        boolean emojiButton = emojiAllowed && !symbolsMode && !digit &&
+                x >= w - sideW - emojiWidth() && x < w - sideW;
         if (down) {
             if (digit && event.getDownTime() < blockDigitsUntil) return true;
             contactActive = true;
@@ -824,6 +894,9 @@ public final class HudCandidateView extends View {
             } else if (!symbolsMode && x >= w - sideW) {
                 symBtnDown = true;
                 handler.postDelayed(symLongPressRunnable, 380);
+            } else if (emojiButton) {
+                emojiButtonDown = true;
+                invalidate();
             } else if (!symbolsMode) {
                 pressedWords = candidates;
                 pressedAlternate = alternateColumn;
@@ -836,6 +909,7 @@ public final class HudCandidateView extends View {
         // A slide across the boundary, a second pointer or a cancelled Android
         // navigation gesture must never turn into a different button on UP.
         if ((symbolsMode && symbolAt(x, y, w, contentH) != pressedSymbol)
+                || emojiButton != emojiButtonDown
                 || digit != (pressedDigitCol >= 0)
                 || (digit && (column != pressedDigitCol || Math.abs(x - downX) > touchSlop
                     || Math.abs(y - downY) > touchSlop))
@@ -852,6 +926,10 @@ public final class HudCandidateView extends View {
         int picked = pressedSymbol;
         boolean heldShift = event.getEventTime() - event.getDownTime() >= SHIFT_HOLD_MS;
         cancelContact();
+        if (emojiButton) {
+            openEmoji();
+            return true;
+        }
         if (digit) {
             boolean held = digitBarMode == Prefs.DIGIT_BAR_TACTILE
                     && event.getEventTime() - event.getDownTime() >= DIGIT_HOLD_MS;
@@ -880,10 +958,10 @@ public final class HudCandidateView extends View {
             if (downX <= sideW) {
                 if (heldShift) listener.onHoldShift(); else listener.onToggleShift();
             }
-        } else if (cjkSwitchVisible && x >= w - sideW - scriptW) {
+        } else if (cjkSwitchVisible && x >= w - sideW - emojiWidth() - scriptW) {
             listener.onCycleInputScript();
         } else {
-            float midW = w - 2f * sideW - scriptW;
+            float midW = Math.max(1f, w - 2f * sideW - emojiWidth() - scriptW);
             int col = Math.min(2, Math.max(0, (int) (((x - sideW) / midW) * 3f)));
             if (col == 0 && hasClipboardChip()) {
                 listener.onPasteClipboard(clipFullText);
