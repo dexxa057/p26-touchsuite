@@ -1,5 +1,6 @@
 package com.zinwa.p26touch;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
@@ -7,6 +8,7 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
+import android.view.animation.DecelerateInterpolator;
 import java.io.IOException;
 import java.util.List;
 
@@ -26,11 +28,13 @@ final class EmojiPanel {
     private EmojiCatalog catalog;
     private boolean loading;
     private SharedPreferences history;
-    private List<String[]> items;
+    private List<String[]> home;
+    private boolean homeDirty;
     private String[] variants;
     private int tab, page, pressed = NONE;
-    private float fromX, fromY;
+    private float fromX, fromY, offset;
     private boolean paging;
+    private final ValueAnimator settle = new ValueAnimator();
     private final Runnable showVariants = this::revealVariants;
 
     private void revealVariants() {
@@ -48,6 +52,11 @@ final class EmojiPanel {
         this.dp = dp;
         slop = ViewConfiguration.get(view.getContext()).getScaledTouchSlop();
         paint.setTextAlign(Paint.Align.CENTER);
+        settle.setInterpolator(new DecelerateInterpolator(1.5f));
+        settle.addUpdateListener(animation -> {
+            offset = (float) animation.getAnimatedValue();
+            view.invalidate();
+        });
     }
 
     void open(boolean personalize) {
@@ -76,37 +85,47 @@ final class EmojiPanel {
 
     private String recent() { return history == null ? "" : history.getString("recent", ""); }
 
+    private void refreshHome() {
+        home = catalog.home(recent());
+        homeDirty = false;
+    }
+
     private void select(int group) {
         cancel();
         variants = null;
+        if (catalog != null && catalog.firstPage(group) < 0) group = 0;
         tab = group;
-        page = 0;
-        items = catalog == null ? null : group == 0 ? catalog.home(recent()) : catalog.category(group);
+        page = catalog == null ? 0 : catalog.firstPage(group);
+        if (catalog != null && (tab == 0 || home == null)) refreshHome();
         view.invalidate();
     }
 
     void close() {
         cancel();
-        items = null;
+        home = null;
+        homeDirty = false;
         variants = null;
         history = null;
     }
 
     void cancel() {
         view.removeCallbacks(showVariants);
-        if (pressed != NONE) view.invalidate();
+        settle.cancel();
+        if (pressed != NONE || offset != 0) view.invalidate();
+        offset = 0;
         pressed = NONE;
         paging = false;
     }
 
-    private int pages() {
-        return items == null ? 1 : Math.max(1, (items.size() + EmojiCatalog.PAGE - 1) / EmojiCatalog.PAGE);
+    private boolean canMove(int direction) {
+        return catalog != null && variants == null && page + direction >= 0
+                && page + direction < catalog.pageCount();
     }
 
     private String[] family(int key) {
-        if (key < 10 || key >= ABC || items == null) return null;
-        int idx = page * EmojiCatalog.PAGE + key - 10;
-        return idx < items.size() ? items.get(idx) : null;
+        if (key < 10 || key >= ABC || catalog == null) return null;
+        List<String[]> rows = page == 0 ? home : catalog.page(page);
+        return key - 10 < rows.size() ? rows.get(key - 10) : null;
     }
 
     private String value(int key) {
@@ -118,8 +137,20 @@ final class EmojiPanel {
         return row == null ? null : row[0];
     }
 
-    private void move(int delta) {
-        if (variants == null) page = Math.max(0, Math.min(pages() - 1, page + delta));
+    // Offset is a fraction of the view width. Commit at release, so a second
+    // gesture can immediately interrupt the animation on the destination page.
+    private void move(int delta, float drag) {
+        if (delta != 0 && canMove(delta)) {
+            page += delta;
+            tab = catalog.tabForPage(page);
+            drag += delta;
+        }
+        if (drag != 0 && view.isAttachedToWindow() && ValueAnimator.areAnimatorsEnabled()) {
+            offset = drag;
+            settle.setFloatValues(drag, 0f);
+            settle.setDuration(85 + Math.round(90 * Math.abs(drag)));
+            settle.start();
+        }
         view.invalidate();
     }
 
@@ -137,6 +168,9 @@ final class EmojiPanel {
         int key = hit(x, y, width);
         if (action == MotionEvent.ACTION_DOWN) {
             cancel();
+            // Keep the grid still during repeated taps. Prepare fresh recents
+            // before a drag from the first smiley page can reveal them.
+            if (page == 1 && homeDirty) refreshHome();
             pressed = key;
             fromX = x;
             fromY = y;
@@ -147,16 +181,25 @@ final class EmojiPanel {
         }
         if (pressed == NONE) return;
         float dx = x - fromX, dy = y - fromY;
-        if (pressed >= 10 && pressed < ABC && variants == null && Math.abs(dx) > slop
-                && Math.abs(dx) > Math.abs(dy) * 1.4f) {
-            view.removeCallbacks(showVariants);
-            paging = true;
+        boolean horizontal = Math.abs(dx) > Math.abs(dy) * 1.25f;
+        if (!paging && pressed >= 10 && pressed < ABC && catalog != null && variants == null) {
+            // Allow the initial few pixels to cross a cell boundary. A vertical
+            // drag or a cancelled contact must never turn into an insertion.
+            if (Math.max(Math.abs(dx), Math.abs(dy)) > slop) {
+                if (!horizontal) { cancel(); return; }
+                view.removeCallbacks(showVariants);
+                paging = true;
+            } else if (action == MotionEvent.ACTION_MOVE) return;
         }
         if (paging) {
+            int direction = dx < 0 ? 1 : -1;
+            offset = dx / width;
+            if (!canMove(direction)) offset *= .12f;
             if (action == MotionEvent.ACTION_UP) {
+                float drag = offset;
                 cancel();
-                if (Math.abs(dx) > 30 * dp && Math.abs(dx) > Math.abs(dy) * 1.4f) move(dx < 0 ? 1 : -1);
-            }
+                move(horizontal && Math.abs(dx) >= 30 * dp ? direction : 0, drag);
+            } else view.invalidate();
             return;
         }
         if (key != pressed || Math.abs(dy) > 2 * slop || Math.abs(dx) > 2 * slop) { cancel(); return; }
@@ -172,9 +215,9 @@ final class EmojiPanel {
             case ABC: view.closeEmoji(); return;
             case PREV:
                 if (variants != null) { variants = null; view.invalidate(); }
-                else move(-1);
+                else move(-1, 0);
                 return;
-            case NEXT: move(1); return;
+            case NEXT: move(1, 0); return;
             case SPACE: listener.onInsertSymbol(" "); return;
             case DEL: listener.onEmojiBackspace(); return;
             case GAP: return;
@@ -183,6 +226,7 @@ final class EmojiPanel {
                 if (emoji == null) return;
                 if (listener.onInsertEmoji(emoji) && history != null) {
                     history.edit().putString("recent", catalog.remember(recent(), emoji)).apply();
+                    homeDirty = true;
                 }
                 variants = null;
                 view.invalidate();
@@ -197,6 +241,27 @@ final class EmojiPanel {
         c.drawText(label, rect.centerX(), rect.centerY() - (paint.ascent()+paint.descent()) / 2f, paint);
     }
 
+    private void drawGrid(Canvas c, int index, float left, int w) {
+        List<String[]> rows = index == 0 ? home : catalog.page(index);
+        int count = variants != null ? variants.length : rows.size();
+        float col = w / (float) EmojiCatalog.COLS, gap = 1.6f * dp;
+        int save = c.save();
+        c.translate(left, 0);
+        for (int k = 0; k < count; k++) {
+            float x = k % EmojiCatalog.COLS * col;
+            if (left + x >= w || left + x + col <= 0) continue;
+            float y = (TAB + k / EmojiCatalog.COLS * ROW) * dp;
+            rect.set(x+gap, y+gap, x+col-gap, y+ROW*dp-gap);
+            String emoji = variants == null ? rows.get(k)[0] : variants[k];
+            tile(c, 10+k, emoji, 0xFF141B26, 0xFFF1F5F9, 26);
+            if (variants == null && rows.get(k).length > 1) {
+                paint.setColor(0xFF7DD3FC);
+                c.drawCircle(rect.right - 5*dp, rect.bottom - 5*dp, 1.7f * dp, paint);
+            }
+        }
+        c.restoreToCount(save);
+    }
+
     void draw(Canvas c, int w, int h) {
         float col = w / 10f, gap = 1.6f * dp;
         for (int i = 0; i < EmojiCatalog.COLS; i++) {
@@ -207,29 +272,26 @@ final class EmojiPanel {
                 c.drawRoundRect(rect.centerX()-9*dp,rect.bottom-2*dp,rect.centerX()+9*dp,rect.bottom,dp,dp,paint);
             }
         }
-        for (int k = 0; k < EmojiCatalog.PAGE; k++) {
-            int key = 10 + k;
-            String emoji = value(key);
-            if (emoji == null) continue;
-            float left = k%10 * col, top = (TAB + k/10 * ROW)*dp;
-            rect.set(left+gap, top+gap, left+col-gap, top+ROW*dp-gap);
-            tile(c, key, emoji, 0xFF141B26, 0xFFF1F5F9, 26);
-            if (variants == null && family(key).length > 1) {
-                paint.setColor(0xFF7DD3FC);
-                c.drawCircle(rect.right - 5*dp, rect.bottom - 5*dp, 1.7f * dp, paint);
-            }
+        if (catalog != null) {
+            int save = c.save();
+            c.clipRect(0, TAB*dp, w, (TAB + 3*ROW)*dp);
+            drawGrid(c, page, offset*w, w);
+            int neighbor = offset < 0 ? 1 : -1;
+            if (offset != 0 && canMove(neighbor))
+                drawGrid(c, page+neighbor, (offset+neighbor)*w, w);
+            c.restoreToCount(save);
         }
         float top = (TAB + ROW*3)*dp + gap;
         rect.set(gap, top, 2*col-gap, h-gap);
         tile(c, ABC, "ABC", 0xFF114363, 0xFFE0F2FE, 15);
         rect.set(2*col+gap, top, 3*col-gap, h-gap);
         tile(c, PREV, variants == null ? "‹" : "↩", 0xFF1A2534,
-                page > 0 || variants != null ? 0xFF7DD3FC : 0xFF536171, 24);
+                canMove(-1) || variants != null ? 0xFF7DD3FC : 0xFF536171, 24);
         rect.set(3*col+gap, top, 5*col-gap, h-gap);
-        tile(c, GAP, items == null ? "…" : variants == null ? (page+1)+" / "+pages() : variants[0],
+        tile(c, GAP, catalog == null ? "…" : variants == null ? (page+1)+" / "+catalog.pageCount() : variants[0],
                 0xFF0E1117,0xFFB7CFDF,14);
         rect.set(5*col+gap, top, 6*col-gap, h-gap);
-        tile(c, NEXT, "›", 0xFF1A2534, page+1 < pages() && variants == null ? 0xFF7DD3FC : 0xFF536171,24);
+        tile(c, NEXT, "›", 0xFF1A2534, canMove(1) ? 0xFF7DD3FC : 0xFF536171,24);
         rect.set(6*col+gap, top, 8*col-gap, h-gap);
         tile(c, SPACE, "␣", 0xFF1A2534,0xFFCBD5E1,22);
         rect.set(8*col+gap, top, w-gap, h-gap);

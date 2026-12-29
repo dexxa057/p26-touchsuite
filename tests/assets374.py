@@ -1,4 +1,4 @@
-"""Offline v3.7.10 distribution checks, including all mmap address ranges."""
+"""Offline v3.7.11 distribution checks, including all mmap address ranges."""
 from pathlib import Path
 from zipfile import ZipFile, ZIP_STORED, ZIP_DEFLATED
 import hashlib, math, re, struct, runpy
@@ -363,7 +363,7 @@ with ZipFile(dist/'P26TouchSuite.apk') as apk:
         assert ('Java_com_zinwa_p26touch_GlideDecoder_'+method).encode() in so
     with ZipFile(dist/'P26-TouchSuite-Magisk.zip') as mod:
         assert apk.read('assets/p26-touchd')==(dist/'p26-touchd').read_bytes()==mod.read('system/bin/p26-touchd')
-        assert b'version=v3.7.10\nversionCode=25' in mod.read('module.prop')
+        assert b'version=v3.7.11\nversionCode=26' in mod.read('module.prop')
     for line in (dist/'SHA256SUMS.txt').read_text().splitlines():
         digest,name=line.split()
         assert hashlib.sha256((dist/name).read_bytes()).hexdigest()==digest
@@ -383,7 +383,7 @@ for resource in translations:
     assert fields==reference,resource
 manifest=ET.parse(root/'android/AndroidManifest.xml').getroot()
 attr='{http://schemas.android.com/apk/res/android}'
-assert (manifest.get(attr+'versionName'),manifest.get(attr+'versionCode'))==('3.7.10','25')
+assert (manifest.get(attr+'versionName'),manifest.get(attr+'versionCode'))==('3.7.11','26')
 permissions={p.get(attr+'name') for p in manifest.findall('uses-permission')}
 assert {'android.permission.INTERNET','android.permission.REQUEST_INSTALL_PACKAGES'}<=permissions
 provider,=[p for p in manifest.findall('application/provider') if p.get(attr+'name')=='.UpdateApkProvider']

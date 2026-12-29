@@ -63,11 +63,75 @@ public final class EmojiViewTrials implements HudCandidateView.ActionListener {
         measure();
     }
     private void tap(float x,float y) { tap(x,y,45); }
-    private void draw() {
+    private Bitmap frame() {
         Bitmap image=Bitmap.createBitmap(width,hud.getHeight(),Bitmap.Config.ARGB_8888);
         hud.draw(new Canvas(image));
+        return image;
+    }
+    private void draw() {
+        Bitmap image=frame();
         check(image.getPixel(width/2,hud.getHeight()/2)!=0,"painted view");
         image.recycle();
+    }
+
+    private void swipe(float x, float end, float dy, boolean cancel) {
+        long start=SystemClock.uptimeMillis();
+        event(MotionEvent.ACTION_DOWN,x,62,start,0);
+        event(MotionEvent.ACTION_MOVE,(x+end)/2,62+dy/2,start,46);
+        event(cancel ? MotionEvent.ACTION_CANCEL : MotionEvent.ACTION_UP,end,62+dy,start,102);
+        if(!text.isEmpty()) throw new AssertionError("Swipe inserted "+text);
+    }
+
+    private void expectFirst(String expected) {
+        tap(27,61);
+        if(!text.equals(expected)) throw new AssertionError("Expected "+expected+", got "+text);
+        text="";
+    }
+
+    private int scrollTrials() {
+        hud.setEmojiPolicy(true,false);
+        tap(479,23);
+        text="";
+        java.util.List<String> first=new java.util.ArrayList<>();
+        first.add(entries.home("").get(0)[0]);
+        for(int tab=1;tab<EmojiCatalog.TABS.length;tab++) {
+            java.util.List<String[]> rows=entries.category(tab);
+            for(int i=0;i<rows.size();i+=30) first.add(rows.get(i)[0]);
+        }
+        swipe(108,410,0,false); // first-page edge
+        swipe(290,270,0,false); // horizontal drag below the page threshold
+        swipe(290,285,73,false); // vertical drag
+        swipe(400,110,0,true); // interrupted by Android
+        expectFirst(first.get(0));
+        // A drag starting near a cell boundary must track the finger before UP.
+        Bitmap still=frame();
+        long t=SystemClock.uptimeMillis();
+        event(MotionEvent.ACTION_DOWN,389,62,t,0);
+        event(MotionEvent.ACTION_MOVE,386,62,t,12);
+        event(MotionEvent.ACTION_MOVE,240,62,t,72);
+        Bitmap moving=frame();
+        check(!moving.sameAs(still),"live horizontal motion");
+        moving.recycle();
+        event(MotionEvent.ACTION_MOVE,389,62,t,111);
+        event(MotionEvent.ACTION_UP,389,62,t,142);
+        Bitmap back=frame();
+        check(back.sameAs(still) && text.isEmpty(),"return to origin");
+        back.recycle();
+        still.recycle();
+        for(int i=1;i<first.size();i++) {
+            swipe(407,130,6,false);
+            expectFirst(first.get(i));
+        }
+        swipe(407,130,0,false);
+        expectFirst(first.get(first.size()-1));
+        for(int i=first.size()-2;i>=0;i--) {
+            swipe(130,407,-7,false);
+            expectFirst(first.get(i));
+        }
+        tap(305,191); expectFirst(first.get(1));
+        tap(138,191); expectFirst(first.get(0));
+        hud.closeEmoji();
+        return 2*(first.size()-1);
     }
 
     // Visit every displayed page and tone via the same contact path as a tap.
@@ -140,6 +204,7 @@ public final class EmojiViewTrials implements HudCandidateView.ActionListener {
         tap(53,191);
         hud.setEmojiPolicy(false,false);
         tap(479,23); check(!hud.isEmojiMode(),"hidden in restricted editor");
+        int transitions=scrollTrials();
         int picked=allPages();
         if (picked!=supported) throw new AssertionError("Selected "+picked+" of "+supported);
         hud.setScriptState(true,CjkEngine.SCRIPT_ZH);
@@ -152,7 +217,7 @@ public final class EmojiViewTrials implements HudCandidateView.ActionListener {
             hud.resetContact();
             check(!hud.isEmojiMode(),"reset "+mode);
         }
-        return "EMOJI_VIEW_OK "+checks+" selected="+picked+"\n";
+        return "EMOJI_VIEW_OK "+checks+" selected="+picked+" transitions="+transitions+"\n";
     }
 
     public boolean onInsertEmoji(String s) { text+=s; return true; }

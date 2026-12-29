@@ -153,6 +153,20 @@ public final class Symbols extends Editing {
             }
         }
         check(all.size()==3944, "incomplete catalogue");
+        check(catalog.firstPage(0)==0 && catalog.tabForPage(0)==0 && catalog.pageCount()==69,
+                "recents followed by the complete catalogue");
+        int page=1;
+        for (int tab=1;tab<EmojiCatalog.TABS.length;tab++) {
+            check(catalog.firstPage(tab)==page,"tab jumps to first page");
+            java.util.List<String[]> rows=catalog.category(tab);
+            for(int start=0; start<rows.size(); start+=EmojiCatalog.PAGE) {
+                check(catalog.tabForPage(page)==tab,"page highlights its own category");
+                check(catalog.page(page).equals(rows.subList(start,Math.min(start+EmojiCatalog.PAGE,rows.size()))),
+                        "no duplicate or missing emoji at a page boundary");
+                page++;
+            }
+        }
+        check(page==catalog.pageCount(), "no trailing empty page");
         String recents = "";
         for (String form:EmojiCatalog.COMMON) recents=catalog.remember(recents,form);
         recents=catalog.remember(recents,"👍🏾");
@@ -162,6 +176,10 @@ public final class Symbols extends Editing {
         EmojiCatalog limited = new EmojiCatalog(new java.io.FileInputStream("android/assets/emoji.txt"),
                 s -> s.equals("👍🏽") || s.equals("😂"));
         check(limited.category(2).size()==1 && limited.category(2).get(0)[0].equals("👍🏽"),"glyph check");
+        EmojiCatalog sparse = new EmojiCatalog(new java.io.FileInputStream("android/assets/emoji.txt"),
+                s -> s.equals("👋") || s.equals("🏁"));
+        check(sparse.pageCount()==3 && sparse.firstPage(1)==-1 && sparse.tabForPage(1)==2
+                && sparse.tabForPage(2)==9 && sparse.firstPage(9)==2,"skip unsupported categories");
         info.inputType=InputType.TYPE_CLASS_TEXT;
         info.imeOptions=android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
         start("x");

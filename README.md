@@ -4,6 +4,14 @@
 
 > 📥 **Download / Téléchargement :** Grab **`P26TouchSuite.apk`** (and optional **`P26-TouchSuite-Magisk.zip`** for root auto-boot) from the [**Latest GitHub Release**](https://github.com/dexxa057/p26-touchsuite/releases/latest).
 
+### [v3.7.11](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.7.11) · Défilement des emojis / Emoji scrolling
+
+**Français** — Ouvrez **😊** et posez le doigt sur la grille à l’écran. Glissez vers la gauche pour passer des récents aux visages, puis aux pages suivantes. Glissez vers la droite pour revenir. La grille suit le doigt et change automatiquement de catégorie. Les flèches **‹** et **›** suivent le même parcours. Touchez une icône en haut pour accéder directement à une catégorie, ou **🕘** pour retrouver les récents.
+
+**English** — Open **😊** and swipe left on the on-screen grid to go from recents to smileys and continue through the other categories. Swipe right to go back. The grid follows your finger. The **‹** and **›** arrows navigate the same pages. Tap a category icon to jump to it, or **🕘** to return to recents.
+
+[Validation sur le P26 et aperçu du glissement / P26 tests and swipe preview](tests/validation-v3711.md)
+
 ### [v3.7.10](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.7.10) · Emojis Android / Android emoji
 
 ![Touche emoji et ruban des symboles sur le P26 / Emoji key and symbol ribbon on P26](tests/emoji-key.png)

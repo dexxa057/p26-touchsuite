@@ -7,6 +7,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +22,8 @@ final class EmojiCatalog {
             "😉 💪 😢 💯 🤗 😋 😇 👀 👌 ✅").split(" ");
     private final List<List<String[]>> groups = new ArrayList<>();
     private final Map<String,String[]> families = new HashMap<>();
+    private final List<List<String[]>> pages = new ArrayList<>();
+    private final int[] first = new int[TABS.length];
 
     EmojiCatalog(InputStream source, Predicate<String> supported) throws IOException {
         for (int i = 0; i < TABS.length; i++) groups.add(new ArrayList<>());
@@ -36,9 +39,28 @@ final class EmojiCatalog {
                 for (String form : forms) families.put(form, forms);
             }
         }
+        // Page zero is a per-editor snapshot. Never store personal choices here.
+        pages.add(Collections.emptyList());
+        for (int tab = 1; tab < groups.size(); tab++) {
+            List<String[]> rows = groups.get(tab);
+            first[tab] = rows.isEmpty() ? -1 : pages.size();
+            for (int start = 0; start < rows.size(); start += PAGE) {
+                pages.add(rows.subList(start, Math.min(start + PAGE, rows.size())));
+            }
+        }
     }
 
     List<String[]> category(int tab) { return groups.get(tab); }
+    int pageCount() { return pages.size(); }
+    int firstPage(int tab) { return first[tab]; }
+    List<String[]> page(int index) { return pages.get(index); }
+
+    int tabForPage(int index) {
+        for (int i = first.length - 1; i > 0; i--) {
+            if (first[i] >= 0 && first[i] <= index) return i;
+        }
+        return 0;
+    }
 
     // Snapshot the first page so repeated taps do not move the key under a thumb.
     List<String[]> home(String history) {

@@ -410,7 +410,7 @@ Avec `-e dock compact`, la hauteur mesurée doit être la somme des deux rangée
 
 ## Palette d’emojis Android
 
-Pour la v3.7.10, lancer `python3 tests/symbols.py` sur ordinateur. Le catalogue est construit à partir des entrées entièrement qualifiées du [fichier officiel Unicode Emoji 17.0](https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt). Pour le régénérer, lancer `python3 scripts/emoji_catalog.py /chemin/vers/emoji-test.txt`. La compilation courante utilise les données déjà présentes dans le dépôt.
+Pour la v3.7.11, lancer `python3 tests/symbols.py` sur ordinateur. Le catalogue est construit à partir des entrées entièrement qualifiées du [fichier officiel Unicode Emoji 17.0](https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt). Pour le régénérer, lancer `python3 scripts/emoji_catalog.py /chemin/vers/emoji-test.txt`. La compilation courante utilise les données déjà présentes dans le dépôt.
 
 Sur le P26 à 416 dpi avec ruban tactile compact et français QWERTZ, installer l’éditeur de test décrit plus haut et lancer le scénario suivant.
 
@@ -418,9 +418,11 @@ Sur le P26 à 416 dpi avec ruban tactile compact et français QWERTZ, installer 
 adb -s "$SERIAL" shell am instrument -w -r -e mode emoji -e dock compact -e ribbon symbols -e delay 35 local.p26.validation/.Run
 ```
 
-Le test vérifie les appuis, les variantes, les changements de page, la suppression d’une séquence complète avec les deux touches d’effacement, le retour à la saisie physique et le changement de champ. Le champ interdit l’apprentissage personnalisé. L’ordre de la première page doit donc rester stable après fermeture et réouverture.
+Le résultat attendu est `EMOJI_OK 30` avec le code final `-1`. Les glissements partent de la grille de l’écran. Ils vérifient l’aller-retour depuis les récents, la transition entre les visages et les personnes, les deux flèches, les mouvements trop courts et les annulations. Ajouter `-e samples 1` pour voir notamment les deux pages à mi-parcours. Si le service tactile est arrêté, ajouter `-e physical 1` pour rejouer uniquement ce scénario avec les codes du clavier physique du P26.
 
-Le banc isolé permet aussi de vérifier la couverture de la police, les limites de suppression des caractères et l’affichage de la palette avec des récents fictifs. Lancer les commandes depuis la racine du dépôt en vérifiant d’abord que le paquet de test est absent. Le banc utilise le DEX de la version 3.7.10 et son propre stockage.
+Le test vérifie aussi les appuis, les variantes, la suppression d’une séquence complète avec les deux touches d’effacement, le retour à la saisie physique et le changement de champ. Le champ interdit l’apprentissage personnalisé. L’ordre de la première page doit donc rester stable après fermeture et réouverture.
+
+Le banc isolé permet aussi de vérifier la couverture de la police, les limites de suppression des caractères et l’affichage de la palette avec des récents fictifs. Lancer les commandes depuis la racine du dépôt en vérifiant d’abord que le paquet de test est absent. Le banc utilise le DEX de la version 3.7.11 et son propre stockage.
 
 ```bash
 out="$(mktemp -d)"
@@ -430,7 +432,7 @@ adb -s "$SERIAL" shell am instrument -w -r -e emoji 1 local.p26.benchmark/.Measu
 adb -s "$SERIAL" uninstall local.p26.benchmark
 ```
 
-Vérifier `EMOJI_VIEW_OK 28`, `GLYPHS_OK`, `split=0` et le code final `-1`. La valeur de `selected` doit correspondre à `supported`, le nombre de séquences reconnues par la police installée. Les 28 contrôles de la vue utilisent un catalogue préchargé et un récepteur de test. Le scénario précédent vérifie le chargement à l’ouverture et la communication avec l’éditeur Android.
+Vérifier `EMOJI_VIEW_OK 30`, `GLYPHS_OK`, `split=0` et le code final `-1`. La valeur de `selected` doit correspondre à `supported`, le nombre de séquences reconnues par la police installée. Les 30 contrôles de la vue utilisent un catalogue préchargé et un récepteur de test. Le parcours vérifie aussi les 136 transitions entre les 69 pages dans les deux sens lorsque tous les emojis sont disponibles. Le scénario précédent vérifie le chargement à l’ouverture et la communication avec l’éditeur Android.
 
 ## Appuis longs, verrouillage des majuscules et caractères spéciaux
 

@@ -90,11 +90,14 @@ public class Run extends Instrumentation {
             String ime=Settings.Secure.getString(ctx.getContentResolver(),Settings.Secure.DEFAULT_INPUT_METHOD);
             if(ime==null||!ime.startsWith("com.zinwa.p26touch/"))throw new IllegalStateException("Inactive P26 IME");
             boolean chatRaw=mode.equals("chat-direct");
+            // Screen paging is independent of the keyboard's capacitive sensor.
+            // Allow this trial to run before Shizuku has started the virtual keyboard.
+            boolean physical=chatRaw || (mode.equals("emoji") && "1".equals(params.getString("physical")));
             for(int id:InputDevice.getDeviceIds()){
                 InputDevice d=InputDevice.getDevice(id);
                 if(d==null) continue;
                 String name=d.getName();
-                if(chatRaw ? !d.isExternal() && !d.isVirtual() &&
+                if(physical ? !d.isExternal() && !d.isVirtual() &&
                         ("P26-keyboard".equals(name) || "qpnp_keypad".equals(name))
                         : "p26-virtual-kbd".equals(name)) {
                     if(device>=0)throw new IllegalStateException("Ambiguous P26 keyboard");
@@ -102,7 +105,7 @@ public class Run extends Instrumentation {
                 }
             }
             if(device<0)throw new IllegalStateException("No P26 keyboard");
-            log("RUN "+mode+" IME="+ime+" device="+device+" delay="+delay);
+            log("RUN "+mode+" IME="+ime+" device="+device+" delay="+delay+" physical="+physical);
             f=(Field)startActivitySync(new Intent(ctx,Field.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS));
             SystemClock.sleep(1200);
             int normal=InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES;

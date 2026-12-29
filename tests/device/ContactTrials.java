@@ -304,15 +304,58 @@ final class ContactTrials {
         if (imeHeight != expected) throw new AssertionError("Emoji height "+imeHeight+", expected "+expected);
     }
 
-    private void emojiSwipe() {
+    private void emojiSwipe(float from, float to, boolean cancel, String capture) {
         long start=SystemClock.uptimeMillis();
         float y=height-imeHeight+66*dp;
-        send(start,MotionEvent.ACTION_DOWN,width*.28f,y);
-        SystemClock.sleep(70);
-        send(start,MotionEvent.ACTION_MOVE,width*.44f,y);
-        SystemClock.sleep(70);
-        send(start,MotionEvent.ACTION_UP,width*.71f,y);
-        SystemClock.sleep(140);
+        send(start,MotionEvent.ACTION_DOWN,width*from,y);
+        try {
+            for(int i=1;i<=5;i++) {
+                SystemClock.sleep(28);
+                send(start,MotionEvent.ACTION_MOVE,width*(from+(to-from)*i/5f),y);
+            }
+            if(capture!=null && run.params.containsKey("samples")) {
+                SystemClock.sleep(95);
+                sample(capture);
+            }
+        } finally {
+            send(start,cancel ? MotionEvent.ACTION_CANCEL : MotionEvent.ACTION_UP,width*to,y);
+        }
+        SystemClock.sleep(220);
+    }
+
+    private void firstEmoji(String label, String emoji) {
+        tap(width*.05f,61,55);
+        check(label,"Xa"+emoji);
+        tap(width*.90f,191,55);
+    }
+
+    private void emojiPaging() {
+        emojiSwipe(.25f,.75f,false,null);
+        firstEmoji("left-edge","😂");
+        emojiSwipe(.75f,.25f,false,"emoji-slide");
+        check("advance-without-inserting","Xa");
+        firstEmoji("recents-to-smileys","😀");
+        emojiSwipe(.75f,.25f,false,null);
+        firstEmoji("smileys-second-page","🤭");
+        emojiSwipe(.25f,.75f,false,null);
+        firstEmoji("smileys-back","😀");
+        emojiSwipe(.25f,.75f,false,null);
+        firstEmoji("smileys-to-recents","😂");
+        emojiSwipe(.75f,.71f,false,null);
+        firstEmoji("short-drag","😂");
+        emojiSwipe(.75f,.25f,true,null);
+        firstEmoji("cancelled-drag","😂");
+        tap(width*.55f,191,55);
+        firstEmoji("next-from-recents","😀");
+        tap(width*.25f,191,55);
+        firstEmoji("previous-to-recents","😂");
+        tap(width*.25f,20,55);
+        emojiSwipe(.25f,.75f,false,null);
+        firstEmoji("people-to-last-smileys","🩵");
+        emojiSwipe(.75f,.25f,false,null);
+        firstEmoji("last-smileys-to-people","👋");
+        tap(width*.05f,20,55);
+        check("return-to-recents","Xa");
     }
 
     void emojiTrials() {
@@ -326,6 +369,7 @@ final class ContactTrials {
         SystemClock.sleep(600);
         sample("emoji-home");
         check("open-emoji","Xa");
+        emojiPaging();
         tap(width*.05f,61,55);
         tap(width*.15f,61,55);
         check("two-emoji","Xa😂❤️");
@@ -350,7 +394,7 @@ final class ContactTrials {
             throw new AssertionError("Page did not change");
         checked++;
         tap(width*.90f,191,55);
-        emojiSwipe();
+        emojiSwipe(.28f,.71f,false,null);
         check("swipe-cancel","Xa");
         tap(width*.05f,61,55);
         check("first-page","Xa😀");
