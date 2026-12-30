@@ -164,10 +164,42 @@ public final class EmojiViewTrials implements HudCandidateView.ActionListener {
         return picked;
     }
 
+    private boolean hasTools() {
+        try {Class.forName("com.zinwa.p26touch.TypingExtras");return true;}
+        catch(ClassNotFoundException old){return false;}
+    }
+    private String tools;
+    public void onOpenTools(String hint) { tools=hint; }
+    private void toolsTrial() {
+        hud.hint("🙏");
+        tap(479,23,android.view.ViewConfiguration.getLongPressTimeout()+1);
+        check("🙏".equals(tools) && !hud.isEmojiMode(),"hold emoji opens tools");
+        tools=null;
+        long t=SystemClock.uptimeMillis();
+        event(MotionEvent.ACTION_DOWN,479,23,t,0);
+        event(MotionEvent.ACTION_MOVE,239,23,t,400);
+        event(MotionEvent.ACTION_UP,239,23,t,1500);
+        check(tools==null && !hud.isEmojiMode(),"no tools after drag");
+        hud.hint(null);
+        Context c=hud.getContext();
+        int strip=hud.getHeight()-Math.round(48*dp);
+        for(int i=0;i<3;i++) {
+            int height=new int[]{44,62,48}[i];
+            Prefs.optionSave(c,"row",height);
+            Prefs.optionSave(c,"theme",(i+1)%3);
+            Prefs.optionSave(c,"typeSize",new int[]{13,20,15}[i]);
+            hud.applyUiPrefs(Prefs.DIGIT_BAR_TACTILE,true);
+            measure();
+            check(hud.getHeight()==Math.round(height*dp)+strip,"custom row");
+            draw();
+        }
+    }
+
     public String run(int supported) {
         hud.setEmojiPolicy(true,true);
         measure();
         int initial=hud.getHeight();
+        if (hasTools()) toolsTrial();
         draw();
         for(int i=0;i<3;i++) {
             tap(115+135*i,23);

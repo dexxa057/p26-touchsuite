@@ -15,10 +15,11 @@ public final class Measure extends Instrumentation {
     private int mask, target, ranking;
     private boolean novel,quick,predictions,audit,fresh,damage,draw,replay,paths,fixed,sections;
     private int layout;
-    private boolean emoji;
+    private boolean emoji,tools,prefixes;
 
     public void onCreate(Bundle args) {
         super.onCreate(args);
+        tools = "1".equals(args.getString("tools"));
         emoji = "1".equals(args.getString("emoji"));
         mask = Integer.parseInt(args.getString("mask","1"));
         ranking = Integer.parseInt(args.getString("ranking","-1"));
@@ -29,7 +30,8 @@ public final class Measure extends Instrumentation {
         audit="1".equals(args.getString("audit"));
         sections="1".equals(args.getString("sections"));
         novel="1".equals(args.getString("novel"));
-        predictions = "1".equals(args.getString("predictions"));
+        prefixes = "1".equals(args.getString("prefixes"));
+        predictions = prefixes || "1".equals(args.getString("predictions"));
         target = Integer.parseInt(args.getString("target",String.valueOf(mask)));
         if(predictions && (Integer.bitCount(target)!=1 || (target & mask)!=target))
             throw new IllegalArgumentException("Expected one enabled language for the prediction trial");
@@ -43,6 +45,9 @@ public final class Measure extends Instrumentation {
     // Independent of the latency trace. Follow physical key centers, with a
     // second pass offset by a small, reproducible amount at each key.
     private String wordTrials(GlideDecoder decoder,boolean sweep) throws java.io.IOException {
+        boolean contextual;
+        try {Class.forName("com.zinwa.p26touch.DialogueMemory");contextual=sweep;}
+        catch(ClassNotFoundException old){contextual=false;}
         PassportLayout.KeySpec[] centers=new PassportLayout.KeySpec[26];
         for(PassportLayout.KeySpec k:PassportLayout.buildKeys(layout))
             if(k.letter>='a' && k.letter<='z') centers[k.letter-'a']=k;
@@ -118,6 +123,7 @@ public final class Measure extends Instrumentation {
                     timed3++;
                     break;
                 }
+                if(contextual)com.zinwa.p26touch.ToolsTrials.verifySwipe(decoder,trace,mask);
                 for(int i=0; i<guesses.size(); i++) {
                     if(target.equalsIgnoreCase(guesses.get(i))) {
                         if(i==0) top1++;
@@ -191,6 +197,11 @@ public final class Measure extends Instrumentation {
         int rc = Activity.RESULT_CANCELED;
         try {
             Context c = getTargetContext();
+            if (tools) {
+                result.putString("stream",com.zinwa.p26touch.ToolsTrials.run(c));
+                finish(Activity.RESULT_OK,result);
+                return;
+            }
             if (emoji) {
                 android.graphics.Paint glyph = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
                 java.text.BreakIterator clusters = java.text.BreakIterator.getCharacterInstance(Locale.ROOT);
@@ -284,6 +295,11 @@ public final class Measure extends Instrumentation {
             if(replay || paths) {
                 result.putString("stream",replay?com.zinwa.p26touch.PredictionTrials.replay(c,d,mask):
                         "DRAW "+wordTrials(d,true)+"\n");
+                finish(Activity.RESULT_OK,result);
+                return;
+            }
+            if(prefixes) {
+                result.putString("stream",com.zinwa.p26touch.PredictionTrials.prefixes(c,d,target));
                 finish(Activity.RESULT_OK,result);
                 return;
             }

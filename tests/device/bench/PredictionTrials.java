@@ -88,6 +88,42 @@ public final class PredictionTrials {
                 : decoder.predictNextWords(t[0],t[1],false,t.length>3?t[3]:"",false);
     }
 
+    /** Same prefixes as tests/language380.py. Bitsets identify only corpus row numbers. */
+    public static String prefixes(Context c, GlideDecoder decoder, int mask) throws Exception {
+        if (mask<=0 || mask>=64 || Integer.bitCount(mask)!=1)throw new IllegalArgumentException("Latin only");
+        String code=Prefs.LANG_CODES[Integer.numberOfTrailingZeros(mask)];
+        StringBuilder report=new StringBuilder();
+        for(String series:new String[]{"eval","new"}) {
+            java.util.BitSet[] first={new java.util.BitSet(),new java.util.BitSet(),new java.util.BitSet()};
+            java.util.BitSet[] trio={new java.util.BitSet(),new java.util.BitSet(),new java.util.BitSet()};
+            int[] counts=new int[3];
+            try(BufferedReader reader=new BufferedReader(new InputStreamReader(
+                    c.getAssets().open(series+"_"+code+".tsv"),StandardCharsets.UTF_8))) {
+                for(String line;(line=reader.readLine())!=null;) {
+                    String[] row=line.split("\t",-1);
+                    String raw=PassportLayout.stripToAsciiLetters(row[2]);
+                    if(raw.length()<=2)continue;
+                    for(int i=0;i<3 && i+1<raw.length();i++) {
+                        int n=counts[i]++;
+                        List<String> words=decoder.predictPrefix(raw.substring(0,i+1),row[0],row[1],false,false,row[3]);
+                        if(words.size()!=3)throw new AssertionError("Unexpected HUD size");
+                        if(row[2].equalsIgnoreCase(words.get(1)))first[i].set(n);
+                        if(words.stream().anyMatch(row[2]::equalsIgnoreCase))trio[i].set(n);
+                    }
+                }
+            }
+            for(int i=0;i<3;i++) {
+                int n=counts[i];
+                report.append("PREFIX ").append(code).append(' ').append(series).append(' ').append(i+1)
+                    .append(" n=").append(n).append(" top1=").append(first[i].cardinality())
+                    .append(" top3=").append(trio[i].cardinality())
+                    .append(" first=").append(android.util.Base64.encodeToString(first[i].toByteArray(),2))
+                    .append(" trio=").append(android.util.Base64.encodeToString(trio[i].toByteArray(),2)).append('\n');
+            }
+        }
+        return report.toString();
+    }
+
     public static String run(Context c, GlideDecoder decoder, int mask, boolean novel) throws Exception {
         if (Integer.bitCount(mask)!=1) throw new IllegalArgumentException("Expected one language");
         String code=Prefs.LANG_CODES[Integer.numberOfTrailingZeros(mask)];

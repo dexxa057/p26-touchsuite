@@ -175,6 +175,11 @@ public final class MainActivity extends Activity implements IpcClient.Listener {
         root.addView(testBox, testLp);
         root.requestFocus();
 
+        root.addView(actionButton("😊   "+getString(R.string.tools380)+"    ›",0xFF103142,0xFF1E6173,v->{
+            clearTestFocus(root);
+            ToolsSettings.show(this);
+        }));
+
         // Setup & Customizers Row 1
         LinearLayout setupRow1 = horizRow(dpInt(8));
         setupRow1.addView(actionButton(getString(R.string.btn_my_words), 0xFF064E3B, 0xFF10B981, v -> {

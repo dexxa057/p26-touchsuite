@@ -1,0 +1,25 @@
+<resources>
+    <string name="tools380">キーボードツール</string>
+    <string name="discover380">😊 を長押しして音声入力、定型文、クリップを表示。</string>
+    <string name="palette380">テーマ</string>
+    <string name="themes380">夜 · エメラルド · 高コントラスト</string>
+    <string name="size380">候補</string>
+    <string name="height380">行の高さ</string>
+    <string name="history380">コピー履歴9件をメモリに3分間保持</string>
+    <string name="erase380">キーボードのコピー履歴を消去</string>
+    <string name="cursor380">素早いカーソル移動を加速</string>
+    <string name="emoji380">😊 キーに絵文字を提案</string>
+    <string name="voice380">オフライン音声入力</string>
+    <string name="download380">Whisper Tiny をダウンロード (32 MB)</string>
+    <string name="remove380">音声モデルを削除</string>
+    <string name="mic380">マイクを許可</string>
+    <string name="setup380">先に TouchSuite で音声入力を設定してください。</string>
+    <string name="listen380">録音中 · 最大20秒</string>
+    <string name="stop380">停止</string>
+    <string name="working380">端末で文字起こし中…</string>
+    <string name="insert380">挿入</string>
+    <string name="failed380">失敗しました。もう一度お試しください。</string>
+    <string name="practice380">入力練習</string>
+    <string name="tasks380">A を長押しして大文字に · 😊 で絵文字を選択 · 数字を入力 · スワイプまたは単語を入力</string>
+    <string name="done380">練習完了</string>
+</resources>

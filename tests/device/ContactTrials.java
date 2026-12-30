@@ -32,20 +32,32 @@ final class ContactTrials {
     }
 
     private void geometry() {
-        run.runOnMainSync(()->{
-            Field f=run.f;
-            if(!f.hasWindowFocus() || !f.box.isFocused())throw new AssertionError("Focus lost");
-            WindowInsets insets=f.box.getRootWindowInsets();
-            if(insets==null || !insets.isVisible(WindowInsets.Type.ime()))
-                throw new AssertionError("Keyboard not visible");
-            Rect bounds=f.getWindowManager().getCurrentWindowMetrics().getBounds();
-            width=bounds.width();
-            height=bounds.height();
-            imeHeight=insets.getInsets(WindowInsets.Type.ime()).bottom;
-            dp=f.getResources().getDisplayMetrics().density;
-            if(bounds.left!=0 || bounds.top!=0 || imeHeight<74*dp || width!=1440 || height!=1440)
-                throw new AssertionError("Unexpected window "+bounds+" imeHeight="+imeHeight);
-        });
+        // restartInput can temporarily hide the IME insets. Wait for a real
+        // frame, keeping assertion failures on the instrumentation thread.
+        long until=SystemClock.uptimeMillis()+1200;
+        String[] error={"Keyboard not visible"};
+        do {
+            run.runOnMainSync(()->readGeometry(error));
+            if(error[0]==null)return;
+            if(!"Keyboard not visible".equals(error[0]))break;
+            SystemClock.sleep(16);
+        } while(SystemClock.uptimeMillis()<until);
+        throw new AssertionError(error[0]);
+    }
+
+    private void readGeometry(String[] error) {
+        Field f=run.f;
+        if(!f.hasWindowFocus() || !f.box.isFocused()){error[0]="Focus lost";return;}
+        WindowInsets insets=f.box.getRootWindowInsets();
+        if(insets==null || !insets.isVisible(WindowInsets.Type.ime()))return;
+        Rect bounds=f.getWindowManager().getCurrentWindowMetrics().getBounds();
+        width=bounds.width();
+        height=bounds.height();
+        imeHeight=insets.getInsets(WindowInsets.Type.ime()).bottom;
+        dp=f.getResources().getDisplayMetrics().density;
+        if(bounds.left!=0 || bounds.top!=0 || imeHeight<74*dp || width!=1440 || height!=1440)
+            error[0]="Unexpected window "+bounds+" imeHeight="+imeHeight;
+        else error[0]=null;
     }
 
     private void reset(String prefix) {
@@ -356,6 +368,35 @@ final class ContactTrials {
         firstEmoji("last-smileys-to-people","👋");
         tap(width*.05f,20,55);
         check("return-to-recents","Xa");
+    }
+
+    private boolean toolsVisible() {
+        android.view.accessibility.AccessibilityNodeInfo node=automation.getRootInActiveWindow();
+        return node!=null && "com.zinwa.p26touch".contentEquals(String.valueOf(node.getPackageName()))
+                && !node.findAccessibilityNodeInfosByText("🎙").isEmpty();
+    }
+
+    void toolsTrials() {
+        reset("");
+        int hold=android.view.ViewConfiguration.getLongPressTimeout()+180;
+        tap(width-74*dp,24,hold);
+        SystemClock.sleep(350);
+        if(toolsVisible())throw new AssertionError("Tools open in private editor");
+        check("private-hold","");
+        run.runOnMainSync(()->run.f.toolsField=true);
+        reset("");
+        checkRibbonHeight();
+        tap(width-74*dp,24,hold);
+        for(int i=0;i<20 && !toolsVisible();i++)SystemClock.sleep(100);
+        if(!toolsVisible())throw new AssertionError("Tools popup missing");
+        run.log("TOOLS_VISIBLE");
+        if(!automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+            throw new AssertionError("Cannot close tools");
+        SystemClock.sleep(500);
+        check("tools-dismiss","");
+        run.runOnMainSync(()->run.f.toolsField=false);
+        reset("");
+        run.log("TOOLS_OK "+checked);
     }
 
     void emojiTrials() {

@@ -8,6 +8,9 @@ import android.view.inputmethod.*;
 import android.text.*;
 
 public class Field extends Activity {
+    // A blank, non-private field is needed only to verify the tools popup.
+    // The test never types a word, opens the microphone or reads clipboard contents.
+    boolean toolsField;
     EditText box;
     TextView title;
     InputMethodManager imm;
@@ -25,7 +28,9 @@ public class Field extends Activity {
         box=new EditText(this) {
             public InputConnection onCreateInputConnection(EditorInfo info) {
                 InputConnection base=super.onCreateInputConnection(info);
-                info.imeOptions |= EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING | EditorInfo.IME_FLAG_NO_EXTRACT_UI;
+                info.imeOptions |= EditorInfo.IME_FLAG_NO_EXTRACT_UI;
+                if (toolsField) info.imeOptions &= ~EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
+                else info.imeOptions |= EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
                 connections++;
                 return base==null?null:new InputConnectionWrapper(base,false) {
                     public boolean commitText(CharSequence text,int p) {

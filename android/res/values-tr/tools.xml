@@ -1,0 +1,25 @@
+<resources>
+    <string name="tools380">Klavye araçları</string>
+    <string name="discover380">Dikte, kısayollar ve pano için 😊 tuşunu basılı tut.</string>
+    <string name="palette380">Tema</string>
+    <string name="themes380">Gece · Zümrüt · Yüksek kontrast</string>
+    <string name="size380">Öneriler</string>
+    <string name="height380">Satır yüksekliği</string>
+    <string name="history380">9 kopyayı bellekte 3 dakika tut</string>
+    <string name="erase380">Klavye geçmişini sil</string>
+    <string name="cursor380">Hızlı imleç hareketlerini hızlandır</string>
+    <string name="emoji380">😊 üzerinde emoji öner</string>
+    <string name="voice380">Çevrimdışı dikte</string>
+    <string name="download380">Whisper Tiny indir (32 MB)</string>
+    <string name="remove380">Ses modelini kaldır</string>
+    <string name="mic380">Mikrofona izin ver</string>
+    <string name="setup380">Önce TouchSuite içinde dikteyi ayarla.</string>
+    <string name="listen380">Dinliyor · en çok 20 sn</string>
+    <string name="stop380">Bitir</string>
+    <string name="working380">Telefonda yazıya dönüştürülüyor…</string>
+    <string name="insert380">Ekle</string>
+    <string name="failed380">İşlem başarısız. Tekrar dene.</string>
+    <string name="practice380">Yazma alıştırmaları</string>
+    <string name="tasks380">Büyük A için basılı tut · 😊 ile emoji seç · Bir rakam yaz · Kaydırarak veya basarak bir kelime yaz</string>
+    <string name="done380">Alıştırmalar tamamlandı</string>
+</resources>

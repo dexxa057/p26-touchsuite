@@ -461,3 +461,59 @@ adb -s "$SERIAL" shell am instrument -w -r -e mode chat -e delay 118 local.p26.v
 - Le mode `chat` exige le clavier virtuel du service. Le [rejeu natif](chat_replay.cpp) exécute la logique de production sur des coordonnées synthétiques. Un tube privé recueille les événements de souris et d’écran que le service aurait émis. Le mouvement doit produire des événements en navigation et aucun pendant la saisie, lors de la perte de focus ou d’une déconnexion. La saisie dans le [champ de discussion](ChatTrials.java) doit rester visible et la liste immobile. Un glissement volontaire sur la liste doit encore la faire défiler.
 
 Le test ne réinjecte rien dans le pilote physique. Le champ et le filtre sont testés séparément. Vérifier `CHAT_OK` et le code final `-1`. Retirer ensuite le paquet temporaire avec `adb -s "$SERIAL" uninstall local.p26.validation`.
+
+## v3.8.0 · Suggestions, outils et contrôles sur le P26
+
+Utiliser le téléphone de test autorisé et sélectionner le numéro de série dans `SERIAL`. L’éditeur temporaire vérifie que le clavier actif est TouchSuite. Les essais de frappe utilisent un champ sans apprentissage. Le contrôle `tools` utilise aussi un champ ordinaire vide, sans frappe, pour ouvrir et fermer le menu de la touche emoji.
+
+```bash
+adb -s "$SERIAL" shell am instrument -w -r -e mode tools -e dock compact -e ribbon symbols -e delay 35 local.p26.validation/.Run
+adb -s "$SERIAL" shell am instrument -w -r -e mode hands-arm -e wired 1 local.p26.validation/.Run
+adb -s "$SERIAL" shell am start -W --ez wired true -n local.p26.validation/.Hands
+# Effectuer les sept gestes physiques et attendre l’écran 7/7.
+adb -s "$SERIAL" shell am instrument -w -r -e mode hands-report -e wired 1 local.p26.validation/.Run
+```
+
+Le parcours câblé a son propre stockage de résultats. Il doit indiquer `usbTest=1`, un démarrage inchangé et `passed=127/127`. Pour contrôler le démarrage sans USB, garder le [parcours après redémarrage](#redémarrage-sans-usb-et-gestes-physiques) sans les paramètres `wired`. Les deux résultats ne sont pas interchangeables.
+
+### Banc comparatif
+
+Préparer les deux APK signées, les fichiers de test `eval_*.tsv` et `new_*.tsv` et deux répertoires de sortie. Construire les deux bancs à partir du script de la 3.8.0 et de la même clé de test temporaire. Le dossier de sortie du second banc peut être le même si l’on a conservé la première APK ailleurs. Les paquets de mesure sont isolés et sans permission de microphone ni d’accès au réseau.
+
+```bash
+bash tests/device/bench/build.sh "$APK" "$OUT" "$EVAL"
+adb -s "$SERIAL" install --no-incremental -t -r "$OUT/benchmark.apk"
+# VARIANT vaut before pour la 3.7.11, release pour la 3.8.0.
+DIR="$WORK/bench/$VARIANT"
+mkdir -p "$DIR"
+measure_p26() {
+    adb -s "$SERIAL" shell am instrument -w -r "$@" local.p26.benchmark/.Measure
+}
+for m in 1 2 4 8 16 32 64 128 256; do
+    for r in 0 1; do
+        measure_p26 -e mask "$m" -e ranking "$r" -e predictions 1 > "$DIR/predict-$r-$m.txt"
+        measure_p26 -e mask "$m" -e ranking "$r" -e predictions 1 -e novel 1 > "$DIR/new-$r-$m.txt"
+        if [ "$m" -lt 64 ]; then
+            measure_p26 -e mask "$m" -e ranking "$r" -e prefixes 1 > "$DIR/prefix-$r-$m.txt"
+        fi
+    done
+    measure_p26 -e mask "$m" > "$DIR/swipe-$m.txt"
+done
+measure_p26 -e mask 511 -e quick 1 -e fresh 1
+measure_p26 -e mask 511 -e quick 1
+measure_p26 -e mask 511 -e quick 1 -e damage 1
+measure_p26 -e sections 1
+measure_p26 -e emoji 1
+```
+
+Le contrôle des complétions utilise des ensembles de numéros de lignes de corpus. Il mesure séparément les réussites perdues et gagnées après une, deux et trois lettres. Le rapport compare les mêmes exemples sur la JVM et le P26, y compris les rangs de la réponse attendue au centre et dans le trio. Sur la v3.8.0, les essais chronométrés de mots rejouent aussi le classement contextuel du Swipe sur les mêmes tracés avec trois unités de contexte. Le test exige le même premier choix et le même ensemble de candidats.
+
+Pour la dictée, préparer dans `VOICE` une copie de [ggml-tiny-q5_1.bin](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-tiny-q5_1.bin) nommée `tiny.bin` et une voix française de synthèse en PCM 16 bits signé, petit-boutiste, 16 kHz, mono, sans en-tête, nommée `sample.pcm`. Texte utilisé pour l’essai « Bonjour, je suis en route. Je vais arriver dans cinq minutes. » Le test recherche les mots « bonjour », « route » et « minute », puis vérifie le rejet d’un modèle corrompu. Seule l’APK de test contient les deux fichiers.
+
+```bash
+bash tests/device/bench/build.sh "$APK380" "$OUT" "$EVAL" "$VOICE"
+adb -s "$SERIAL" install --no-incremental -t -r "$OUT/benchmark.apk"
+measure_p26 -e tools 1
+```
+
+Les commandes de vérification côté ordinateur et les résultats agrégés figurent dans la [fiche 3.8.0](../validation-v380.md).

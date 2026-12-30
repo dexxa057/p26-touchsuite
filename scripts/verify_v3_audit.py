@@ -591,7 +591,7 @@ def prepare_java(work: Path):
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/ContextDecision.java", work / "ContextDecision.java")
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/GlideDecoder.java", work / "GlideDecoder.java")
 
-    for extra in ("Polyglot","ReadingIndex","CompactWords","Dialogue","GestureTrace","MotorProfile","NextRanker","WindowModel","ShortlistRanker","FinalRanker","SequenceModel","ModelData"):
+    for extra in ("Polyglot","ReadingIndex","CompactWords","Dialogue","DialogueMemory","TypingExtras","GestureTrace","MotorProfile","NextRanker","WindowModel","ShortlistRanker","FinalRanker","SequenceModel","ModelData"):
         shutil.copy2(ROOT / ("android/src/com/zinwa/p26touch/"+extra+".java"), work / (extra+".java"))
     data = work / "ModelData.java"
     src = data.read_text().replace("import android.content.res.AssetFileDescriptor;", "")
@@ -749,6 +749,9 @@ class Prefs {{
     static String shortcuts="";
     static String getShortcuts(Context c) {{ return shortcuts; }}
     static boolean getPhrases(Context c) {{ return true; }}
+    static boolean emojiHints(Context c) {{ return true; }}
+    static boolean fastCursor(Context c) {{ return false; }}
+    static boolean clipHistory(Context c) {{ return false; }}
     static boolean getAdaptive(Context c) {{ return adaptive; }}
     static boolean getSpanishMarks(Context c) {{ return marks; }}
     static boolean learn = true;
@@ -917,6 +920,7 @@ class HudCandidateView {{
     void setSymbolsMode(boolean b) {{ closeEmoji(); if (symbols != b) symbolPage = SymbolPalette.MAIN; symbols = b; }}
     boolean isSymbolsMode() {{ return symbols; }}
     void applyUiPrefs(int d, boolean b) {{}}
+    void hint(String value) {{}}
     void clearTrail() {{}}
     void beginTrail(float x, float y) {{}}
     void addTrailPoint(float x, float y) {{}}
@@ -1004,6 +1008,7 @@ class P26AccessibilityService {{ static boolean isRunning() {{ return true; }} }
 class SpeedKeyRunner {{ static void execute(Context c, char k) {{}} }}
 class InputMethodManager {{ void showInputMethodPicker() {{}} }}
 
+class KeyboardTools {{void copy(String s) {{}} void close() {{}}}}
 class BaseIme extends Context {{
     void onStartInput(EditorInfo a, boolean r) {{}}
     void onStartInputView(EditorInfo a, boolean r) {{}}
@@ -1028,6 +1033,7 @@ class P26InputMethodService extends BaseIme implements IpcClient.Listener, HudCa
     void syncImeSubtypeIfIdle() {{}}
     void hapticClick() {{}}
     void hapticTick(int ms) {{}}
+    final KeyboardTools tools = new KeyboardTools();
 {ime_fields}
 {m_clip}
 {m_core}
@@ -1755,7 +1761,7 @@ public class TestV3 {{
         [JAVAC, "--release", "11", "-encoding", "UTF-8", "-cp", ANDROID_JAR, "-d", "out",
          "Context.java", "SystemClock.java", "EditorInfo.java", "ExtractedText.java", "ExtractedTextRequest.java",
          "KeyEvent.java", "PassportLayout.java", "SymbolPalette.java", "CjkEngine.java", "ContextualLanguageModel.java",
-         "GlideDecoder.java", "Polyglot.java", "ReadingIndex.java", "CompactWords.java", "Dialogue.java", "GestureTrace.java", "MotorProfile.java", "NextRanker.java", "WindowModel.java", "ShortlistRanker.java", "FinalRanker.java", "SequenceModel.java", "ModelData.java", "ContextDecision.java", "TestV3.java", "Perf.java"],
+         "GlideDecoder.java", "Polyglot.java", "ReadingIndex.java", "CompactWords.java", "Dialogue.java", "DialogueMemory.java", "TypingExtras.java", "GestureTrace.java", "MotorProfile.java", "NextRanker.java", "WindowModel.java", "ShortlistRanker.java", "FinalRanker.java", "SequenceModel.java", "ModelData.java", "ContextDecision.java", "TestV3.java", "Perf.java"],
         cwd=work,
     )
 

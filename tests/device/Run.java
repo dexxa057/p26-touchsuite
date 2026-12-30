@@ -83,7 +83,7 @@ public class Run extends Instrumentation {
             delay=Integer.parseInt(params.getString("delay","25"));
             String mode=params.getString("mode","smoke");
             if(mode.equals("hands-arm") || mode.equals("hands-report")){
-                out.putString("stream","HANDS "+Hands.result(ctx, mode.equals("hands-arm"))+"\n");
+                out.putString("stream","HANDS "+Hands.result(ctx, mode.equals("hands-arm"), "1".equals(params.getString("wired")))+"\n");
                 rc=Activity.RESULT_OK;
                 return;
             }
@@ -111,6 +111,8 @@ public class Run extends Instrumentation {
             int normal=InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES;
             if(chatRaw || mode.equals("chat")){
                 new ChatTrials(this,chatRaw).execute();
+            } else if(mode.equals("tools")) {
+                new ContactTrials(this,false).toolsTrials();
             } else if(mode.equals("symbols")) {
                 new ContactTrials(this,false).symbols();
             } else if(mode.equals("ribbon")) {

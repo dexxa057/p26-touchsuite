@@ -4,6 +4,21 @@
 
 > 📥 **Download / Téléchargement :** Grab **`P26TouchSuite.apk`** (and optional **`P26-TouchSuite-Magisk.zip`** for root auto-boot) from the [**Latest GitHub Release**](https://github.com/dexxa057/p26-touchsuite/releases/latest).
 
+### [v3.8.0](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.8.0) · Trois suggestions et outils du clavier / Three suggestions and keyboard tools
+
+**Français** — La barre garde **trois suggestions**. Le modèle local exploite le début du mot et jusqu’à dix unités de contexte. Les profils stable et hybride restent disponibles. La rangée `@ . - _ ! $ * : / ?` conserve ses chiffres en appui long.
+
+- **Touchez 😊** pour les emojis. La touche peut afficher un emoji lié au mot en cours. **Maintenez-la** pour insérer cet emoji, retrouver vos raccourcis enregistrés ou ouvrir la dictée. La barre d’espace garde ses gestes habituels.
+- Dans **TouchSuite → Outils du clavier**, essayez les quatre exercices et réglez le thème, la taille du texte et la hauteur des suggestions. L’accélération du curseur et l’historique des copies sont facultatifs. L’historique garde en mémoire au plus neuf textes courts pendant trois minutes. Les contenus signalés sensibles et les suites d’au moins quatre chiffres sont écartés. Vous pouvez vider les copies à tout moment.
+- Pour dicter, choisissez **Télécharger Whisper Tiny (32 Mo)** puis **Autoriser le microphone**. Le téléchargement est séparé de l’APK de **55,32 Mo**. Maintenez la touche emoji, choisissez la dictée, parlez pendant au maximum 20 secondes puis relisez avant **Insérer**. L’audio reste sur l’appareil. Le modèle se supprime depuis le même écran.
+
+**English** — The keyboard keeps **three suggestions**, both ranking profiles and the existing spacebar gestures. Tap the emoji key to browse emoji. Hold it for the suggested emoji, saved shortcuts, clipboard history or dictation.
+
+- Open **TouchSuite → Keyboard tools** for four practice exercises, three themes and adjustable suggestion height and text size. Cursor acceleration and clipboard history are opt-in. The history holds up to nine short texts in RAM for three minutes. It excludes clips flagged as sensitive and runs of four or more digits.
+- Dictation requires a separate **32 MB Whisper Tiny** download and explicit microphone permission. Hold the emoji key and select dictation. Speak for up to 20 seconds and review the local transcript before inserting it. You can remove the model from the same settings screen. The **55.32 MB APK** works without it.
+
+[Résultats sur le P26 et protocole / P26 validation](tests/validation-v380.md) · [Détail par langue et profil / Scores by language and profile](tests/validation-v380.csv)
+
 ### [v3.7.11](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.7.11) · Défilement des emojis / Emoji scrolling
 
 **Français** — Ouvrez **😊** et posez le doigt sur la grille à l’écran. Glissez vers la gauche pour passer des récents aux visages, puis aux pages suivantes. Glissez vers la droite pour revenir. La grille suit le doigt et change automatiquement de catégorie. Les flèches **‹** et **›** suivent le même parcours. Touchez une icône en haut pour accéder directement à une catégorie, ou **🕘** pour retrouver les récents.
@@ -233,7 +248,7 @@ Ensure Capacitive Touch Mode is enabled in LineageOS Settings (*Settings → Sys
 
 #### Relancer le service tactile par USB / Restart the touch service over USB
 
-**Français** — La mise à jour intégrée installe uniquement l’APK. Pour bénéficier du correctif de défilement, utilisez aussi le service tactile de la même version. En mode USB, le service s’arrête au redémarrage du téléphone. Dans les sources de la version installée, placez `P26TouchSuite.apk` et `p26-touchd` de la [v3.7.7](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.7.7) dans `dist/`. Avec ADB autorisé et TouchSuite sélectionné, lancez `bash scripts/restore_touch.command`. Le script laisse un service déjà actif en place. Pour passer d’un ancien service USB au nouveau, lancez-le après le prochain redémarrage du P26.
+**Français** — La mise à jour intégrée installe uniquement l’APK. Pour bénéficier du correctif de défilement, utilisez aussi le service tactile de la même version. En mode USB, le service s’arrête au redémarrage du téléphone. Dans les sources de la version installée, placez `P26TouchSuite.apk` et `p26-touchd` de la [même version](https://github.com/dexxa057/p26-touchsuite/releases/latest) dans `dist/`. Avec ADB autorisé et TouchSuite sélectionné, lancez `bash scripts/restore_touch.command`. Le script laisse un service déjà actif en place. Pour passer d’un ancien service USB au nouveau, lancez-le après le prochain redémarrage du P26.
 
 **English** — The in-app updater installs the APK only. The scrolling fix also requires the matching touch service. A USB-started service stops when the phone reboots. In the source tree for the installed version, place the matching release files `P26TouchSuite.apk` and `p26-touchd` in `dist/`. With ADB authorized and TouchSuite selected, run `bash scripts/restore_touch.command`. This leaves a running service alone. When upgrading an older USB service, run the script after the next P26 reboot.
 
@@ -253,7 +268,7 @@ Choisir **Télécharger** pour obtenir l’APK. L’application contrôle sa tai
 
 ## 🛠 Building from Source / Compilation
 
-Requires Android SDK 35 (`build-tools/35.0.0`, `platforms/android-35`), Android NDK 28 (`aarch64-linux-android35-clang++`), and JDK 21:
+Requires Android SDK 35 (`build-tools/35.0.0`, `platforms/android-35`), Android NDK 28 (`aarch64-linux-android35-clang++`), CMake 3.31.1 (Android SDK Manager), JDK 21 and Python 3.10+ to build and test.
 
 ```bash
 ./scripts/build.sh
@@ -268,6 +283,8 @@ Outputs are generated in `dist/`:
 - `dist/SHA256SUMS.txt`
 
 The SDK-only build downloads the [Shizuku API](https://github.com/RikkaApps/Shizuku-API) libraries from Maven Central and AndroidX Annotation from Google Maven on the first build. [The dependency script](scripts/shizuku_deps.py) pins each SHA-256 digest and verifies cached files in `build/shizuku-13.1.5/` before use.
+
+The [voice build](scripts/voice380.sh) compiles [whisper.cpp v1.9.6](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.6) from a pinned source archive using the Android SDK CMake and Ninja tools. Its [MIT license](android/assets/WHISPER-LICENSE.txt) ships inside the APK. The optional [quantized multilingual Whisper Tiny model](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-tiny-q5_1.bin) downloads from Hugging Face when requested. The app checks its size and SHA-256 digest before use. [Whisper model license](https://github.com/openai/whisper/blob/main/LICENSE).
 
 ## 📄 License
 

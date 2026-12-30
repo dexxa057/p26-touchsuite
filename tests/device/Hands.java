@@ -27,7 +27,11 @@ public final class Hands extends Field {
         "Défilement · Glisse verticalement sur le clavier physique, hors saisie. Ne touche pas l’écran."
     };
     static final int ALL=(1<<TASKS.length)-1;
-    static SharedPreferences prefs(Context c){ return c.getSharedPreferences("walk",MODE_PRIVATE); }
+    // Keep on-cable gesture exercises entirely separate from reboot evidence.
+    private boolean wired;
+    static SharedPreferences prefs(Context c,boolean wired){
+        return c.getSharedPreferences(wired?"walk_wired":"walk",MODE_PRIVATE);
+    }
     static int boot(Context c){ return Settings.Global.getInt(c.getContentResolver(),Settings.Global.BOOT_COUNT,-1); }
     static int usb(Context c){
         Intent i=c.registerReceiver(null,new IntentFilter("android.hardware.usb.action.USB_STATE"));
@@ -40,8 +44,8 @@ public final class Hands extends Field {
         }
         return false;
     }
-    static String result(Context c,boolean arm){
-        SharedPreferences p=prefs(c);
+    static String result(Context c,boolean arm,boolean wired){
+        SharedPreferences p=prefs(c,wired);
         if(arm){
             if(boot(c)<0 || !keyboard())throw new AssertionError("Cannot arm before a successful launch");
             p.edit().clear().putInt("before",boot(c)).commit();
@@ -61,6 +65,7 @@ public final class Hands extends Field {
 
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
+        wired=getIntent().getBooleanExtra("wired",false);
         LinearLayout l=(LinearLayout)box.getParent();
         l.setPadding(48,120,48,18);
         l.setFocusableInTouchMode(true);
@@ -86,7 +91,7 @@ public final class Hands extends Field {
         actions.addView(reset); actions.addView(skip);
         l.addView(actions);
         testedBoot=boot(this);
-        if(prefs(this).getInt("boot",-2)==testedBoot) passed=prefs(this).getInt("bits",0);
+        if(prefs(this,wired).getInt("boot",-2)==testedBoot) passed=prefs(this,wired).getInt("bits",0);
         title.setText("P26 Gestes");
         box.setVisibility(View.GONE);
         actions.setVisibility(View.GONE);
@@ -97,14 +102,15 @@ public final class Hands extends Field {
         if(!running)return;
         if(passed==ALL){
             title.setText("7/7  ·  Tous les gestes sont validés");
-            hint.setText("Tu peux rebrancher le câble et signaler la fin du test. Aucun texte n’a été enregistré.");
+            if(wired)hint.setText("Signale la fin du test. Aucun texte n’a été enregistré.");
+            else hint.setText("Tu peux rebrancher le câble et signaler la fin du test. Aucun texte n’a été enregistré.");
             box.setVisibility(View.GONE);
             ((View)reset.getParent()).setVisibility(View.GONE);
             imm.hideSoftInputFromWindow(box.getWindowToken(),0);
             return;
         }
         while((passed & (1<<step))!=0)step=(step+1)%TASKS.length;
-        title.setText("P26 Gestes   ·   "+Integer.bitCount(passed)+"/7   ·   Sans USB");
+        title.setText("P26 Gestes   ·   "+Integer.bitCount(passed)+"/7   ·   "+(wired?"USB":"Sans USB"));
         hint.setText(TASKS[step]);
         ((View)reset.getParent()).setVisibility(View.VISIBLE);
         box.setVisibility(step==6?View.GONE:View.VISIBLE);
@@ -143,14 +149,16 @@ public final class Hands extends Field {
         if(isFinishing() || isDestroyed() || passed==ALL && running)return;
         if(!hasWindowFocus()){ title.postDelayed(this::tick,350); return; }
         if(!running){
-            int before=prefs(this).getInt("before",-1);
-            if(before<0 || testedBoot<=before || usb(this)!=0){
+            int before=prefs(this,wired).getInt("before",-1);
+            if(wired && (before!=testedBoot || usb(this)!=1)){
+                hint.setText("Lance le contrôle USB sur le téléphone branché.");
+            }else if(!wired && (before<0 || testedBoot<=before || usb(this)!=0)){
                 hint.setText("Débranche le câble, redémarre le P26, déverrouille-le puis ouvre P26 Gestes.");
             }else if(!keyboard()){
                 hint.setText("En attente du service tactile. Reste sur ton Wi-Fi. Si rien ne change après une minute, signale-le sans lancer le service manuellement.");
             }else{
                 running=true;
-                if(prefs(this).getLong("ready",0)==0) prefs(this).edit().putLong("ready",SystemClock.elapsedRealtime()).apply();
+                if(prefs(this,wired).getLong("ready",0)==0) prefs(this,wired).edit().putLong("ready",SystemClock.elapsedRealtime()).apply();
                 show();
             }
             title.postDelayed(this::tick,500);
@@ -170,9 +178,9 @@ public final class Hands extends Field {
                 default: ok=moved;
             }
             int usbState=ok ? usb(this) : -1;
-            if(ok && usbState==0 && keyboard() && testedBoot==boot(this)){
+            if(ok && usbState==(wired?1:0) && keyboard() && testedBoot==boot(this)){
                 passed|=1<<step;
-                prefs(this).edit().putInt("bits",passed).putInt("boot",testedBoot)
+                prefs(this,wired).edit().putInt("bits",passed).putInt("boot",testedBoot)
                         .putInt("usb",usbState).putLong("last",SystemClock.elapsedRealtime()).apply();
                 paused=true;
                 title.setText("✓  Geste reconnu   ·   "+Integer.bitCount(passed)+"/7");

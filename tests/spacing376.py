@@ -59,10 +59,12 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('inputs','ref374','ref375','report'):
         parser.add_argument(name, type=Path)
+    parser.add_argument('--hybrid-reference', action='store_true',
+                        help='Use the hybrid option of a dual-profile reference such as v3.7.11.')
     args = parser.parse_args()
     rows = [inputs(args.inputs, code) for code in LANGS]
     jobs = [(p.resolve(),flag,rows) for p,flag in
-            ((args.ref374,False),(ROOT,False),(args.ref375,False),(ROOT,True))]
+            ((args.ref374,False),(ROOT,False),(args.ref375,args.hybrid_reference),(ROOT,True))]
     with ThreadPoolExecutor(4) as pool:
         a, b, c, d = pool.map(replay, jobs)
     failed = False

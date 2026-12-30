@@ -32,6 +32,7 @@ public final class HudCandidateView extends View {
         boolean onInsertEmoji(String emoji);
         void onEmojiBackspace();
         default void onCycleInputScript() {}
+        default void onOpenTools(String hint) {}
     }
 
     public static final int SHIFT_OFF = 0;
@@ -81,6 +82,18 @@ public final class HudCandidateView extends View {
     private boolean symbolsMode = false;
     private boolean emojiAllowed, rememberEmoji, emojiMode, emojiButtonDown;
     private EmojiPanel emojiPanel;
+    private String emojiHint;
+    private int rowHeight=48, fontSize=15, theme, centerColor=0xFF182232;
+    void hint(String value){
+        if(!java.util.Objects.equals(emojiHint,value)){emojiHint=value;invalidate();}
+    }
+    private void style(Context c){
+        rowHeight=Prefs.row(c);
+        fontSize=Prefs.typeSize(c);
+        theme=Prefs.theme(c);
+        centerColor=Prefs.center(c);
+        bgPaint.setColor(theme==1?0xFF071C1C:theme==2?0xFF000000:0xFF0E1117);
+    }
     private int symbolPage = SymbolPalette.MAIN;
     private int pressedSymbol = -1;
     private PassportLayout.KeySpec[] symbolKeys;
@@ -159,7 +172,7 @@ public final class HudCandidateView extends View {
             return insets;
         });
 
-        bgPaint.setColor(0xFF0E1117);
+        style(context);
         borderPaint.setColor(0xFF283244);
         borderPaint.setStrokeWidth(1.2f * dp);
 
@@ -206,6 +219,10 @@ public final class HudCandidateView extends View {
     }
 
     public void applyUiPrefs(int mode, boolean hideSys) {
+        int previousHeight=rowHeight;
+        style(getContext());
+        if(previousHeight!=rowHeight){cancelContact();requestLayout();}
+        invalidate();
         RibbonLayout layout = Prefs.getRibbonLayout(getContext());
         if (this.digitBarMode != mode || this.hideSysImeBar != hideSys || ribbon != layout) {
             cancelContact();
@@ -363,6 +380,7 @@ public final class HudCandidateView extends View {
     boolean isEmojiMode() { return emojiMode; }
 
     void setEmojiPolicy(boolean allowed, boolean remember) {
+        hint(null);
         if (allowed == emojiAllowed && remember == rememberEmoji) return;
         cancelContact();
         closeEmoji();
@@ -481,7 +499,7 @@ public final class HudCandidateView extends View {
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int w = MeasureSpec.getSize(widthMeasureSpec);
-        int predH = Math.round((emojiMode ? EmojiPanel.HEIGHT : symbolsMode ? TAB_HEIGHT + 3f * KEY_HEIGHT : 48f) * dp);
+        int predH = Math.round((emojiMode ? EmojiPanel.HEIGHT : symbolsMode ? TAB_HEIGHT + 3f * KEY_HEIGHT : rowHeight) * dp);
         setMeasuredDimension(w, predH + digitStripHeightPx() + bottomSystemDockPx());
     }
 
@@ -568,7 +586,7 @@ public final class HudCandidateView extends View {
 
             if (tactileButtons || highlighted) {
                 pillPaint.setColor((i == previewDigitCol || i == pressedDigitCol)
-                        ? 0xFF0284C7 : (fnHoldActive ? 0xFF0F3452 : 0xFF161E2B));
+                        ? 0xFF0284C7 : (fnHoldActive ? 0xFF0F3452 : theme==1?0xFF103733:theme==2?0xFF283343:0xFF161E2B));
                 canvas.drawRoundRect(tmpRect, 5.5f * dp, 5.5f * dp, pillPaint);
             }
 
@@ -680,7 +698,7 @@ public final class HudCandidateView extends View {
             pillPaint.setColor(emojiButtonDown ? 0xFF075985 : 0xFF1A2534);
             canvas.drawRoundRect(tmpRect, 8f * dp, 8f * dp, pillPaint);
             textPaint.setTextSize(22f * dp);
-            canvas.drawText("😊", tmpRect.centerX(), tmpRect.centerY() -
+            canvas.drawText(emojiHint==null?"😊":emojiHint, tmpRect.centerX(), tmpRect.centerY() -
                     (textPaint.ascent() + textPaint.descent()) * .5f, textPaint);
         }
         float midStart = sideW + pad;
@@ -714,7 +732,7 @@ public final class HudCandidateView extends View {
             }
 
             if (i == 1) {
-                pillPaint.setColor(gliding ? 0xFF0C4A6E : (autoCorrectArmed ? 0xFF1E3A5F : 0xFF182232));
+                pillPaint.setColor(gliding ? 0xFF0C4A6E : (autoCorrectArmed ? 0xFF1E3A5F : centerColor));
                 canvas.drawRoundRect(tmpRect, 8f * dp, 8f * dp, pillPaint);
                 if (autoCorrectArmed && !gliding) {
                     int oldColor = borderPaint.getColor();
@@ -726,10 +744,10 @@ public final class HudCandidateView extends View {
                     borderPaint.setStyle(oldStyle);
                 }
                 textPaint.setColor(0xFFFFFFFF);
-                textPaint.setTextSize(15f * dp);
+                textPaint.setTextSize(fontSize * dp);
             } else {
-                textPaint.setColor(0xFFCBD5E1);
-                textPaint.setTextSize(13.8f * dp);
+                textPaint.setColor(theme==2?0xFFFFFFFF:0xFFCBD5E1);
+                textPaint.setTextSize((fontSize-1.2f) * dp);
             }
             String word = pressedWords!=null?pressedWords[i]:physicalWords!=null?physicalWords[i]:getCandidateAt(i);
             int slot=pressedWords==null?alternateColumn:pressedAlternate;
@@ -927,6 +945,10 @@ public final class HudCandidateView extends View {
         boolean heldShift = event.getEventTime() - event.getDownTime() >= SHIFT_HOLD_MS;
         cancelContact();
         if (emojiButton) {
+            if(event.getEventTime()-event.getDownTime()>=android.view.ViewConfiguration.getLongPressTimeout()){
+                listener.onOpenTools(emojiHint);
+                return true;
+            }
             openEmoji();
             return true;
         }

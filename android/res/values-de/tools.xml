@@ -1,0 +1,25 @@
+<resources>
+    <string name="tools380">Tastaturwerkzeuge</string>
+    <string name="discover380">😊 für Diktat, Kürzel und Zwischenablage gedrückt halten.</string>
+    <string name="palette380">Design</string>
+    <string name="themes380">Mitternacht · Smaragd · Hoher Kontrast</string>
+    <string name="size380">Vorschläge</string>
+    <string name="height380">Zeilenhöhe</string>
+    <string name="history380">9 Kopien 3 Minuten im Speicher behalten</string>
+    <string name="erase380">Verlauf der Tastatur löschen</string>
+    <string name="cursor380">Schnelle Cursorbewegungen beschleunigen</string>
+    <string name="emoji380">Emojis auf 😊 vorschlagen</string>
+    <string name="voice380">Offline-Diktat</string>
+    <string name="download380">Whisper Tiny laden (32 MB)</string>
+    <string name="remove380">Sprachmodell entfernen</string>
+    <string name="mic380">Mikrofon zulassen</string>
+    <string name="setup380">Diktat zuerst in TouchSuite einrichten.</string>
+    <string name="listen380">Aufnahme · bis zu 20 s</string>
+    <string name="stop380">Stopp</string>
+    <string name="working380">Lokale Transkription…</string>
+    <string name="insert380">Einfügen</string>
+    <string name="failed380">Fehlgeschlagen. Bitte erneut versuchen.</string>
+    <string name="practice380">Tippübungen</string>
+    <string name="tasks380">A für Großbuchstaben halten · Mit 😊 ein Emoji wählen · Eine Zahl eingeben · Ein Wort wischen oder tippen</string>
+    <string name="done380">Übungen abgeschlossen</string>
+</resources>

@@ -47,6 +47,25 @@ import java.util.List;
 public final class P26InputMethodService extends InputMethodService
         implements IpcClient.Listener, HudCandidateView.ActionListener {
 
+    private final KeyboardTools tools=new KeyboardTools();
+    static void eraseCopies(){
+        P26InputMethodService service=activeServiceRef.get();
+        if(service!=null){service.tools.clear();service.clearCachedClipboard();}
+    }
+
+    @Override public void onOpenTools(String hint) {
+        InputConnection original=getCurrentInputConnection();
+        if(!editorActive || !emojiAllowed || !shortcutsAllowed || isSensitiveField ||
+                original==null || hudView==null || !Prefs.isUserUnlocked(this))return;
+        int position=expectedSelEnd;
+        tools.open(hudView,hint,decoder.getPreferredSpellLangIdx(this),text->{
+            if(!editorActive || !emojiAllowed || !shortcutsAllowed || isSensitiveField ||
+                    getCurrentInputConnection()!=original || expectedSelEnd!=position ||
+                    text==null || text.isEmpty() || !isInputViewShown())return;
+            if(commitTextTracked(original,text))finishEmojiEdit();
+        });
+    }
+
     private static final long CLIP_TTL_MS = 180_000L;
     private static final SentenceCtx EMPTY_CTX = new SentenceCtx("", "", true, true, false);
 
@@ -74,6 +93,7 @@ public final class P26InputMethodService extends InputMethodService
 
     private final Handler clipHandler = new Handler(Looper.getMainLooper());
     private final Runnable clipExpiryRunnable = this::clearCachedClipboard;
+    private final TypingExtras.Cursor cursorPace=new TypingExtras.Cursor();
 
     private final StringBuilder currentWord = new StringBuilder();
     private final CjkEngine.HangulComposer hangulComposer = new CjkEngine.HangulComposer();
@@ -163,6 +183,8 @@ public final class P26InputMethodService extends InputMethodService
         if (cs != null) {
             String trimmed = cs.toString().trim();
             if (!trimmed.isEmpty() && trimmed.length() <= 160) {
+                if(editorActive && shortcutsAllowed && Prefs.clipHistory(this) && Prefs.isUserUnlocked(this))
+                    tools.copy(trimmed);
                 recentClipText = trimmed;
                 recentClipElapsedMs = SystemClock.elapsedRealtime();
                 clipHandler.postDelayed(clipExpiryRunnable, CLIP_TTL_MS);
@@ -228,6 +250,7 @@ public final class P26InputMethodService extends InputMethodService
         clearAutoCorrectUndo();
         IpcClient.get().sendImeState(false, false, false);
         IpcClient.get().removeListener(this);
+        tools.clear();
         super.onDestroy();
     }
 
@@ -299,6 +322,7 @@ public final class P26InputMethodService extends InputMethodService
         heldLetterId = -1;
         if (hudView != null) hudView.closeEmoji();
         clipHandler.removeCallbacks(checkTouchService);
+        tools.close();
         super.onWindowHidden();
     }
 
@@ -489,6 +513,8 @@ public final class P26InputMethodService extends InputMethodService
     @Override
     public void onStartInput(EditorInfo attribute, boolean restarting) {
         super.onStartInput(attribute, restarting);
+        tools.close();
+        cursorPace.reset();
         if (hudView != null) hudView.resetContact();
         cancelFlick();
         spanishStart=attribute!=null && attribute.initialSelStart==0 && attribute.initialSelEnd==0;
@@ -610,6 +636,7 @@ public final class P26InputMethodService extends InputMethodService
             hudView.setAutoCorrectArmed(false);
             hudView.setCandidates(Collections.emptyList());
         }
+        tools.close();
         super.onFinishInput();
     }
 
@@ -620,6 +647,7 @@ public final class P26InputMethodService extends InputMethodService
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd);
         if (!editorActive) return;
 
+        if(oldSelStart!=newSelStart || oldSelEnd!=newSelEnd)tools.close();
         boolean hasRange = (newSelStart != newSelEnd);
         boolean unexpectedMove = (expectedSelEnd >= 0 && newSelStart != expectedSelEnd);
         if (hasRange || unexpectedMove || newSelStart == 0) {
@@ -836,6 +864,7 @@ public final class P26InputMethodService extends InputMethodService
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return super.onKeyDown(keyCode, event);
 
+        tools.close();
         if (hudView != null) hudView.onPhysicalKey(keyCode == KeyEvent.KEYCODE_SPACE);
         if (hudView != null && hudView.isEmojiMode() && keyCode != KeyEvent.KEYCODE_DEL) {
             hudView.closeEmoji();
@@ -1135,6 +1164,7 @@ public final class P26InputMethodService extends InputMethodService
 
     @Override
     public void onCursorTrackpadMode(boolean active) {
+        cursorPace.reset();
         if (!editorActive && active) return;
         currentWord.setLength(0);
         hangulComposer.reset();
@@ -1183,6 +1213,8 @@ public final class P26InputMethodService extends InputMethodService
     @Override
     public void onCursorStep(int dxSteps, int dySteps, boolean select) {
         if (!editorActive || (dxSteps == 0 && dySteps == 0)) return;
+        dxSteps=cursorPace.steps(dxSteps,SystemClock.elapsedRealtime(),
+                !select && dySteps==0 && !isSensitiveField && Prefs.fastCursor(this));
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
 
@@ -1697,7 +1729,7 @@ public final class P26InputMethodService extends InputMethodService
         CharSequence prior=strokeEditor.getTextBeforeCursor(Math.max(24,strokePrefix.length()),0);
         if(prior==null || !prior.toString().endsWith(strokePrefix)) {invalidateStroke();return;}
         strokeAnchor=prior.toString();
-        strokeContext=readSentenceContext();
+        strokeContext=readSentenceContext(true);
         glideCount = 1;
         liveCount=0;
         gestureTrace.start(PassportLayout.toIsoX(x,kw),PassportLayout.toIsoY(y,kw,kh));
@@ -1733,7 +1765,7 @@ public final class P26InputMethodService extends InputMethodService
                         if(seq!=activeGlideSeq || ticket!=previewTicket)return;
                         liveTrace.copyFrom(queuedTrace);
                     }
-                    List<String> live=decoder.decodeTrace(liveTrace,ctx.prev2,ctx.prev1,adjust,personal);
+                    List<String> live=decoder.decodeInContext(liveTrace,ctx.prev2,ctx.prev1,ctx.history,adjust,personal);
                     if(!live.isEmpty() && seq==activeGlideSeq && ticket==previewTicket)
                         clipHandler.post(()->{
                             if(seq==activeGlideSeq && ticket==previewTicket && strokeValid() && hudView!=null)
@@ -1759,7 +1791,7 @@ public final class P26InputMethodService extends InputMethodService
         SentenceCtx ctx=strokeContext;
         boolean partial=!strokePrefix.isEmpty();
         invalidateStroke();
-        List<String> top3=decoder.decodeTrace(gestureTrace,ctx.prev2,ctx.prev1,adaptive(),mayLearn());
+        List<String> top3=decoder.decodeInContext(gestureTrace,ctx.prev2,ctx.prev1,ctx.history,adaptive(),mayLearn());
         if(hudView!=null)hudView.clearTrail();
         confirmableTrace=false;
         if(top3.isEmpty() || (guarded && (partial || !decoder.confidentGlide()))) {
@@ -2271,8 +2303,11 @@ public final class P26InputMethodService extends InputMethodService
                 || c == '。' || c == '！' || c == '？' || c == '；';
     }
 
-    /** Extracts the 1-2 words preceding currentWord directly from the active InputConnection (never in sensitive fields). */
-    private SentenceCtx readSentenceContext() {
+    // Keep the established eight-token window for typing. Only the two
+    // alternatives of an ongoing Swipe can use a longer context.
+    private SentenceCtx readSentenceContext() { return readSentenceContext(false); }
+
+    private SentenceCtx readSentenceContext(boolean swipe) {
         if (!predictionsAllowed || isSensitiveField) return EMPTY_CTX;
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return EMPTY_CTX;
@@ -2340,7 +2375,7 @@ public final class P26InputMethodService extends InputMethodService
         String prev2 = (end < w2End) ? before.subSequence(end, w2End).toString() : "";
         SentenceCtx result=new SentenceCtx(prev2,prev1,false,false,exactOneSpace);
         int start=end;
-        for(int i=0;i<6 && start>0 && before.charAt(start-1)==' ';i++) {
+        for(int i=0;i<(swipe?8:6) && start>0 && before.charAt(start-1)==' ';i++) {
             start--;
             while(start>0 && isWordTokenChar(before.charAt(start-1))) start--;
         }
@@ -2352,11 +2387,14 @@ public final class P26InputMethodService extends InputMethodService
         hudEdit = null;
         if (hudView == null) return;
         if (!predictionsAllowed || isSensitiveField) {
+            hudView.hint(null);
             hudView.setAutoCorrectArmed(false);
             hudView.setCandidates(Collections.emptyList());
             return;
         }
         SentenceCtx ctx = readSentenceContext();
+        hudView.hint(emojiAllowed && shortcutsAllowed && Prefs.emojiHints(this)
+                ?TypingExtras.emoji(currentWord.length()>0?currentWord.toString():ctx.prev1):null);
         if (currentWord.length() > 0) {
             String typed = currentWord.toString();
             List<String> preds = decoder.predictPrefix(

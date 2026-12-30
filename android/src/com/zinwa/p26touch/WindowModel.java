@@ -28,6 +28,7 @@ final class WindowModel {
     private final NextRanker.Index prior;
     private final ShortlistRanker ranker;
     private FinalRanker second;
+    DialogueMemory memory;
     private Context app;
     final SequenceModel sequence;
     final PhraseIndex phrases;
@@ -107,6 +108,7 @@ final class WindowModel {
             WindowModel model=new WindowModel(data,prior,ShortlistRanker.load(c),extra,wb,sk,SequenceModel.load(c));
             model.app=c.getApplicationContext();
             model.second=FinalRanker.load(c,lang);
+            model.memory=DialogueMemory.load(c,lang);
             return model;
         }
         catch(Exception unavailable) { return null; }

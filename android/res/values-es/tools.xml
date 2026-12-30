@@ -1,0 +1,25 @@
+<resources>
+    <string name="tools380">Herramientas del teclado</string>
+    <string name="discover380">Mantén 😊 para dictar y ver atajos y copias.</string>
+    <string name="palette380">Tema</string>
+    <string name="themes380">Noche · Esmeralda · Alto contraste</string>
+    <string name="size380">Sugerencias</string>
+    <string name="height380">Altura de fila</string>
+    <string name="history380">Guardar 9 copias en memoria 3 minutos</string>
+    <string name="erase380">Borrar copias del teclado</string>
+    <string name="cursor380">Acelerar movimientos rápidos del cursor</string>
+    <string name="emoji380">Sugerir emojis en 😊</string>
+    <string name="voice380">Dictado sin conexión</string>
+    <string name="download380">Descargar Whisper Tiny (32 MB)</string>
+    <string name="remove380">Eliminar modelo de voz</string>
+    <string name="mic380">Permitir micrófono</string>
+    <string name="setup380">Configura el dictado en TouchSuite.</string>
+    <string name="listen380">Escuchando · hasta 20 s</string>
+    <string name="stop380">Terminar</string>
+    <string name="working380">Transcribiendo en el dispositivo…</string>
+    <string name="insert380">Insertar</string>
+    <string name="failed380">Error. Inténtalo otra vez.</string>
+    <string name="practice380">Práctica de escritura</string>
+    <string name="tasks380">Mantén A para mayúscula · Elige un emoji en 😊 · Escribe un número · Desliza o escribe una palabra</string>
+    <string name="done380">Práctica completada</string>
+</resources>

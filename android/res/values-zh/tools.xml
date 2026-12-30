@@ -1,0 +1,25 @@
+<resources>
+    <string name="tools380">键盘工具</string>
+    <string name="discover380">长按 😊 使用听写、快捷短语和剪贴板。</string>
+    <string name="palette380">主题</string>
+    <string name="themes380">午夜 · 翡翠 · 高对比度</string>
+    <string name="size380">候选词</string>
+    <string name="height380">行高</string>
+    <string name="history380">在内存中保留 9 条复制内容 3 分钟</string>
+    <string name="erase380">清空键盘剪贴记录</string>
+    <string name="cursor380">加速快速光标移动</string>
+    <string name="emoji380">在 😊 键上推荐表情</string>
+    <string name="voice380">离线听写</string>
+    <string name="download380">下载 Whisper Tiny (32 MB)</string>
+    <string name="remove380">删除语音模型</string>
+    <string name="mic380">允许麦克风</string>
+    <string name="setup380">请先在 TouchSuite 设置听写。</string>
+    <string name="listen380">正在听写 · 最长 20 秒</string>
+    <string name="stop380">停止</string>
+    <string name="working380">正在本机转写…</string>
+    <string name="insert380">插入</string>
+    <string name="failed380">操作失败，请重试。</string>
+    <string name="practice380">打字练习</string>
+    <string name="tasks380">长按 A 输入大写字母 · 点 😊 选择表情 · 输入数字 · 滑动或输入一个词</string>
+    <string name="done380">练习完成</string>
+</resources>

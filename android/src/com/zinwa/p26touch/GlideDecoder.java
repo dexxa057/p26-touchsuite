@@ -633,6 +633,36 @@ public final class GlideDecoder {
         finally { work.timing=null; work.allowHistory=true; }
     }
 
+    // Retain the winning path and its confidence. Only resolve a near-tie
+    // between alternatives. A confirmed personal continuation takes priority.
+    List<String> decodeInContext(GestureTrace t,String p2,String p1,String history,boolean adjust,boolean personal) {
+        List<String> result=decodeTrace(t,p2,p1,adjust,personal);
+        if(result.size()!=3 || history==null || history.isEmpty())return result;
+        float[] distances=swipeWork.get().scores;
+        if(distances[2]-distances[1]>.012f)return result;
+        DictSnapshot snap=snapshot;
+        int lang=detectContextLangIdx(snap,p2,p1,history);
+        if(personal) synchronized(personalLock) {
+            String key=personalKey(history,normalizeContextKey(p2),normalizeContextKey(p1));
+            Map<String,Integer> row=userNgrams.get(key);
+            if(row!=null) {
+                int left=row.getOrDefault(result.get(1),0), right=row.getOrDefault(result.get(2),0);
+                if(left>=2 || right>=2) {
+                    if(right>left)Collections.swap(result,1,2);
+                    return result;
+                }
+            }
+        }
+        ContextualLanguageModel lm=snap.languageModels[lang];
+        if(lm!=null && lm.supplement!=null && lm.supplement.window!=null) {
+            DialogueMemory m=lm.supplement.window.memory;
+            DialogueMemory.Match vote=m==null?null:m.best(history,"");
+            if(vote!=null && vote.depth>=2 && vote.confidence>=90 &&
+                    vote.word.equalsIgnoreCase(result.get(2)))Collections.swap(result,1,2);
+        }
+        return result;
+    }
+
     // Read on the decoding thread, before reusing its scratch space. Low
     // confidence can expose alternatives without changing the editor.
     boolean confidentGlide() {
@@ -2906,6 +2936,8 @@ public final class GlideDecoder {
                 String p1=normalizeContextKey(prev1),p2=normalizeContextKey(prev2);
                 Set<String> combined=new LinkedHashSet<>();
                 if(personal) synchronized(personalLock) {
+                    String match=personalKey(history,p2,p1);
+                    if(!match.isEmpty())appendTopUserFollowersLocked(combined,match,3);
                     if(!p2.isEmpty())appendTopUserFollowersLocked(combined,p2+" "+p1,3);
                     appendTopUserFollowersLocked(combined,p1,3);
                 }
@@ -3018,6 +3050,18 @@ public final class GlideDecoder {
             }
         }
 
+        // Context-conditioned initial completions can take the dictionary
+        // fallback slot. Keep shortcuts, personal entries and the center intact.
+        DialogueMemory.Match completion=null;
+        if(ctxLangIdx<6 && activeScriptMode==CjkEngine.SCRIPT_LATIN && ascii.length()<=3 &&
+                !atSentenceStart && picks.size()<3 && !prev1.isEmpty()) {
+            ContextualLanguageModel model=snap.languageModels[ctxLangIdx];
+            if(model!=null && model.supplement!=null && model.supplement.window!=null) {
+                DialogueMemory memory=model.supplement.window.memory;
+                if(memory!=null)completion=memory.best(history.isEmpty()?prev1:history,ascii);
+            }
+        }
+
         // 4. O(N) Top-3 scan across personal entries + base bucket
         String[] topDisp = new String[3];
         int[] topScore = {-1, -1, -1};
@@ -3085,6 +3129,15 @@ public final class GlideDecoder {
         }
         if (exactAccent1 != null && picks.size() < 2) picks.add(applyTypedCase(rawPrefix, exactAccent1));
         if (exactAccent2 != null && picks.size() < 2) picks.add(applyTypedCase(rawPrefix, exactAccent2));
+        // After three letters the dictionary already has a precise prefix.
+        // Require independent support from a longer phrase before replacing a slot.
+        if(completion!=null && completion.confidence>=38 && (ascii.length()<3 || completion.depth>=2)
+                && picks.size()<3 && !picks.isEmpty()
+                && (!personal || topDisp[0]==null || !isPersonal(topDisp[0]))) {
+            String candidate=applyTypedCase(rawPrefix,formatDisplayForLang(snap,completion.word,ctxLangIdx,personal));
+            if(!candidate.isEmpty() && (!personal || refusalPenalty(refusalKey(prev1,rawPrefix,candidate))==0))
+                picks.add(candidate);
+        }
         for (String td : topDisp) {
             if (picks.size() >= 3) break;
             if (td != null) picks.add(td);

@@ -1,0 +1,25 @@
+<resources>
+    <string name="tools380">키보드 도구</string>
+    <string name="discover380">😊를 길게 눌러 받아쓰기, 단축어, 클립보드를 사용하세요.</string>
+    <string name="palette380">테마</string>
+    <string name="themes380">밤 · 에메랄드 · 고대비</string>
+    <string name="size380">추천</string>
+    <string name="height380">행 높이</string>
+    <string name="history380">복사 항목 9개를 메모리에 3분간 유지</string>
+    <string name="erase380">키보드 복사 기록 지우기</string>
+    <string name="cursor380">빠른 커서 이동 가속</string>
+    <string name="emoji380">😊 키에 이모지 추천</string>
+    <string name="voice380">오프라인 받아쓰기</string>
+    <string name="download380">Whisper Tiny 다운로드 (32 MB)</string>
+    <string name="remove380">음성 모델 삭제</string>
+    <string name="mic380">마이크 허용</string>
+    <string name="setup380">TouchSuite에서 받아쓰기를 먼저 설정하세요.</string>
+    <string name="listen380">듣는 중 · 최대 20초</string>
+    <string name="stop380">중지</string>
+    <string name="working380">기기에서 변환 중…</string>
+    <string name="insert380">삽입</string>
+    <string name="failed380">실패했습니다. 다시 시도하세요.</string>
+    <string name="practice380">입력 연습</string>
+    <string name="tasks380">A를 길게 눌러 대문자 입력 · 😊에서 이모지 선택 · 숫자 입력 · 스와이프 또는 단어 입력</string>
+    <string name="done380">연습 완료</string>
+</resources>

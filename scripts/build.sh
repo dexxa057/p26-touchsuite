@@ -6,8 +6,8 @@ DIST_DIR="$ROOT_DIR/dist"
 KEYSTORE_DIR="$ROOT_DIR/.keystore"
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/p26-touchsuite-build.XXXXXXXX")"
 trap 'rm -rf "$WORK_DIR"' EXIT
-APP_VERSION="3.7.11"
-APP_VERSION_CODE="26"
+APP_VERSION="3.8.0"
+APP_VERSION_CODE="27"
 
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home}"
 export PATH="$JAVA_HOME/bin:$PATH"
@@ -43,6 +43,7 @@ cp "$DIST_DIR/p26-touchd" "$ROOT_DIR/android/assets/p26-touchd"
 mkdir -p "$WORK_DIR/lib/arm64-v8a"
 "$NDK_CLANG" -shared -fPIC -O3 -std=c++20 -Wall -Werror -static-libstdc++ -Wl,-z,max-page-size=16384 "$ROOT_DIR/daemon/swipe_filter.cpp" -lz -o "$WORK_DIR/lib/arm64-v8a/libp26swipe.so"
 "$NDK_STRIP" "$WORK_DIR/lib/arm64-v8a/libp26swipe.so"
+bash "$ROOT_DIR/scripts/voice380.sh" "$WORK_DIR/lib/arm64-v8a/libp26dictation.so"
 
 echo "==> [2/4] Compilation des ressources, du logo adaptatif et du code Android (SDK 35, zéro dépréciation)..."
 "$BUILD_TOOLS/aapt2" compile \
@@ -53,7 +54,7 @@ echo "==> [2/4] Compilation des ressources, du logo adaptatif et du code Android
 mkdir -p "$WORK_DIR/assets"
 cp "$ROOT_DIR"/android/assets/{*.txt,bigrams_multilang.tsv,ngrams_v36.bin,p26-touchd,lexicon.idx,tailkeys.idx,shortlist.idx,sequence.idx,outputs.idx,output_bias.idx,rerank_shared.idx,rerank_it.idx} "$WORK_DIR/assets/"
 for lang in fr en tr de es it zh ko ja; do
-    cp "$ROOT_DIR"/android/assets/{words,rank,dialog,net}_"$lang".idx "$WORK_DIR/assets/"
+    cp "$ROOT_DIR"/android/assets/{words,rank,dialog,net,dialogue}_"$lang".idx "$WORK_DIR/assets/"
 done
 python3 "$ROOT_DIR/scripts/sections374.py" "$WORK_DIR/assets"
 "$BUILD_TOOLS/aapt2" link -0 bin -0 idx \
@@ -93,7 +94,7 @@ done < <(find "$WORK_DIR/classes" -name "*.class" -print0)
 (cd "$WORK_DIR" &&
     compressed=(assets/words_*.idx assets/lexicon.idx assets/outputs.idx) &&
     zip -qd unsigned.apk "${compressed[@]}" &&
-    zip -q9 unsigned.apk "${compressed[@]}" lib/arm64-v8a/libp26swipe.so)
+    zip -q9 unsigned.apk "${compressed[@]}" lib/arm64-v8a/*.so)
 
 "$BUILD_TOOLS/zipalign" -f -p 4 "$WORK_DIR/unsigned.apk" "$WORK_DIR/aligned.apk"
 

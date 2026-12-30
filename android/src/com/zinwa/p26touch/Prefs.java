@@ -171,6 +171,20 @@ public final class Prefs {
     private static SharedPreferences shortcuts(Context c) {
         return c.getApplicationContext().getSharedPreferences("expansions",Context.MODE_PRIVATE);
     }
+    static int option(Context c,String key,int fallback) {
+        return sp(c).getInt("tools_"+key,fallback);
+    }
+    static void optionSave(Context c,String key,int value) {
+        sp(c).edit().putInt("tools_"+key,value).apply();
+        P26InputMethodService.notifyUiPrefsChanged(c);
+    }
+    static boolean clipHistory(Context c){return option(c,"clips",0)==1;}
+    static boolean fastCursor(Context c){return option(c,"cursorFast",0)==1;}
+    static boolean emojiHints(Context c){return option(c,"hints",1)==1;}
+    static int theme(Context c){return Math.max(0,Math.min(2,option(c,"theme",0)));}
+    static int center(Context c){return theme(c)==1?0xFF075A52:theme(c)==2?0xFF154C9B:0xFF182232;}
+    static int typeSize(Context c){return Math.max(13,Math.min(20,option(c,"typeSize",15)));}
+    static int row(Context c){return Math.max(44,Math.min(62,option(c,"row",48)));}
     static String getShortcuts(Context c) {
         return isUserUnlocked(c) ? shortcuts(c).getString("rules","") : "";
     }

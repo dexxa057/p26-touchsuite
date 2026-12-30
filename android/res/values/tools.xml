@@ -1,0 +1,25 @@
+<resources>
+    <string name="tools380">Keyboard tools</string>
+    <string name="discover380">Hold 😊 for dictation, shortcuts and clips.</string>
+    <string name="palette380">Theme</string>
+    <string name="themes380">Midnight · Emerald · High contrast</string>
+    <string name="size380">Suggestions</string>
+    <string name="height380">Row height</string>
+    <string name="history380">Keep 9 clips in memory for 3 minutes</string>
+    <string name="erase380">Clear keyboard history</string>
+    <string name="cursor380">Accelerate rapid cursor movements</string>
+    <string name="emoji380">Suggest emoji on the 😊 key</string>
+    <string name="voice380">Offline dictation</string>
+    <string name="download380">Download Whisper Tiny (32 MB)</string>
+    <string name="remove380">Remove voice model</string>
+    <string name="mic380">Enable microphone</string>
+    <string name="setup380">Set up dictation in TouchSuite first.</string>
+    <string name="listen380">Listening · up to 20 s</string>
+    <string name="stop380">Stop</string>
+    <string name="working380">Transcribing on this phone…</string>
+    <string name="insert380">Insert</string>
+    <string name="failed380">Unable to complete. Please try again.</string>
+    <string name="practice380">Typing practice</string>
+    <string name="tasks380">Hold A for a capital · Tap 😊 and choose an emoji · Enter a digit from the ribbon · Swipe a word or type it</string>
+    <string name="done380">Practice complete</string>
+</resources>

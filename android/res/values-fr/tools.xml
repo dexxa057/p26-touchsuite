@@ -1,0 +1,25 @@
+<resources>
+    <string name="tools380">Outils du clavier</string>
+    <string name="discover380">Maintiens 😊 pour dicter, retrouver tes raccourcis et tes copies.</string>
+    <string name="palette380">Thème</string>
+    <string name="themes380">Minuit · Émeraude · Contraste fort</string>
+    <string name="size380">Suggestions</string>
+    <string name="height380">Hauteur de ligne</string>
+    <string name="history380">Garder 9 copies en mémoire pendant 3 minutes</string>
+    <string name="erase380">Vider les copies du clavier</string>
+    <string name="cursor380">Accélérer les mouvements rapides du curseur</string>
+    <string name="emoji380">Suggérer un emoji sur la touche 😊</string>
+    <string name="voice380">Dictée hors ligne</string>
+    <string name="download380">Télécharger Whisper Tiny (32 Mo)</string>
+    <string name="remove380">Supprimer le modèle vocal</string>
+    <string name="mic380">Autoriser le microphone</string>
+    <string name="setup380">Configure la dictée dans TouchSuite avant de commencer.</string>
+    <string name="listen380">Écoute · 20 s maximum</string>
+    <string name="stop380">Terminer</string>
+    <string name="working380">Transcription sur ce téléphone…</string>
+    <string name="insert380">Insérer</string>
+    <string name="failed380">Échec de l’opération. Réessaie.</string>
+    <string name="practice380">Exercices de frappe</string>
+    <string name="tasks380">Maintiens A pour une majuscule · Touche 😊 et choisis un emoji · Saisis un chiffre sur le ruban · Trace un mot en Swipe ou écris-le</string>
+    <string name="done380">Exercices terminés</string>
+</resources>
