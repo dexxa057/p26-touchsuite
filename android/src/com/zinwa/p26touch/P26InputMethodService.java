@@ -105,6 +105,8 @@ public final class P26InputMethodService extends InputMethodService
     // Spacing and the span eligible for an alternative are independent.
     // Han and Kana accept alternatives but never get an automatic space.
     private String swipeWord,swipeAnchor,swipeChoice;
+    private List<String> swipeOriginal;
+    private SentenceCtx swipeFollowing;
     private boolean undoSwipe;
     private SentenceCtx swipeSentence;
     private int swipePosition;
@@ -795,6 +797,9 @@ public final class P26InputMethodService extends InputMethodService
 
     private void forgetSwipe() {
         swipeWord=swipeAnchor=swipeChoice=null;
+        swipeOriginal=null;
+        swipeFollowing=null;
+        if(hudView!=null)hudView.setPostSwipe(false);
         swipeEditor=null;
         swipeSentence=null;
         confirmableTrace=false;
@@ -1860,6 +1865,8 @@ public final class P26InputMethodService extends InputMethodService
         if(hudView!=null)hudView.setGlideCandidates(top3);
         String best=hudView!=null?hudView.getCandidateAt(1):top3.get(0);
         if(!commitGlidedWord(best,ctx,anchor)) {refreshPredictions();return;}
+        if(predictionsAllowed && learningAllowed && top3.size()==3 && decoder.clearGlide())
+            offerFollowing(ctx,best,top3);
         confirmableTrace=adaptive();
         if(confirmableTrace) {
             traceRight=gestureTrace.x[gestureTrace.count-1]>=gestureTrace.x[0];
@@ -2074,6 +2081,7 @@ public final class P26InputMethodService extends InputMethodService
         if (ic == null || word == null || word.isEmpty()) return;
 
         String replaced=currentWord.toString();
+        if(swipeOriginal!=null){appendAfterSwipe(ic,word);return;}
         if(swipeChoice!=null)acceptSwipe(ic,true);
         if(swipeWord!=null) {
             pickSwipe(ic,word);
@@ -2126,6 +2134,68 @@ public final class P26InputMethodService extends InputMethodService
         lastInsertWasAutoGlide = false;
         consumeOneShotShift();
         hapticTick(12);
+        refreshPredictions();
+    }
+
+    // Build the next context from the verified stroke anchor. No extra
+    // InputConnection round trip at lift. Keep both choices reversible.
+    private void offerFollowing(SentenceCtx ctx,String best,List<String> top3) {
+        if(hudView==null || best.isEmpty() || best.indexOf(' ')>=0)return;
+        SentenceCtx next=new SentenceCtx(ctx.atSentenceStart?"":ctx.prev1,best,false,ctx.atSentenceStart,true);
+        next.history=ctx.atSentenceStart||ctx.history.isEmpty()?best:ctx.history+" "+best;
+        List<String> following=decoder.predictNextWords(next.prev2,next.prev1,false,next.history,false,mayLearn());
+        if(following.size()!=3)return;
+        swipeOriginal=new java.util.ArrayList<>(top3);
+        swipeFollowing=next;
+        hudEdit=null;
+        hudView.setAutoCorrectArmed(false);
+        hudView.setCandidates(following);
+        hudView.setPostSwipe(true);
+    }
+
+    @Override public boolean onSwipeAlternatives() {
+        if(swipeOriginal==null)return false;
+        if(hudView==null || flickWords!=null || !editorActive || isSensitiveField ||
+                !predictionsAllowed || swipeEditor!=getCurrentInputConnection() ||
+                swipePosition!=expectedSelEnd || !matchesEditor(swipeEditor,swipeAnchor+swipeWord)) {
+            forgetSwipe();
+            return true;
+        }
+        hudView.setPostSwipe(false);
+        hudView.setGlideCandidates(swipeOriginal);
+        swipeOriginal=null;
+        swipeFollowing=null;
+        hapticTick(8);
+        return true;
+    }
+
+    private void appendAfterSwipe(InputConnection ic,String word) {
+        String priorWord=swipeWord,priorAnchor=swipeAnchor;
+        String anchor=priorAnchor+priorWord;
+        if(ic!=swipeEditor || swipePosition!=expectedSelEnd || currentWord.length()!=0
+                || !matchesEditor(ic,anchor)) {
+            forgetSwipe();
+            refreshPredictions();
+            return;
+        }
+        SentenceCtx context=swipeFollowing;
+        String suffix=(lastInsertWasAutoGlide?" ":"")+word+(CjkEngine.needsTrailingSpace(word)?" ":"");
+        acceptSwipe(ic,true);
+        clearAutoCorrectUndo();
+        if(!commitTextTracked(ic,suffix)){refreshPredictions();return;}
+        if(transformsAllowed) {
+            lastAutoCorrectedCommitted=priorWord+suffix;
+            lastAutoCorrectedRaw=priorWord;
+            undoAnchor=priorAnchor;
+            learnAfterEdit=context;
+            learnTarget=word;
+            lastRefusalKey=mayLearn()?GlideDecoder.refusalKey(context.prev1,"",word):null;
+            explicitPick=true;
+            undoSwipe=true;
+        }
+        lastInsertWasAutoGlide=false;
+        consumeOneShotShift();
+        hapticTick(10);
         refreshPredictions();
     }
 

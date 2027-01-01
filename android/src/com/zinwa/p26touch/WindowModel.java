@@ -36,9 +36,28 @@ final class WindowModel {
     final PhraseIndex posterior, skip;
     private static final long BEGIN=hash("^"), GAP=hash("*");
     private final int vocab,outputs,embedding,directory,index,stride,checkpoints,votes,offsets,raw;
+    // A compact prefix directory narrows the sorted LM74 vocabulary.
+    private final short[] idsByPrefix=new short[1025];
     private volatile byte[] fallback;
     private static volatile boolean accelerated=true;
-    private static native boolean logits(ByteBuffer data,int embedding,int vocab,int n,int[] ids,float[] output);
+    private static native double logits(ByteBuffer data,int embedding,int vocab,int n,int[] ids,float[] output,ByteBuffer expanded);
+    private static native boolean expandWeights(ByteBuffer data,int embedding,int vocab,int n,ByteBuffer expanded);
+    private volatile ByteBuffer expanded;
+    private static native int selectBest(double[] observed,float[] scores,double[] combined,
+            int[] best,int count,int limit,double blend,double factor);
+
+    // Widen once per active model. All signed bytes are exactly representable
+    // in FP16. Accumulation and normalization still use float and double.
+    private ByteBuffer weights() {
+        ByteBuffer ready=expanded;
+        if(ready!=null || !data.isDirect())return ready;
+        synchronized(this) {
+            if(expanded!=null)return expanded;
+            ByteBuffer out=ByteBuffer.allocateDirect(2*(160*280+80*160+outputs*80));
+            if(expandWeights(data,embedding,vocab,outputs,out))expanded=out.asReadOnlyBuffer();
+            return expanded;
+        }
+    }
     static final class State {
         double[][] sources;
         boolean tracking;
@@ -52,6 +71,7 @@ final class WindowModel {
         final ContextBridge.State bridge=new ContextBridge.State();
         int count;
         final int[] best=new int[ContextBridge.LIMIT], rows=new int[6];
+        final int[] wordIds=new int[12];
         final int[] meta=new int[6], starts=new int[6], ends=new int[6];
         final double[] combined=new double[MAX+EXTRA];
         final float[][] features=new float[12][ShortlistRanker.WIDTH];
@@ -167,6 +187,13 @@ final class WindowModel {
         if(directory!=32+(data.getInt(24)&Integer.MAX_VALUE) || data.getInt(index-4)!=n || data.getInt(votes-4)!=edges
                 || data.limit()-raw!=data.getInt(28) || u24(raw-3)!=data.limit()-raw)
             throw new IllegalArgumentException();
+        int next=0;
+        for(int i=0;i<vocab;i++) {
+            int bin=(int)(data.getLong(32+i*10)>>>53);
+            if(bin>=1024)throw new IllegalArgumentException("Invalid LM74 word key");
+            while(next<=bin)idsByPrefix[next++]=(short)i;
+        }
+        while(next<idsByPrefix.length)idsByPrefix[next++]=(short)vocab;
     }
 
     private int u24(int p) { return data.getInt(p)&0xffffff; }
@@ -177,7 +204,8 @@ final class WindowModel {
     }
     private int id(long key) {
         key&=Long.MAX_VALUE;
-        int lo=0,hi=vocab-1;
+        int bin=(int)(key>>>53);
+        int lo=idsByPrefix[bin],hi=idsByPrefix[bin+1]-1;
         while(lo<=hi) {
             int m=(lo+hi)>>>1;
             long h=data.getLong(32+m*10);
@@ -228,10 +256,11 @@ final class WindowModel {
         }
         return k;
     }
-    private void evaluate(State w) {
+    private double evaluate(State w) {
         if(accelerated) {
             try {
-                if(logits(data,embedding,vocab,outputs,w.ids,w.scores))return;
+                double sum=logits(data,embedding,vocab,outputs,w.ids,w.scores,weights());
+                if(sum>0)return sum;
             } catch(UnsatisfiedLinkError absent) { accelerated=false; }
         }
         byte[] bytes=fallback;
@@ -253,6 +282,13 @@ final class WindowModel {
         int k=layer(bytes,embedding+24*vocab,w.input,w.hidden,160,true);
         k=layer(bytes,k,w.hidden,w.projection,80,false);
         layer(bytes,k,w.projection,w.scores,outputs,false);
+        double max=-Double.MAX_VALUE,sum=0;
+        for(int i=0;i<outputs;i++)max=Math.max(max,w.scores[i]);
+        for(int i=0;i<outputs;i++) {
+            w.scores[i]=(float)Math.exp((w.scores[i]-max)*.92);
+            sum+=w.scores[i];
+        }
+        return sum;
     }
 
     int contextEvidence(String p2,String p1) {
@@ -439,7 +475,25 @@ final class WindowModel {
         }
     }
 
+    // Dictionary-only direct mapped cache. Entries are immutable, so
+    // concurrent prediction workers can safely replace the same slot.
+    private static final class Spelling {
+        final int id;
+        final String value;
+        Spelling(int i,String v){id=i;value=v;}
+    }
+    private final Spelling[] spellings=new Spelling[1024];
+
     private String word(int id) {
+        int pos=id&1023;
+        Spelling hit=spellings[pos];
+        if(hit!=null && hit.id==id)return hit.value;
+        String value=decodeWord(id);
+        spellings[pos]=new Spelling(id,value);
+        return value;
+    }
+
+    private String decodeWord(int id) {
         if(skip!=null && id>=skip.base)return skip.word(id);
         if(posterior!=null && id>=posterior.base)return posterior.word(id);
         if(phrases!=null && id>=phrases.base)return phrases.word(id);
@@ -464,6 +518,15 @@ final class WindowModel {
         return -1;
     }
 
+    // Decode the tail only after reranking has left a credible vote
+    // outside the first three. Its original position is still in best[].
+    void expand(State w) {
+        for(int j=12;j<w.count;j++) {
+            int slot=w.best[j];
+            w.bridge.raw[j]=word(slot<outputs?slot:w.extra[slot-outputs]);
+        }
+    }
+
     List<String> predict(int lang,String p2,String p1,String history,int limit) {
         return predict(lang,p2,p1,history,limit,false);
     }
@@ -479,8 +542,10 @@ final class WindowModel {
                 && sequence!=null && sequence.canGenerate() && options.size()==12 && w.recurrent.length>0;
         if(finalPass)options.toArray(w.original);
         if(ranker!=null && options.size()==12)ranker.order(options,w.features,w.ranks,w.recurrent.order);
-        if(!partial && ranker!=null && sequence!=null && options.size()==12)
+        if(!partial && ranker!=null && sequence!=null && options.size()==12) {
+            sequence.prepare(w.recurrent,lang,w.features,w.keys);
             sequence.refine(w.recurrent,lang,options,w.ranks,w.features);
+        }
         if(!partial && ranker!=null && sequence!=null && options.size()==12)
             sequence.propose(w.recurrent,lang,options,w.ranks,w.features,w.keys);
         if(finalPass) {
@@ -488,7 +553,8 @@ final class WindowModel {
             second.order(options,w.enhanced,w.ranks);
         }
         if(!partial && bridge!=null && w.count==ContextBridge.LIMIT)
-            bridge.rank(w,options,context,memory);
+            bridge.rank(w,options,context,this);
+        if(!partial && bridge!=null && w.count>=12)bridge.finish(w.bridge,options);
         if(options.size()>limit)options.subList(limit,options.size()).clear();
         return options;
     }
@@ -504,7 +570,7 @@ final class WindowModel {
     }
 
     private List<String> generate(int lang,String p2,String p1,String history,float[][] features,boolean partial) {
-        final int limit=!partial && bridge!=null && features!=null?ContextBridge.LIMIT:12;
+
         boolean characters=lang==6 || lang==8;
         String s=history.isEmpty()?(characters || p2.isEmpty()?p1:p2+" "+p1):history;
         s=Normalizer.normalize(s.toLowerCase(Locale.ROOT).replace('’','\'').trim(),Normalizer.Form.NFC);
@@ -531,13 +597,7 @@ final class WindowModel {
             end=characters?start:start-1;
         }
         for(int j=1;j<=2;j++)w.ids[j+4]=last.length()>j?id(hash("~"+last.substring(last.length()-j))):0;
-        evaluate(w);
-        double max=-Double.MAX_VALUE,sum=0;
-        for(int i=0;i<outputs;i++)max=Math.max(max,w.scores[i]);
-        for(int i=0;i<outputs;i++) {
-            w.scores[i]=(float)Math.exp((w.scores[i]-max)*.92);
-            sum+=w.scores[i];
-        }
+        double sum=evaluate(w);
         Arrays.fill(w.observed,0.);
         w.tracking=!partial && second!=null && Prefs.getHybridRanking(app);
         if(w.tracking) {
@@ -586,25 +646,27 @@ final class WindowModel {
         if(lang==0 || lang==3 || lang==5)blend=.25+.12*w.scores[0]/sum;
         else if(lang==1 || lang==2 || lang==4)blend=.50;
         else blend=Math.min(.74,.32+.035*Math.min(7,support)+.27*w.scores[0]/sum);
+        final int limit=!partial && bridge!=null && features!=null &&
+                bridge.prepare(w.bridge,s,memory,w.tokens,count,last)?ContextBridge.LIMIT:12;
         double factor=(1-blend+blend*scale)/sum;
         int size=0;
-        for(int i=2;i<n;i++) {
-            double score=w.observed[i]*blend+w.scores[i]*factor;
-            w.combined[i]=score;
-            if(size==limit && score<=w.combined[w.best[size-1]])continue;
-            int k=Math.min(size,limit-1);
-            while(k>0 && score>w.combined[w.best[k-1]]) { w.best[k]=w.best[k-1]; k--; }
-            w.best[k]=i;
-            if(size<limit)size++;
+        if(accelerated && data.isDirect()) {
+            try {size=selectBest(w.observed,w.scores,w.combined,w.best,n,limit,blend,factor);}
+            catch(UnsatisfiedLinkError absent){accelerated=false;}
         }
-        w.count=size;
-        if(limit>12) {
-            w.context=s;
-            for(int j=12;j<size;j++) {
-                int slot=w.best[j];
-                w.bridge.raw[j]=word(slot<outputs?slot:w.extra[slot-outputs]);
+        if(size==0) {
+            for(int i=2;i<n;i++) {
+                double score=w.observed[i]*blend+w.scores[i]*factor;
+                w.combined[i]=score;
+                if(size==limit && score<=w.combined[w.best[size-1]])continue;
+                int k=Math.min(size,limit-1);
+                while(k>0 && score>w.combined[w.best[k-1]]) { w.best[k]=w.best[k-1]; k--; }
+                w.best[k]=i;
+                if(size<limit)size++;
             }
         }
+        w.count=size;
+        if(limit>12)w.context=s;
         size=Math.min(12,size);
         List<String> result=new ArrayList<>(size);
         String two=penultimate.isEmpty()?"":penultimate+" "+last;
@@ -612,6 +674,7 @@ final class WindowModel {
         int bi=prior==null || two.isEmpty()?-1:prior.find(two);
         for(int j=0;j<size;j++) {
             int i=w.best[j],wid=i<outputs?i:w.extra[i-outputs];
+            w.wordIds[j]=wid;
             String surface=word(wid);
             result.add(surface);
             if(limit>12)w.bridge.raw[j]=surface;
@@ -635,31 +698,39 @@ final class WindowModel {
             x[14]=w.ids[3];
             x[15]=surface.equals(last)?1:0;
             x[16]=surface.equals(penultimate)?1:0;
-            x[17]=uni<0?0:prior.probAt(uni,surface);
-            x[18]=bi<0?0:prior.probAt(bi,surface);
             x[19]=mixed?1:0;
             x[20+lang]=1;
-            for(int depth=0;depth<6;depth++) {
-                int r=w.rows[depth];
-                if(r<0)continue;
-                int meta=w.meta[depth],offset=29+depth*5;
-                x[offset]=(meta>>>20)&15;
-                x[offset+1]=escape(meta);
-                x[offset+2]=mixed?meta>>>30:0;
-                int begin=w.starts[depth],endVote=w.ends[depth];
-                for(int pos=begin;pos<endVote;pos++) {
-                    int address=votes+3*pos;
-                    if((data.getShort(address)&65535)!=wid)continue;
-                    x[offset+3]=(float)MASS[data.get(address+2)&255];
-                    x[offset+4]=pos-begin+1;
-                    break;
-                }
-            }
             x[59]=x[0]/Math.max(1e-10f,x[9]);
             x[60]=x[1]/Math.max(1e-10f,x[9]);
             x[61]=x[2]/Math.max(1e-10f,x[9]);
             x[62]=x[2]/Math.max(1e-10f,x[10]);
             x[63]=x[0]/Math.max(1e-10f,x[2]);
+        }
+        if(features!=null) {
+            // Each backoff edge is read once for all twelve candidates.
+            // Walk in reverse so a duplicate id keeps its first vote.
+            for(int depth=0;depth<6;depth++) {
+                if(w.rows[depth]<0)continue;
+                int meta=w.meta[depth],offset=29+depth*5;
+                float backoff=escape(meta);
+                for(int j=0;j<size;j++) {
+                    float[] x=features[j];
+                    x[offset]=(meta>>>20)&15;
+                    x[offset+1]=backoff;
+                    x[offset+2]=mixed?meta>>>30:0;
+                }
+                int begin=w.starts[depth];
+                for(int pos=w.ends[depth]-1;pos>=begin;pos--) {
+                    int address=votes+3*pos;
+                    int id=data.getShort(address)&65535;
+                    for(int j=0;j<size;j++)if(w.wordIds[j]==id) {
+                        features[j][offset+3]=(float)MASS[data.get(address+2)&255];
+                        features[j][offset+4]=pos-begin+1;
+                    }
+                }
+            }
+            if(uni>=0)prior.fillProbabilities(uni,result,features,17);
+            if(bi>=0)prior.fillProbabilities(bi,result,features,18);
         }
         if(!partial && sequence!=null && ranker!=null && features==w.features && size==12
                 && (sequence.canGenerate() || SequenceModel.accepts(lang,features[0]))) {

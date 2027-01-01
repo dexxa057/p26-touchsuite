@@ -33,15 +33,26 @@ final class DialogueMemory {
         pool=HEADER+rows*STRIDE;
         if(rows<1 || rows>200000 || data.getInt(8)<2 || data.getInt(8)!=data.limit()-pool)
             throw new IllegalArgumentException("DL80 size");
+        heads=new int[Integer.highestOneBit(rows+rows/2)<<1];
+        int mask=heads.length-1;
+        for(int p=HEADER;p<pool;p+=STRIDE) {
+            int at=slot(data.getLong(p),mask);
+            while(heads[at]!=0)at=(at+1)&mask;
+            heads[at]=p;
+        }
     }
 
+    // First-level buckets contain row indexes into the immutable public
+    // table. A fingerprint miss still requires a full 64-bit comparison.
+    private final int[] heads;
+    private static int slot(long key,int mask) {
+        return (int)(key^(key>>>32))&mask;
+    }
     private int row(long key) {
-        int lo=0,hi=rows-1;
-        while(lo<=hi) {
-            int m=(lo+hi)>>>1, pos=HEADER+m*STRIDE;
-            int order=Long.compareUnsigned(data.getLong(pos),key);
-            if(order==0)return pos;
-            if(order<0)lo=m+1;else hi=m-1;
+        int mask=heads.length-1, at=slot(key,mask);
+        for(int p=heads[at];p!=0;p=heads[at]) {
+            if(data.getLong(p)==key)return p;
+            at=(at+1)&mask;
         }
         return -1;
     }
@@ -57,16 +68,20 @@ final class DialogueMemory {
     Match best(String history,String ascii) {
         if(history==null || history.isEmpty())return null;
         String text=history.trim().toLowerCase(Locale.ROOT).replace('’',(char)39);
-        int end=text.length();
+        byte[] utf8=text.getBytes(StandardCharsets.UTF_8);
+        int end=utf8.length;
         boolean characters=language==6 || language==8;
         boolean typing=!ascii.isEmpty();
         long hash=SEED;
         Match best=null;
         for(int depth=1;depth<=(typing?6:10) && end>0;depth++) {
-            int start=characters ? text.offsetByCodePoints(end,-1) : text.lastIndexOf(' ',end-1)+1;
+            int start=end;
+            if(characters) {
+                start--;
+                while(start>0 && (utf8[start]&192)==128)start--;
+            } else while(start>0 && utf8[start-1]!=32)start--;
             if(end==start)break;
-            for(byte c:text.substring(start,end).getBytes(StandardCharsets.UTF_8))
-                hash=(hash^(c&255))*PRIME;
+            for(int j=start;j<end;j++)hash=(hash^(utf8[j]&255))*PRIME;
             hash*=PRIME;
             end=characters?start:start-1;
             long key=hash&Long.MAX_VALUE;

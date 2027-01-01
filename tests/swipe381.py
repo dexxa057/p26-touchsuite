@@ -29,12 +29,18 @@ def collect(src, data):
     return results
 
 if __name__=='__main__':
-    ref,data,path=map(lambda s:Path(s).resolve(),sys.argv[1:])
+    import argparse
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('paths',nargs=3,type=Path)
+    parser.add_argument('--versions',type=int,nargs=2,default=(380,381))
+    args=parser.parse_args()
+    ref,data,path=[p.resolve() for p in args.paths]
+    before,after=args.versions
     a,b=collect(ref,data),collect(ROOT,data)
     losses=[]
     with path.open('w',newline='') as f:
         writer=csv.writer(f,lineterminator='\n')
-        writer.writerow(['lang','n','first_380','first_381','trio_380','trio_381',
+        writer.writerow(['lang','n',f'first_{before}',f'first_{after}',f'trio_{before}',f'trio_{after}',
                          'first_gains','first_losses','trio_gains','trio_losses'])
         for lang in LANGS:
             x,y=a[lang],b[lang]

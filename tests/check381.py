@@ -31,11 +31,12 @@ def compare(ref,build,evaluation,blind,extra=None):
                              context.measure.hit(a),context.measure.hit(b),won,lost])
     return rows
 
-def report(rows,out):
+def report(rows,out,versions=(380,381)):
+    before,after=versions
     with out.open("w",newline="") as stream:
         writer=csv.writer(stream,lineterminator="\n")
-        writer.writerow(['profile','mode','lang','series','n','first_380','first_381',
-                         'trio_380','trio_381','new_hits','lost_hits'])
+        writer.writerow(['profile','mode','lang','series','n',f'first_{before}',f'first_{after}',
+                         f'trio_{before}',f'trio_{after}','new_hits','lost_hits'])
         writer.writerows(rows)
     failed=[r for r in rows if r[5]>r[6] or r[7]>r[8]]
     print(len(rows),'comparisons,',len(failed),'regressions')
@@ -46,7 +47,8 @@ if __name__=='__main__':
     for name in ['reference','evaluation','blind','out']:
         parser.add_argument(name,type=Path)
     parser.add_argument('--blind-only',action='store_true')
+    parser.add_argument('--versions',type=int,nargs=2,default=(380,381))
     a=parser.parse_args()
     rows=compare(a.reference.resolve(),context.root,a.evaluation.resolve(),a.blind.resolve(),a.blind_only)
     assert len(rows)==(18 if a.blind_only else 480)
-    report(rows,a.out)
+    report(rows,a.out,a.versions)

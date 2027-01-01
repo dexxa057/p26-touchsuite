@@ -89,6 +89,7 @@ final class FinalRanker {
         // to the order before propose(), including when it inserted a word.
         seq.score(r,lang,words);
         int a=type(lang,w.last), b=w.previous.isEmpty()?0:type(lang,w.previous);
+        int lastNumber=a==1?number(lang,w.last):0;
         float peak=-Float.MAX_VALUE;
         for(int i=0;i<12;i++)
             if(r.ids[4*SequenceModel.STEPS+i]%1536!=0)peak=Math.max(peak,r.scores[i]);
@@ -145,8 +146,8 @@ final class FinalRanker {
             int c=type(lang,s);
             x[88]=a; x[89]=b; x[90]=c;
             x[91]=a*8+c;
-            x[92]=a==1 && number(lang,w.last)==number(lang,s)?1:0;
             x[93]=number(lang,s);
+            x[92]=a==1 && lastNumber==x[93]?1:0;
             x[94]=a==3 && (c==5 || c==6)?1:0;
             x[95]=a==2 && c==3?1:0;
             x[96]=a==4 && c==1?1:0;
@@ -167,9 +168,10 @@ final class FinalRanker {
     // Keep the user's centre choice. Stable insertion preserves existing
     // order on ties. The first pass has finished using the score buffer.
     void order(List<String> words,float[][] rows,float[] scores) {
+        boolean ready=trees.batch(rows,1,scores);
         for(int i=1;i<12;i++) {
             String s=words.get(i);
-            float score=trees.score(rows[i]);
+            float score=ready?scores[i]:trees.score(rows[i]);
             int j=i;
             while(j>1 && scores[j-1]<score) {
                 scores[j]=scores[j-1];

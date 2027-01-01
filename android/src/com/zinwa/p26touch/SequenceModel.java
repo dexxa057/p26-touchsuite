@@ -127,6 +127,7 @@ final class SequenceModel {
                 data.getInt(8)!=V || data.getInt(12)!=D || data.getInt(16)!=H ||
                 data.getInt(20)!=STEPS || data.getInt(24)!=BUCKETS || data.getInt(28)!=PAD)
             throw new IllegalArgumentException("Invalid GR74");
+        indexWords();
     }
 
     static final class State {
@@ -137,6 +138,8 @@ final class SequenceModel {
         final int[] winners=new int[13];
         final int[] votes=new int[15];
         int length,used;
+        int projected=-1;
+        boolean haveBias;
     }
 
     private static int hash(String text,int start,int end) {
@@ -145,18 +148,32 @@ final class SequenceModel {
         return h^(h>>>16);
     }
 
-    private int id(int lang,String word) {
-        int h=hash(word,0,word.length());
-        int begin=32+6*lang*(V-1),lo=0,hi=V-2;
-        while(lo<=hi) {
-            int m=(lo+hi)>>>1;
-            int k=Integer.compareUnsigned(data.getInt(begin+6*m),h);
-            if(k<0)lo=m+1;
-            else if(k>0)hi=m-1;
-            else {
-                int i=data.getShort(begin+6*m+4)&65535;
-                return i<V?i:0;
+    // GR74 dictionary only. No user spelling or lookup result is cached.
+    // 1,535 entries per language, with a separate occupancy sentinel.
+    private static final int SLOTS=4096;
+    private final int[] fingerprints=new int[LANGS*SLOTS];
+    private final short[] classes=new short[LANGS*SLOTS];
+
+    private void indexWords() {
+        for(int lang=0;lang<LANGS;lang++) {
+            int begin=32+6*lang*(V-1),base=lang*SLOTS;
+            for(int i=0;i<V-1;i++) {
+                int h=data.getInt(begin+6*i);
+                int value=data.getShort(begin+6*i+4)&65535;
+                int pos=h&(SLOTS-1);
+                while(classes[base+pos]!=0)pos=(pos+1)&(SLOTS-1);
+                fingerprints[base+pos]=h;
+                classes[base+pos]=(short)(1+(value<V?value:0));
             }
+        }
+    }
+
+    private int id(int lang,String word) {
+        int h=hash(word,0,word.length()),base=lang*SLOTS;
+        int pos=h&(SLOTS-1);
+        while(classes[base+pos]!=0) {
+            if(fingerprints[base+pos]==h)return classes[base+pos]-1;
+            pos=(pos+1)&(SLOTS-1);
         }
         return 0;
     }
@@ -164,6 +181,8 @@ final class SequenceModel {
     // Encoded from most recent to oldest. Suffix features are available
     // even if the full surface form is outside the input vocabulary.
     void push(State w,int lang,String word) {
+        w.projected=-1;
+        w.haveBias=false;
         int p=4*w.length++;
         w.ids[p]=lang*V+id(lang,word);
         w.ids[p+1]=w.ids[p+2]=w.ids[p+3]=PAD;
@@ -193,6 +212,7 @@ final class SequenceModel {
     void project(State w,int lang) {
         w.ids[4*STEPS]=lang*V;
         infer(w,w.head);
+        w.projected=lang;
     }
     private void infer(State w,float[] output) {
         if(accelerated && data.isDirect())try {
@@ -233,7 +253,9 @@ final class SequenceModel {
 
     void score(State w,int lang,List<String> options) {
         for(int i=0;i<12;i++)w.ids[4*STEPS+i]=lang*V+id(lang,options.get(i));
-        infer(w);
+        if(w.projected==lang){
+            for(int i=0;i<12;i++)w.scores[i]=w.head[w.ids[4*STEPS+i]%V];
+        } else infer(w);
     }
 
     // Support, depth, probability of an unknown continuation and input
@@ -254,6 +276,8 @@ final class SequenceModel {
 
     void encode(State w,int lang,String s,boolean characters) {
         w.length=0;
+        w.projected=-1;
+        w.haveBias=false;
         int end=s.length();
         while(end>0 && w.length<STEPS) {
             int start=characters?s.offsetByCodePoints(end,-1):s.lastIndexOf(' ',end-1)+1;
@@ -304,7 +328,12 @@ final class SequenceModel {
 
     // Enumerate the language's full output distribution, excluding the
     // unknown class. Scores are logits, so selection needs no softmax.
+    private static native boolean selectHead(float[] scores,int[] indices);
     static void select(State w) {
+        if(accelerated) {
+            try { if(selectHead(w.head,w.winners))return; }
+            catch(UnsatisfiedLinkError absent){accelerated=false;}
+        }
         int n=0;
         for(int i=1;i<V;i++) {
             float s=w.head[i];
@@ -319,17 +348,26 @@ final class SequenceModel {
         }
     }
 
-    void propose(State w,int lang,List<String> options,float[] ranks,float[][] features,long[] keys) {
+    // When the sparse bias guarantees a full projection, score the
+    // twelve first-pass proposals by indexing that same distribution.
+    void prepare(State w,int lang,float[][] features,long[] keys) {
         if(forms==null || w.length==0)return;
         w.used=0;
         if(bias!=null)bias.collect(w,lang,keys,(int)features[0][8]);
+        w.haveBias=true;
+        if(w.used>0 && accepts(lang,features[0]))project(w,lang);
+    }
+
+    void propose(State w,int lang,List<String> options,float[] ranks,float[][] features,long[] keys) {
+        if(forms==null || w.length==0)return;
+        if(!w.haveBias)prepare(w,lang,features,keys);
         // Only attempt a free replacement when the final word is weak
         // and unsupported. For character and Korean block predictions
         // the neural vocabulary is too narrow without a matched suffix.
         boolean weak=lang<6 && ranks[11]<-2.3f && features[w.order[11]][1]==0;
         int tail=weak?id(lang,options.get(11)):0;
         if(tail==0 && w.used==0)return;
-        project(w,lang);
+        if(w.projected!=lang)project(w,lang);
         select(w);
         float peak=w.head[w.winners[0]];
         if(!Float.isFinite(peak))return;

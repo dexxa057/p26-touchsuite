@@ -4,6 +4,18 @@
 
 > 📥 **Download / Téléchargement :** Grab **`P26TouchSuite.apk`** (and optional **`P26-TouchSuite-Magisk.zip`** for root auto-boot) from the [**Latest GitHub Release**](https://github.com/dexxa057/p26-touchsuite/releases/latest).
 
+### [v3.8.2](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.8.2) · Prédiction après Swipe / Next-word suggestions after Swipe
+
+**Français** — Le ruban garde trois suggestions. Après un Swipe reconnu avec confiance, il propose la suite de la phrase. Maintenez la suggestion centrale pour retrouver les autres lectures du geste. Le clavier s’adapte plus vite à une suite de mots que vous choisissez plusieurs fois. Ce bonus temporaire reste en mémoire. Les nouvelles tables de contexte fonctionnent hors ligne dans les neuf langues.
+
+Sur le P26 testé, le P95 médian du calcul du mot suivant passe de 0,395 ms en 3.8.1 à **0,3115 ms** en 3.8.2, contre 0,3135 ms en 3.8.0. Pour le Swipe, il atteint 0,14762 ms, contre 0,16285 ms en 3.8.0. Les scores du premier choix et du trio sans personnalisation restent identiques à ceux de la 3.8.1 dans les 252 comparaisons. Par rapport à la 3.8.0, les médianes de calcul restent plus élevées dans cinq langues pour le mot suivant et dans trois pour le Swipe. Le chargement à froid des neuf langues passe de 324 à 373 ms. Les conditions de démarrage du service tactile et de Shizuku restent les mêmes.
+
+**English** — The ribbon still shows three suggestions. After a confident Swipe, it can offer the next word. Hold the centre suggestion to bring back alternatives for the previous stroke. Repeated choices get a short-lived boost in memory. The new context tables work offline in all nine languages.
+
+On the test P26, median next-word P95 dropped from 0.395 ms in 3.8.1 to **0.3115 ms** in 3.8.2, compared with 0.3135 ms in 3.8.0. Median Swipe P95 was 0.14762 ms versus 0.16285 ms in 3.8.0. Unpersonalized first-choice and top-three accuracy matched 3.8.1 across 252 comparisons. Compared with 3.8.0, median next-word times remain higher in five languages and median Swipe times in three. Cold loading for all nine languages went from 324 to 373 ms. Touch service and Shizuku startup requirements are unchanged.
+
+[Mesures et protocole / Measurements and test procedure](tests/validation-v382.md) · [Résultats par langue / Per-language results](tests/validation-v382.csv) · [Temps de calcul / Timings](tests/validation-v382-times.csv)
+
 ### [v3.8.1](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.8.1) · Swipe et prédiction multilingue / Swipe and multilingual prediction
 
 **Français** — Le clavier affiche toujours **trois suggestions**. Il examine jusqu’à 32 candidats en interne avant la première lettre. Le contexte aide à choisir entre deux langues actives. Les profils stable et hybride restent disponibles.

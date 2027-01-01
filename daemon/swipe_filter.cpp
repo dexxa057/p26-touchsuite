@@ -92,33 +92,52 @@ Java_com_zinwa_p26touch_GlideDecoder_shortlist(JNIEnv* env,jclass,jobject packed
         for(int k=0;k<mEnds;k++) {
             const int c=finish[k];
             float endpoint=.48f*first[start]+.46f*last[c];
-            int end=offsets[c*24+(bands&255)+1];
-            for(int i=offsets[c*24+(bands>>8)];i<end;i++) {
-                const Row& r=rows[i];
-                if(r.arc<arc*.38f || r.arc>arc*2.35f)continue;
-                float cost=endpoint+.085f*std::abs(r.arc-arc)-r.bonus;
-                float limit=ceiling+repeat+margin+.014f;
-                if(cost>limit+langBonus+num*.0045f)continue;
-                if(r.languages&lang)cost-=langBonus;
-                for(int m=0;m<num;m++)if(r.letters&corners[m])cost-=.0045f;
-                if(cost>limit || bound.rejects(r,limit-cost))continue;
-                cost+=distance(r,xy);
-                if(cost>limit)continue;
-                bool possible=predicted<0;
-                for(int m=0;m<predicted;m++)if(words[m]==r.identity){possible=true;break;}
-                float lower=cost-(possible?.014f:0.f)-repeat-margin;
-                if(lower>ceiling)continue;
-                if(count==1024)return -1;
-                pending[count++]={(start<<24)|r.ordinal,lower};
-                if(cost>=best[worst])continue;
-                int slot=worst;
-                for(int m=0;m<3;m++)if(ids[m]==r.identity && best[m]<1e8f)slot=m;
-                if(cost>=best[slot])continue;
-                ids[slot]=r.identity;
-                best[slot]=cost;
-                worst=best[0]>best[1]?0:1;
-                if(best[2]>best[worst])worst=2;
-                ceiling=std::min(ceiling,best[worst]+margin);
+            // Visit lengths nearest to the stroke first. Once three distinct
+            // readings are known, an entire range can be rejected by the
+            // length penalty alone. The maximum word bonus is .0185*log(254).
+            const int low=bands>>8,high=bands&255;
+            const int center=std::clamp(int(arc*4),low,high);
+            const float floor=endpoint-.103f-langBonus-num*.0045f-repeat-.014f-margin;
+            if(floor>ceiling)continue;
+            for(int ring=0;ring<=std::max(center-low,high-center);ring++) {
+                for(int sign=1;sign>=-1;sign-=2) {
+                    if(!ring && sign<0)break;
+                    const int band=center+sign*ring;
+                    if(band<low || band>high)continue;
+                    const int cell=c*24+band;
+                    const int end=offsets[cell+1];
+                    if(offsets[cell]>=end)continue;
+                    const float gap=band==23?std::max(0.f,5.75f-arc):
+                        std::max({0.f,band*.25f-arc,arc-(band+1)*.25f});
+                    if(floor+.085f*gap>ceiling)continue;
+                    for(int i=offsets[cell];i<end;i++) {
+                        const Row& r=rows[i];
+                        if(r.arc<arc*.38f || r.arc>arc*2.35f)continue;
+                        float cost=endpoint+.085f*std::abs(r.arc-arc)-r.bonus;
+                        float limit=ceiling+repeat+margin+.014f;
+                        if(cost>limit+langBonus+num*.0045f)continue;
+                        if(r.languages&lang)cost-=langBonus;
+                        for(int m=0;m<num;m++)if(r.letters&corners[m])cost-=.0045f;
+                        if(cost>limit || bound.rejects(r,limit-cost))continue;
+                        cost+=distance(r,xy);
+                        if(cost>limit)continue;
+                        bool possible=predicted<0;
+                        for(int m=0;m<predicted;m++)if(words[m]==r.identity){possible=true;break;}
+                        float lower=cost-(possible?.014f:0.f)-repeat-margin;
+                        if(lower>ceiling)continue;
+                        if(count==1024)return -1;
+                        pending[count++]={(start<<24)|r.ordinal,lower};
+                        if(cost>=best[worst])continue;
+                        int slot=worst;
+                        for(int m=0;m<3;m++)if(ids[m]==r.identity && best[m]<1e8f)slot=m;
+                        if(cost>=best[slot])continue;
+                        ids[slot]=r.identity;
+                        best[slot]=cost;
+                        worst=best[0]>best[1]?0:1;
+                        if(best[2]>best[worst])worst=2;
+                        ceiling=std::min(ceiling,best[worst]+margin);
+                    }
+                }
             }
         }
     }
@@ -383,37 +402,79 @@ Java_com_zinwa_p26touch_CompactWords_compatible(JNIEnv* env,jclass,jobject sourc
     return true;
 }
 
-// LM74 weights stay in the APK mapping. Accumulate in float after widening
-// signed int8, with a separate quantization scale for every output channel.
+// LM74. Repack signed bytes into half precision on first use. Neither
+// rounding nor saturation is possible for these integral weights. Reuse
+// each eight-value input across four output rows, in the old FMA order.
 namespace {
 template<int width>
-const uint8_t* dense(const uint8_t* source, const float* input, float* output, int n, bool relu) {
-    auto bias=reinterpret_cast<const float*>(source);
-    auto scale=bias+n;
-    auto weights=reinterpret_cast<const int8_t*>(scale+n);
-    for(int row=0;row<n;row++) {
-        float32x4_t a=vdupq_n_f32(0.f), b=a;
-        for(int j=0;j<width;j+=8) {
-            auto v=vmovl_s8(vld1_s8(weights+j));
-            auto lo=vcvtq_f32_s32(vmovl_s16(vget_low_s16(v)));
-            auto hi=vcvtq_f32_s32(vmovl_s16(vget_high_s16(v)));
-            a=vfmaq_f32(a,lo,vld1q_f32(input+j));
-            b=vfmaq_f32(b,hi,vld1q_f32(input+j+4));
+const uint8_t* expand(const uint8_t* src,int n,float16_t*& out) {
+    auto in=reinterpret_cast<const int8_t*>(src+8*n);
+    for(int row=0;row<n;row+=4) {
+        const int group=std::min(4,n-row);
+        for(int j=0;j<width;j+=8)for(int r=0;r<group;r++) {
+            auto a=vmovl_s8(vld1_s8(in+width*(row+r)+j));
+            auto lo=vcvtq_f32_s32(vmovl_s16(vget_low_s16(a)));
+            auto hi=vcvtq_f32_s32(vmovl_high_s16(a));
+            vst1q_f16(out,vcombine_f16(vcvt_f16_f32(lo),vcvt_f16_f32(hi)));
+            out+=8;
         }
-        float s=bias[row]+vaddvq_f32(vaddq_f32(a,b))*scale[row];
-        output[row]=relu?std::max(0.f,s):s;
-        weights+=width;
     }
-    return reinterpret_cast<const uint8_t*>(weights);
+    return src+(8+width)*n;
+}
+template<int width,int group>
+inline void groupDot(const float16_t*& w,const float* input,const float* bias,const float* scale,
+                     float* out,bool relu) {
+    float32x4_t a[group]={}, b[group]={};
+    for(int j=0;j<width;j+=8) {
+        const auto x=vld1q_f32(input+j), y=vld1q_f32(input+j+4);
+        for(int r=0;r<group;r++) {
+            auto v=vld1q_f16(w);
+            w+=8;
+            a[r]=vfmaq_f32(a[r],vcvt_f32_f16(vget_low_f16(v)),x);
+            b[r]=vfmaq_f32(b[r],vcvt_high_f32_f16(v),y);
+        }
+    }
+    for(int r=0;r<group;r++) {
+        float s=bias[r]+vaddvq_f32(vaddq_f32(a[r],b[r]))*scale[r];
+        out[r]=relu?std::max(0.f,s):s;
+    }
+}
+template<int width>
+const uint8_t* dense(const uint8_t* src,const float* input,float* output,int n,bool relu,const float16_t*& w) {
+    auto bias=reinterpret_cast<const float*>(src);
+    int row=0;
+    for(;row+4<=n;row+=4)groupDot<width,4>(w,input,bias+row,bias+n+row,output+row,relu);
+    switch(n-row) {
+        case 3:groupDot<width,3>(w,input,bias+row,bias+n+row,output+row,relu);break;
+        case 2:groupDot<width,2>(w,input,bias+row,bias+n+row,output+row,relu);break;
+        case 1:groupDot<width,1>(w,input,bias+row,bias+n+row,output+row,relu);break;
+    }
+    return src+n*(8+width);
 }
 }
 extern "C" JNIEXPORT jboolean JNICALL
+Java_com_zinwa_p26touch_WindowModel_expandWeights(JNIEnv* env,jclass,jobject model,jint start,
+        jint vocab,jint n,jobject out) {
+    auto base=static_cast<const uint8_t*>(env->GetDirectBufferAddress(model));
+    auto dest=static_cast<float16_t*>(env->GetDirectBufferAddress(out));
+    if(!base || !dest || start<32 || start%4 || vocab<3 || vocab>16000 || n<16 || n>2048 ||
+       env->GetDirectBufferCapacity(out)!=2*(160*280+80*160+n*80) ||
+       env->GetDirectBufferCapacity(model)<jlong(start)+24*vocab+160*288+80*168+n*88)return JNI_FALSE;
+    auto next=expand<280>(base+start+24*vocab,160,dest);
+    next=expand<160>(next,80,dest);
+    expand<80>(next,n,dest);
+    return JNI_TRUE;
+}
+extern "C" JNIEXPORT jdouble JNICALL
 Java_com_zinwa_p26touch_WindowModel_logits(JNIEnv* env,jclass,jobject model,jint start,
-        jint vocab,jint n,jintArray ids,jfloatArray result) {
+        jint vocab,jint n,jintArray ids,jfloatArray result,jobject out) {
+    if(!out || env->GetDirectBufferCapacity(out)!=2*(160*280+80*160+jlong(n)*80))return 0.;
+    auto wide=static_cast<const float16_t*>(env->GetDirectBufferAddress(out));
+    if(!wide)return 0.;
     auto base=static_cast<const uint8_t*>(env->GetDirectBufferAddress(model));
     if(!base || start<32 || start%4 || vocab<3 || vocab>16000 || n<16 || n>2048 ||
        env->GetArrayLength(ids)!=7 || env->GetArrayLength(result)<n ||
-       env->GetDirectBufferCapacity(model)<jlong(start)+24*vocab+160*288+80*168+n*88)return JNI_FALSE;
+       env->GetDirectBufferCapacity(model)<jlong(start)+24*vocab+160*288+80*168+n*88)return 0.;
     float input[280],hidden[160],projection[80],scores[2048];
     jint keys[7];
     env->GetIntArrayRegion(ids,0,7,keys);
@@ -421,18 +482,26 @@ Java_com_zinwa_p26touch_WindowModel_logits(JNIEnv* env,jclass,jobject model,jint
     auto emb=reinterpret_cast<const uint8_t*>(scales+vocab);
     for(int i=0;i<7;i++) {
         int id=keys[i];
-        if(id<0 || id>=vocab)return JNI_FALSE;
+        if(id<0 || id>=vocab)return 0.;
         for(int j=0;j<20;j++) {
             int v=emb[20*id+j];
             input[40*i+2*j]=((v&15)-7)*scales[id];
             input[40*i+2*j+1]=((v>>4)-7)*scales[id];
         }
     }
-    auto next=dense<280>(base+start+24*vocab,input,hidden,160,true);
-    next=dense<160>(next,hidden,projection,80,false);
-    dense<80>(next,projection,scores,n,false);
+    auto next=dense<280>(base+start+24*vocab,input,hidden,160,true,wide);
+    next=dense<160>(next,hidden,projection,80,false,wide);
+    dense<80>(next,projection,scores,n,false,wide);
+    // Match the Java fallback, including float rounding before each
+    // double-precision addition. Keep the 2,048 raw logits in L1.
+    double peak=scores[0],sum=0;
+    for(int i=1;i<n;i++)peak=std::max(peak,double(scores[i]));
+    for(int i=0;i<n;i++){
+        scores[i]=float(std::exp((scores[i]-peak)*.92));
+        sum+=scores[i];
+    }
     env->SetFloatArrayRegion(result,0,n,scores);
-    return JNI_TRUE;
+    return sum;
 }
 
 // APK-only SZ74 sections. Android has already verified the package. Bounds
@@ -581,4 +650,100 @@ Java_com_zinwa_p26touch_SequenceModel_evaluate(JNIEnv* env,jclass,jobject model,
     }
     env->SetFloatArrayRegion(result,0,size,scores);
     return JNI_TRUE;
+}
+
+// SR74 trees. Preserve the Java per-row float summation order. Walk one
+// tree at a time for all candidates so the current nodes stay in L1.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_zinwa_p26touch_ShortlistRanker_evaluateTrees(JNIEnv* env,jclass,jobject packed,
+        jobjectArray rows,jint first,jfloatArray result) {
+    auto data=static_cast<const uint8_t*>(env->GetDirectBufferAddress(packed));
+    auto size=env->GetDirectBufferCapacity(packed);
+    if(!data || size<16 || (first!=0 && first!=1) ||
+       env->GetArrayLength(rows)!=12 || env->GetArrayLength(result)!=12)return JNI_FALSE;
+    uint32_t header[4];
+    std::memcpy(header,data,16);
+    const auto width=header[1],count=header[2],n=header[3];
+    if(header[0]!=0x34375253 || (width!=112 && width!=64) || !count || count>256 ||
+       n<count || n>count*127 || size!=16+count+6*n)return JNI_FALSE;
+    float features[12][112],scores[12]={};
+    for(int i=first;i<12;i++){
+        auto row=static_cast<jfloatArray>(env->GetObjectArrayElement(rows,i));
+        if(!row || env->GetArrayLength(row)!=static_cast<jsize>(width))return JNI_FALSE;
+        env->GetFloatArrayRegion(row,0,width,features[i]);
+        env->DeleteLocalRef(row);
+    }
+    const auto* p=data+16;
+    const auto* end=data+size;
+    for(unsigned t=0;t<count;t++){
+        if(p>=end)return JNI_FALSE;
+        const int length=*p++;
+        if(!length || length>127 || end-p<6*length)return JNI_FALSE;
+        for(int i=first;i<12;i++){
+            int node=0;
+            for(;;){
+                const auto* split=p+6*node;
+                const unsigned f=split[0];
+                float value;
+                std::memcpy(&value,split+2,4);
+                if(f==255){scores[i]+=value;break;}
+                if(f>=width || split[1]<2)return JNI_FALSE;
+                node+=features[i][f]>value ? split[1] : 1;
+                if(node>=length)return JNI_FALSE;
+            }
+        }
+        p+=6*length;
+    }
+    if(p!=end)return JNI_FALSE;
+    env->SetFloatArrayRegion(result,first,12-first,scores+first);
+    return JNI_TRUE;
+}
+
+// Stable top-k selection for the two neural heads. Index 0 is unknown
+// and LM74 also reserves 1. Equal scores retain the smaller word id.
+namespace {
+template<typename T>
+int bestIndices(const T* values, int first, int count, int limit, jint* best) {
+    int size=0;
+    for(int i=first;i<count;i++) {
+        T x=values[i];
+        if(size==limit && x<=values[best[size-1]])continue;
+        int k=std::min(size,limit-1);
+        while(k>0 && x>values[best[k-1]]) {best[k]=best[k-1];--k;}
+        best[k]=i;
+        if(size<limit)++size;
+    }
+    return size;
+}
+}
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_zinwa_p26touch_SequenceModel_selectHead(JNIEnv* env,jclass,jfloatArray scores,jintArray indices) {
+    if(env->GetArrayLength(scores)!=1536 || env->GetArrayLength(indices)!=13)return JNI_FALSE;
+    float x[1536];
+    jint best[13];
+    env->GetFloatArrayRegion(scores,0,1536,x);
+    bestIndices(x,1,1536,13,best);
+    env->SetIntArrayRegion(indices,0,13,best);
+    return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_zinwa_p26touch_WindowModel_selectBest(JNIEnv* env,jclass,jdoubleArray observed,
+        jfloatArray scores,jdoubleArray combined,jintArray indices,jint n,jint limit,jdouble blend,jdouble factor) {
+    // Match Java's two rounded multiplies followed by a double addition.
+    #pragma clang fp contract(off)
+    constexpr int maxCount=2048+61;
+    if((limit!=12 && limit!=32) || n<3 || n>maxCount || env->GetArrayLength(observed)<n ||
+       env->GetArrayLength(scores)<n || env->GetArrayLength(combined)<n ||
+       env->GetArrayLength(indices)<limit)return 0;
+    double x[maxCount];
+    float logits[maxCount];
+    jint best[32];
+    env->GetDoubleArrayRegion(observed,0,n,x);
+    env->GetFloatArrayRegion(scores,0,n,logits);
+    for(int i=2;i<n;i++)x[i]=x[i]*blend+logits[i]*factor;
+    int size=bestIndices(x,2,n,limit,best);
+    env->SetDoubleArrayRegion(combined,2,n-2,x+2);
+    env->SetIntArrayRegion(indices,0,size,best);
+    return size;
 }

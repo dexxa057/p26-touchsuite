@@ -16,6 +16,14 @@ with tempfile.TemporaryDirectory() as work:
     s=bridge.read_text()
     s=s.replace('ModelData.open(c,"bridge_rank.idx")','ByteBuffer.allocate(12+4*(HIDDEN*(WIDTH+2)+1)).order(ByteOrder.LITTLE_ENDIAN).putInt(0x31385242).putInt(WIDTH).putInt(HIDDEN).rewind()')
     s=s.replace('        choose(s,base);','        BridgeSamples381.state=s;')
+    # Export all candidates as in 3.8.1. The on-device early exits
+    # intentionally omit rows that are still needed as training negatives.
+    s=s.replace('if(eligible==s.size)return;', '')
+    s=s.replace('if(depth<2)return false;', 'if(depth<2)return true;')
+    start=s.index('        for(int i=0;i<s.votes.n;i++)if(s.votes.prob[i]>=51)')
+    stop=s.index('\n    }',start)
+    s=s[:start]+'        return true;'+s[stop:]
+    s=s.replace('        if(!possible)return;', '        evaluate(s,w,1);')
     bridge.write_text(s)
     driver=(src/'tests/Score374.java').read_text()
     driver=driver.replace('public final class Score374 {','public final class BridgeSamples381 { static ContextBridge.State state;')

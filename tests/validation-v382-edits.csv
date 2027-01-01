@@ -1,0 +1,13 @@
+profile,lang,series,case,distance_381,distance_382
+stable,tur,conserver,803,1,0
+stable,tur,space,803,3,2
+stable,spa,conserver,992,1,0
+stable,spa,space,992,5,4
+stable,ita,space,903,1,1
+stable,ita,space,905,2,1
+hybrid,tur,conserver,803,1,0
+hybrid,tur,space,803,3,2
+hybrid,spa,conserver,992,1,0
+hybrid,spa,space,992,5,4
+hybrid,ita,space,903,1,1
+hybrid,ita,space,905,2,1

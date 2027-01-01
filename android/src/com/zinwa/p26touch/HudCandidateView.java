@@ -23,6 +23,7 @@ import java.util.List;
 public final class HudCandidateView extends View {
     public interface ActionListener {
         void onPickPrediction(int column, String word);
+        default boolean onSwipeAlternatives(){return false;}
         void onPasteClipboard(String fullClip);
         void onToggleShift();
         void onHoldShift();
@@ -347,6 +348,10 @@ public final class HudCandidateView extends View {
         invalidate();
     }
 
+    private boolean postSwipe;
+    public void setPostSwipe(boolean enabled) {
+        if(postSwipe!=enabled){postSwipe=enabled;invalidate();}
+    }
     public void setGlideCandidates(List<String> top3) {
         if (top3 == null || top3.isEmpty()) return;
         alternateColumn=-1;
@@ -754,7 +759,7 @@ public final class HudCandidateView extends View {
             String alt=pressedWords==null?alternateWord:pressedWord;
             if (!word.isEmpty()) {
                 drawFitted(canvas, ellipsize(word, 13), h * 0.60f, available, textPaint);
-                drawFitted(canvas, i==slot ? "↑   ⏱ "+ellipsize(alt,10) : "↑",
+                drawFitted(canvas, i==1 && postSwipe ? "↑   ⏱ ↶" : i==slot ? "↑   ⏱ "+ellipsize(alt,10) : "↑",
                         10.5f * dp, available, subTextPaint);
             }
         }
@@ -991,6 +996,7 @@ public final class HudCandidateView extends View {
             }
             boolean held=event.getEventTime()-event.getDownTime()>=android.view.ViewConfiguration.getLongPressTimeout();
             if(pinned==null)return true;
+            if(held && col==1 && postSwipe && listener.onSwipeAlternatives())return true;
             String word=held && col==heldColumn ? heldWord : pinned[col];
             if (!word.isEmpty()) listener.onPickPrediction(col, word);
         }

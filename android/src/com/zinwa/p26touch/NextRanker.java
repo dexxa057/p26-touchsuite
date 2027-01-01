@@ -108,6 +108,18 @@ final class NextRanker {
             if(m<0)return 0;
             return probAt(m,candidate);
         }
+        // Decode the row once for all twelve candidates. As in probAt,
+        // the first occurrence of a spelling wins, even with zero mass.
+        void fillProbabilities(int m,List<String> candidates,float[][] features,int column) {
+            int first=offset(m),end=first+baseCount(m);
+            for(int i=end-1;i>=first;i--) {
+                int pos=edges+3*i;
+                String value=word(pos);
+                for(int j=0;j<candidates.size();j++) {
+                    if(value.equals(candidates.get(j)))features[j][column]=data.get(pos+2)&255;
+                }
+            }
+        }
         int probAt(int m,String candidate) {
             int first=offset(m),end=first+baseCount(m);
             for(int i=first;i<end;i++) {

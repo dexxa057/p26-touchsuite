@@ -28,6 +28,11 @@ public class SwipeCheck {
             if (!fast.equals(slow)) throw new AssertionError(i+" "+fast+" vs "+slow);
             if (!fast.isEmpty()) matched++;
         }
+        if(Boolean.getBoolean("requireNative")) {
+            int calls=GlideDecoder.class.getDeclaredField("nativeCount").getInt(null);
+            if(calls<2000) throw new AssertionError("Native calls "+calls);
+            System.out.println("JNI "+calls);
+        }
         if (matched < 50) throw new AssertionError("Insufficient non-empty traces");
         System.out.println("layout="+Prefs.layout+" exact=2500/2500 nonempty="+matched);
     }

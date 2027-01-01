@@ -96,7 +96,8 @@ public final class Release381 extends Editing {
             check(m!=null && m.bridge!=null,"missing model "+i);
             List<String> trio=m.predict(i,"","",histories[i],3);
             WindowModel.State w=(WindowModel.State)((ThreadLocal<?>)work.get(m)).get();
-            check(trio.size()==3 && w.count==32 && w.bridge.size==32,"pool "+i);
+            check(trio.size()==3 && ((w.count==12 && w.bridge.size==0)
+                    || (w.count==32 && w.bridge.size>=12 && w.bridge.size<=32)),"pool "+i);
             check(w.context==null,"history retained");
             check(trio.equals(m.predict(i,"","",histories[i],12).subList(0,3)),"unstable "+i);
             check(m.predict(i,"","","",3).isEmpty(),"empty context");
@@ -116,7 +117,7 @@ public final class Release381 extends Editing {
         models();
         frames();
         editing();
-        System.out.println("BRIDGE_381_OK languages=9 pool=32 tray=3 frames edits privacy");
+        System.out.println("BRIDGE_381_OK languages=9 pool<=32 tray=3 frames edits privacy");
         System.exit(0);
     }
 }

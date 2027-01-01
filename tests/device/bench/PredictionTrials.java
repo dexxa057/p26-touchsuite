@@ -11,6 +11,34 @@ import java.util.Locale;
 
 /** Exercise the package-private history path on the original release DEX. No text in output. */
 public final class PredictionTrials {
+    // The test DEX runs beside each published DEX, including pre-batch versions.
+    private static void verifyTrees(Context c,StringBuilder report) throws Exception {
+        try {
+            ShortlistRanker.class.getDeclaredMethod("batch",float[][].class,int.class,float[].class);
+        } catch(NoSuchMethodException legacy) { return; }
+        java.util.Random random=new java.util.Random(382);
+        int checked=0;
+        for(String file:new String[]{"shortlist.idx","rerank_shared.idx","rerank_it.idx"}) {
+            int width=file.startsWith("short")?64:112;
+            ShortlistRanker model=new ShortlistRanker(ModelData.open(c,file),width);
+            float[][] rows=new float[12][width];
+            float[] scores=new float[12];
+            for(int t=0;t<32;t++){
+                for(float[] row:rows)for(int j=0;j<width;j++)row[j]=random.nextFloat()*4-1;
+                int first=t%2;
+                scores[0]=-97;
+                if(!model.batch(rows,first,scores) || first==1 && scores[0]!=-97)
+                    throw new AssertionError("Native trees not active "+file);
+                for(int i=first;i<12;i++){
+                    if(Float.floatToIntBits(scores[i])!=Float.floatToIntBits(model.score(rows[i])))
+                        throw new AssertionError("Native rank mismatch "+file);
+                    checked++;
+                }
+            }
+        }
+        report.append("TREES_OK ").append(checked).append('\n');
+    }
+
     /** Compare these 45 digests with the original tables on the build host. */
     public static String sections(Context c) throws Exception {
         System.loadLibrary("p26swipe");
@@ -27,6 +55,7 @@ public final class PredictionTrials {
             report.append('\n');
         }
         recurrent(c,report);
+        verifyTrees(c,report);
         return report.toString();
     }
 

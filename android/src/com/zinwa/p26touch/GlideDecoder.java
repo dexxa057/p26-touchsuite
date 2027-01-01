@@ -55,6 +55,18 @@ public final class GlideDecoder {
     private static final String USER_DICT_FILE = "user_words.tsv";
     private static final String REFUSALS = "refusals.tsv";
     private static final int MAX_REFUSALS = 256;
+    // A bounded RAM overlay for accepted transitions. No new persisted
+    // histories. Refusal penalties take precedence over recency.
+    private static final class RecentTurn {
+        final int last;
+        final boolean repeated;
+        RecentTurn(int time,RecentTurn prior) {
+            last=time;
+            repeated=prior!=null && time-prior.last>0 && time-prior.last<=8;
+        }
+    }
+    private final LinkedHashMap<String,RecentTurn> recentTurns=new LinkedHashMap<>();
+    private int turnClock;
     private final Map<String, Integer> refusals = new LinkedHashMap<>();
     private static final String USER_BIGRAMS_FILE = "user_bigrams.tsv";
 
@@ -691,6 +703,12 @@ public final class GlideDecoder {
 
     // Read on the decoding thread, before reusing its scratch space. Low
     // confidence can expose alternatives without changing the editor.
+    boolean clearGlide() {
+        SwipeWork work=swipeWork.get();
+        return work.geometryBest<.060f && work.geometryMargin>.018f
+                && work.finalists[0]!=null && work.scores[1]-work.scores[0]>.018f;
+    }
+
     boolean confidentGlide() {
         SwipeWork work=swipeWork.get();
         return work.geometryBest<.115f && (work.geometryBest<.042f || work.geometryMargin>=.004f);
@@ -1643,6 +1661,8 @@ public final class GlideDecoder {
 
     private void loadUserBigramsLocked(File dir) {
         userNgrams.clear();
+        recentTurns.clear();
+        turnClock=0;
         transitionsSinceDecay=0;
         File f = new File(dir, USER_BIGRAMS_FILE);
         if (!f.exists()) {
@@ -1930,6 +1950,8 @@ public final class GlideDecoder {
             motor.clear();
             candidateSeenCounts.clear();
             userNgrams.clear();
+            recentTurns.clear();
+            turnClock=0;
             transitionsSinceDecay=0;
             learnedCount = 0;
             learnedBigramCount = 0;
@@ -2056,6 +2078,7 @@ public final class GlideDecoder {
                 ageTransitionsLocked();
                 transitionsSinceDecay=0;
             }
+            turnClock++;
             String key=personalKey(history,p2,p1);
             if(!key.isEmpty()) incrementUserNgramLocked(key,storedNext);
             incrementUserNgramLocked(p1, storedNext);
@@ -2071,6 +2094,12 @@ public final class GlideDecoder {
     private void incrementUserNgramLocked(String contextKey, String nextWord) {
         Map<String, Integer> followers = userNgrams.computeIfAbsent(contextKey, k -> new HashMap<>());
         followers.put(nextWord, Math.min(255,followers.getOrDefault(nextWord, 0) + 1));
+        String mark=refusalKey(contextKey,"~recent",nextWord);
+        if(mark!=null) {
+            RecentTurn prior=recentTurns.remove(mark);
+            recentTurns.put(mark,new RecentTurn(turnClock,prior));
+            if(recentTurns.size()>96)recentTurns.remove(recentTurns.keySet().iterator().next());
+        }
     }
 
     private static String cleanToken(String s) {
@@ -2268,11 +2297,23 @@ public final class GlideDecoder {
         return merged.subList(0, Math.min(merged.size(), Math.max(6, personalCount + curated)));
     }
 
+    private int recentWeight(String key, String word) {
+        if(recentTurns.isEmpty())return 0;
+        // An isolated exception must not dislodge a repeated habit.
+        RecentTurn hit=recentTurns.get(refusalKey(key,"~recent",word));
+        if(hit==null || !hit.repeated)return 0;
+        int age=turnClock-hit.last;
+        return age<8?3:age<24?1:0;
+    }
+
     private void appendTopUserFollowersLocked(Set<String> out, String key, int maxItems) {
         Map<String, Integer> m = userNgrams.get(key);
         if (m == null || m.isEmpty()) return;
         List<Map.Entry<String, Integer>> entries = new ArrayList<>(m.entrySet());
-        entries.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
+        Map<String,Integer> weights=new HashMap<>();
+        if(entries.size()>1)for(Map.Entry<String,Integer> e:entries)
+            weights.put(e.getKey(),2*e.getValue()+recentWeight(key,e.getKey()));
+        entries.sort((a,b)->Integer.compare(weights.get(b.getKey()),weights.get(a.getKey())));
         for (int i = 0; i < Math.min(maxItems, entries.size()); i++) {
             out.add(entries.get(i).getKey());
         }
@@ -2625,6 +2666,8 @@ public final class GlideDecoder {
         final float[] originalCost=new float[3];
         final float[] rawShape=new float[K*2+8];
         float geometryBest,geometryMargin;
+        boolean smoothed;
+        final boolean[] coveredPath=new boolean[3];
 
         void guardWinner(int index) {
             geometryBest=Math.max(geometryBest,originalCost[index]);
@@ -2713,19 +2756,31 @@ public final class GlideDecoder {
             boolean fits=follows(leader,snap,xs,ys,count);
             // Partial pauses alone cannot displace a fully explained trace.
             if(fits && points<leader.length())return;
-            resamplePolylinePacked(xs,ys,count,rawShape);
+            // The smoothed path is identical when no interior point moved.
+            // Avoid rebuilding the raw template unless a genuine rival fits.
+            coveredPath[0]=fits;
+            boolean compareShape=false;
+            for(int i=1;i<3 && words[i]!=null;i++) {
+                String keys=finalists[i].collapsed;
+                boolean same=keys.equals(leader);
+                coveredPath[i]=same?fits:follows(keys,snap,xs,ys,count);
+                if(!same && coveredPath[i])compareShape=true;
+            }
+            if(!compareShape && !fits)return;
+            float[] raw=smoothed?rawShape:path;
+            if(compareShape && smoothed)resamplePolylinePacked(xs,ys,count,raw);
             float prior=0;
             for(int i=0;i<3 && words[i]!=null;i++){
                 WordEntry e=finalists[i];
                 boolean same=e.collapsed.equals(leader);
-                boolean covered=same?fits:follows(e.collapsed,snap,xs,ys,count);
+                boolean covered=coveredPath[i];
                 if(i>0 && !covered)continue;
                 float penalty=0;
-                if(i>0 && same)penalty=prior;
+                if(!compareShape || (i>0 && same))penalty=prior;
                 else {
                     float[] t=shape(e,snap,true);
                     for(int j=0;j<K;j++){
-                        float x=t[j]-rawShape[j],y=t[j+K]-rawShape[j+K];
+                        float x=t[j]-raw[j],y=t[j+K]-raw[j+K];
                         penalty+=x*x+y*y;
                     }
                     penalty=Math.min(.09f,(float)Math.sqrt(penalty/K));
@@ -2804,6 +2859,7 @@ public final class GlideDecoder {
             return 0;
         }
         void smooth(float[] a,float[] b,int n) {
+            smoothed=false;
             if(x.length<n) { x=new float[n]; y=new float[n]; }
             x[0]=a[0]; y[0]=b[0]; x[n-1]=a[n-1]; y[n-1]=b[n-1];
             // Symmetric, distance-weighted smoothing has no sample lag.
@@ -2817,6 +2873,7 @@ public final class GlideDecoder {
                 if(dot<.70f*left*right && Math.max(u,v)>.00025f)continue;
                 float dt=timing==null?16:Math.max(1,timing.time[i+1]-timing.time[i-1]);
                 float amount=.45f/(1+150*(left+right)/dt);
+                smoothed=true;
                 x[i]+=amount*(left*ex-right*dx)/(left+right);
                 y[i]+=amount*(left*ey-right*dy)/(left+right);
             }
@@ -4022,6 +4079,17 @@ public final class GlideDecoder {
 
     public String autoCorrectWord(String typed, String prev2, String prev1,
                                   boolean atSentenceStart, boolean consumeSuppression) {
+        String result=spelling(typed,prev2,prev1,atSentenceStart,consumeSuppression);
+        if(result==null || isPersonal(typed))return result;
+        // A cross-language homograph can still need accents, punctuation
+        // or case. Only veto an actual change of letters.
+        if(ContextBridge.protectForeign(snapshot.langMask,prev2,prev1,typed) &&
+                !PassportLayout.stripToAsciiLetters(typed.toLowerCase(Locale.ROOT)).equals(
+                 PassportLayout.stripToAsciiLetters(result.toLowerCase(Locale.ROOT))))return null;
+        return result;
+    }
+
+    private String spelling(String typed,String prev2,String prev1,boolean atSentenceStart,boolean consumeSuppression) {
         if (!ready || typed == null || typed.isEmpty()) return null;
         if (activeScriptMode != CjkEngine.SCRIPT_LATIN || CjkEngine.containsCjkOrHangul(typed)) return null;
 

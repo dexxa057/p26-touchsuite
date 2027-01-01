@@ -32,6 +32,9 @@ public final class Release380 {
         check(m!=null && m.word.equals("Paris") && m.depth==3 && m.confidence==240 && m.count==10,"match");
         check(d.best("vais à","")==null && d.best("je vais à","z")==null,"incomplete key");
         b.putLong(16,(((hash&Long.MAX_VALUE)^'p')*prime)|Long.MIN_VALUE);
+        // The second fixture has a different key. Build its own directory,
+        // just as when loading another read-only dictionary from the APK.
+        d=new DialogueMemory(b.asReadOnlyBuffer(),0);
         check(d.best("je vais à","pa").word.equals("Paris") && d.best("je vais à","po")==null,
                 "physical prefix does not match the wrong continuation");
         b.putLong(16,hash&Long.MAX_VALUE);

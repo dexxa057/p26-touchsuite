@@ -899,6 +899,7 @@ class HudCandidateView {{
     boolean removeCallbacks(Runnable task) {{ if(animation!=task)return false; animation=null; return true; }}
     interface ActionListener {{
         void onPickPrediction(int column, String word);
+        default boolean onSwipeAlternatives() {{return false;}}
         void onPasteClipboard(String fullClip);
         void onToggleShift();
         void onHoldShift();
@@ -953,6 +954,8 @@ class HudCandidateView {{
     }}
     void pinPhysicalWords(String[] words) {{}}
     // The production HUD places the highest scoring Swipe prediction in column 1.
+    boolean postSwipe;
+    void setPostSwipe(boolean enabled) {{postSwipe=enabled;}}
     void setGlideCandidates(List<String> l) {{
         if (l == null || l.isEmpty()) return;
         candidates = Arrays.asList(l.size() > 1 ? glideCase(l.get(1)) : "",

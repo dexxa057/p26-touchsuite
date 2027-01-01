@@ -1,4 +1,4 @@
-"""Offline v3.8.1 distribution checks, including all mmap address ranges."""
+"""Offline v3.8.2 distribution checks, including all mmap address ranges."""
 from pathlib import Path
 from zipfile import ZipFile, ZIP_STORED, ZIP_DEFLATED
 import hashlib, math, re, struct, runpy
@@ -324,6 +324,22 @@ with ZipFile(dist/'P26TouchSuite.apk') as apk:
     filenames={f'{part}_{lang}.idx' for lang in langs for part in ('context','words','rank','net','dialog','dialogue','predict','phrases','wb','skip')}
     filenames.update({'tailkeys.idx','bridge_rank.idx','route.idx'})
     filenames.update('bridge_'+lang+'.idx' for lang in langs)
+    for i,lang in enumerate(langs):
+        fn=f'turns_{lang}.idx'
+        filenames.add(fn)
+        turns=apk.read('assets/'+fn)
+        magic,l,n=struct.unpack_from('>4sII',turns)
+        assert magic==b'TR82' and i==l and 0<n<=16000
+        blob=12+12*n
+        assert blob<len(turns)<=blob+65535
+        last=-1
+        for pos in range(12,blob,12):
+            key,score,support,off=struct.unpack_from('>QBBH',turns,pos)
+            assert last<key and support>=2 and score>=112
+            last=key
+            length=turns[blob+off]
+            assert 0<length<=48 and blob+off+1+length<=len(turns)
+            assert not any(c.isspace() for c in turns[blob+off+1:blob+off+1+length].decode())
     route=apk.read('assets/route.idx')
     magic,n=struct.unpack_from('>4sI',route)
     assert magic==b'LI81' and 0<n<=60000 and len(route)==8+14*n
@@ -416,7 +432,7 @@ with ZipFile(dist/'P26TouchSuite.apk') as apk:
         assert ('Java_com_zinwa_p26touch_GlideDecoder_'+method).encode() in so
     with ZipFile(dist/'P26-TouchSuite-Magisk.zip') as mod:
         assert apk.read('assets/p26-touchd')==(dist/'p26-touchd').read_bytes()==mod.read('system/bin/p26-touchd')
-        assert b'version=v3.8.1\nversionCode=28' in mod.read('module.prop')
+        assert b'version=v3.8.2\nversionCode=29' in mod.read('module.prop')
     for line in (dist/'SHA256SUMS.txt').read_text().splitlines():
         digest,name=line.split()
         assert hashlib.sha256((dist/name).read_bytes()).hexdigest()==digest
@@ -441,7 +457,7 @@ for resource in translations:
     assert fields==reference,resource
 manifest=ET.parse(root/'android/AndroidManifest.xml').getroot()
 attr='{http://schemas.android.com/apk/res/android}'
-assert (manifest.get(attr+'versionName'),manifest.get(attr+'versionCode'))==('3.8.1','28')
+assert (manifest.get(attr+'versionName'),manifest.get(attr+'versionCode'))==('3.8.2','29')
 permissions={p.get(attr+'name') for p in manifest.findall('uses-permission')}
 assert {'android.permission.INTERNET','android.permission.REQUEST_INSTALL_PACKAGES'}<=permissions
 provider,=[p for p in manifest.findall('application/provider') if p.get(attr+'name')=='.UpdateApkProvider']
