@@ -6,8 +6,8 @@ DIST_DIR="$ROOT_DIR/dist"
 KEYSTORE_DIR="$ROOT_DIR/.keystore"
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/p26-touchsuite-build.XXXXXXXX")"
 trap 'rm -rf "$WORK_DIR"' EXIT
-APP_VERSION="3.8.0"
-APP_VERSION_CODE="27"
+APP_VERSION="3.8.1"
+APP_VERSION_CODE="28"
 
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home}"
 export PATH="$JAVA_HOME/bin:$PATH"
@@ -52,9 +52,9 @@ echo "==> [2/4] Compilation des ressources, du logo adaptatif et du code Android
 
 # Ship only the binary dictionaries. The TSV and historical LM inputs stay in the repository.
 mkdir -p "$WORK_DIR/assets"
-cp "$ROOT_DIR"/android/assets/{*.txt,bigrams_multilang.tsv,ngrams_v36.bin,p26-touchd,lexicon.idx,tailkeys.idx,shortlist.idx,sequence.idx,outputs.idx,output_bias.idx,rerank_shared.idx,rerank_it.idx} "$WORK_DIR/assets/"
+cp "$ROOT_DIR"/android/assets/{*.txt,bigrams_multilang.tsv,ngrams_v36.bin,p26-touchd,lexicon.idx,tailkeys.idx,shortlist.idx,sequence.idx,outputs.idx,output_bias.idx,rerank_shared.idx,rerank_it.idx,route.idx,bridge_rank.idx} "$WORK_DIR/assets/"
 for lang in fr en tr de es it zh ko ja; do
-    cp "$ROOT_DIR"/android/assets/{words,rank,dialog,net,dialogue}_"$lang".idx "$WORK_DIR/assets/"
+    cp "$ROOT_DIR"/android/assets/{words,rank,dialog,net,dialogue,bridge}_"$lang".idx "$WORK_DIR/assets/"
 done
 python3 "$ROOT_DIR/scripts/sections374.py" "$WORK_DIR/assets"
 "$BUILD_TOOLS/aapt2" link -0 bin -0 idx \

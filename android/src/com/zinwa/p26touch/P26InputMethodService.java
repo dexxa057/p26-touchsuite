@@ -99,7 +99,16 @@ public final class P26InputMethodService extends InputMethodService
     private final CjkEngine.HangulComposer hangulComposer = new CjkEngine.HangulComposer();
     private final GestureTrace gestureTrace=new GestureTrace();
     private int glideCount = 0;
-    private long lastLiveDecodeMs = 0;
+    private long lastLiveDecodeMs;
+    private boolean previewRequested;
+    private final Runnable previewFrame=this::previewOnFrame;
+    // Spacing and the span eligible for an alternative are independent.
+    // Han and Kana accept alternatives but never get an automatic space.
+    private String swipeWord,swipeAnchor,swipeChoice;
+    private boolean undoSwipe;
+    private SentenceCtx swipeSentence;
+    private int swipePosition;
+    private InputConnection swipeEditor;
     private volatile int activeGlideSeq;
     private volatile int previewTicket;
     private final java.util.concurrent.ThreadPoolExecutor previews=new java.util.concurrent.ThreadPoolExecutor(
@@ -784,12 +793,39 @@ public final class P26InputMethodService extends InputMethodService
         previousWord = "";
     }
 
+    private void forgetSwipe() {
+        swipeWord=swipeAnchor=swipeChoice=null;
+        swipeEditor=null;
+        swipeSentence=null;
+        confirmableTrace=false;
+    }
+
+    private void acceptSwipe(InputConnection ic,boolean accepted) {
+        if(swipeWord==null)return;
+        String word=swipeChoice==null?swipeWord:swipeChoice;
+        String written=swipeChoice==null?word:lastAutoCorrectedCommitted;
+        if(accepted && mayLearn() && ic==swipeEditor && swipePosition==expectedSelEnd &&
+                written!=null && matchesEditor(ic,swipeAnchor+written)) {
+            if(swipeChoice!=null) {
+                if(!swipeWord.equalsIgnoreCase(word))
+                    decoder.updateRefusal(this,GlideDecoder.refusalKey(swipeSentence.prev1,"~swipe",swipeWord),true);
+                decoder.updateRefusal(this,GlideDecoder.refusalKey(swipeSentence.prev1,"~swipe",word),false);
+            }
+            recordLearningIfAllowed(swipeSentence,word);
+            if(confirmableTrace && adaptive())decoder.confirmTrace(this,word,traceStartX,traceStartY,traceRight);
+        }
+        if(accepted && swipeChoice!=null)forgetUndo();
+        forgetSwipe();
+    }
+
     private void clearAutoCorrectUndo() {
+        forgetSwipe();
         cancelRevision();
         forgetUndo();
     }
 
     private void forgetUndo() {
+        undoSwipe=false;
         explicitPick = false;
         lastRefusalKey = null;
         undoAnchor = "";
@@ -873,6 +909,7 @@ public final class P26InputMethodService extends InputMethodService
                 return true;
             }
         }
+        acceptSwipe(ic,keyCode!=KeyEvent.KEYCODE_DEL && keyCode!=KeyEvent.KEYCODE_BACK);
         // Any physical key interaction terminates any prior swipe-delete undo stack
         deletedChunks.clear();
         confirmableTrace=false;
@@ -1000,14 +1037,18 @@ public final class P26InputMethodService extends InputMethodService
                 String rawToRestore = lastAutoCorrectedRaw;
                 String committedToUndo = lastAutoCorrectedCommitted;
                 String key = lastRefusalKey;
+                boolean restoreSwipe=undoSwipe;
                 Edit restore = new Edit(committedToUndo, rawToRestore, null, undoAnchor, false, null);
                 clearAutoCorrectUndo();
                 if (applyEdit(ic, restore, "", false)) {
                     if (mayLearn()) decoder.updateRefusal(this, key, true);
                     int lastSp = rawToRestore.lastIndexOf(' ');
                     currentWord.setLength(0);
-                    currentWord.append(lastSp >= 0 ? rawToRestore.substring(lastSp + 1) : rawToRestore);
-                    decoder.suppressAutoCorrectOnce(rawToRestore);
+                    if(restoreSwipe)lastInsertWasAutoGlide=CjkEngine.needsTrailingSpace(rawToRestore);
+                    else {
+                        currentWord.append(lastSp >= 0 ? rawToRestore.substring(lastSp + 1) : rawToRestore);
+                        decoder.suppressAutoCorrectOnce(rawToRestore);
+                    }
                     hapticTick(12);
                     updateClipboardChip();
                     refreshPredictions();
@@ -1703,6 +1744,8 @@ public final class P26InputMethodService extends InputMethodService
     private void invalidateStroke() {
         activeGlideSeq++;
         previews.getQueue().clear();
+        if(previewRequested && hudView!=null)hudView.removeCallbacks(previewFrame);
+        previewRequested=false;
         glideCount=0;
         strokeContext=null;
         strokeEditor=null;
@@ -1724,12 +1767,15 @@ public final class P26InputMethodService extends InputMethodService
         invalidateStroke();
         strokeEditor=getCurrentInputConnection();
         if(strokeEditor==null)return;
+        acceptSwipe(strokeEditor,true);
+        lastLiveDecodeMs=0;
         strokePrefix=currentWord.toString();
         strokePosition=expectedSelEnd;
-        CharSequence prior=strokeEditor.getTextBeforeCursor(Math.max(24,strokePrefix.length()),0);
+        CharSequence prior=strokeEditor.getTextBeforeCursor(Math.max(72,strokePrefix.length()),0);
         if(prior==null || !prior.toString().endsWith(strokePrefix)) {invalidateStroke();return;}
-        strokeAnchor=prior.toString();
-        strokeContext=readSentenceContext(true);
+        int keep=Math.max(24,strokePrefix.length());
+        strokeAnchor=prior.subSequence(Math.max(0,prior.length()-keep),prior.length()).toString();
+        strokeContext=predictionsAllowed?sentenceContext(prior,true):EMPTY_CTX;
         glideCount = 1;
         liveCount=0;
         gestureTrace.start(PassportLayout.toIsoX(x,kw),PassportLayout.toIsoY(y,kw,kh));
@@ -1751,29 +1797,40 @@ public final class P26InputMethodService extends InputMethodService
         glideCount=gestureTrace.count;
         if (hudView != null) {
             hudView.addTrailPoint(x / (float) Math.max(1, kw), y / (float) Math.max(1, kh));
-            long now = SystemClock.elapsedRealtime();
-            final int seq = activeGlideSeq;
-            if (glideCount >= 5 && liveCount!=glideCount && (now - lastLiveDecodeMs) >= 40) {
-                lastLiveDecodeMs = now;
-                liveCount=glideCount;
-                final SentenceCtx ctx=strokeContext;
-                final boolean adjust=adaptive(), personal=mayLearn();
-                final int ticket=++previewTicket;
-                synchronized(queuedTrace) { queuedTrace.copyFrom(gestureTrace); }
-                previews.execute(()->{
-                    synchronized(queuedTrace) {
-                        if(seq!=activeGlideSeq || ticket!=previewTicket)return;
-                        liveTrace.copyFrom(queuedTrace);
-                    }
-                    List<String> live=decoder.decodeInContext(liveTrace,ctx.prev2,ctx.prev1,ctx.history,adjust,personal);
-                    if(!live.isEmpty() && seq==activeGlideSeq && ticket==previewTicket)
-                        clipHandler.post(()->{
-                            if(seq==activeGlideSeq && ticket==previewTicket && strokeValid() && hudView!=null)
-                                hudView.setGlideCandidates(live);
-                        });
-                });
+            if(glideCount>=5 && liveCount!=glideCount && !previewRequested){
+                previewRequested=true;
+                hudView.postOnAnimation(previewFrame);
             }
         }
+    }
+
+    private void previewOnFrame() {
+        previewRequested=false;
+        if(!strokeValid() || hudView==null || glideCount==liveCount)return;
+        long now=SystemClock.elapsedRealtime();
+        if(now-lastLiveDecodeMs<14){
+            previewRequested=true;
+            hudView.postOnAnimation(previewFrame);
+            return;
+        }
+        lastLiveDecodeMs=now;
+        liveCount=glideCount;
+        final int seq=activeGlideSeq,ticket=++previewTicket;
+        final SentenceCtx ctx=strokeContext;
+        final boolean adjust=adaptive(), personal=mayLearn();
+        synchronized(queuedTrace){queuedTrace.copyFrom(gestureTrace);}
+        previews.execute(()->{
+            synchronized(queuedTrace){
+                if(seq!=activeGlideSeq || ticket!=previewTicket)return;
+                liveTrace.copyFrom(queuedTrace);
+            }
+            List<String> live=decoder.decodeInContext(liveTrace,ctx.prev2,ctx.prev1,ctx.history,adjust,personal);
+            if(!live.isEmpty() && seq==activeGlideSeq && ticket==previewTicket)
+                clipHandler.post(()->{
+                    if(seq==activeGlideSeq && ticket==previewTicket && strokeValid() && hudView!=null)
+                        hudView.setGlideCandidates(live);
+                });
+        });
     }
 
     @Override
@@ -1790,6 +1847,7 @@ public final class P26InputMethodService extends InputMethodService
         gestureTrace.finish(PassportLayout.toIsoX(x,kw),PassportLayout.toIsoY(y,kw,kh));
         SentenceCtx ctx=strokeContext;
         boolean partial=!strokePrefix.isEmpty();
+        String anchor=strokeAnchor.substring(0,strokeAnchor.length()-strokePrefix.length());
         invalidateStroke();
         List<String> top3=decoder.decodeInContext(gestureTrace,ctx.prev2,ctx.prev1,ctx.history,adaptive(),mayLearn());
         if(hudView!=null)hudView.clearTrail();
@@ -1799,15 +1857,15 @@ public final class P26InputMethodService extends InputMethodService
             return;
         }
         cancelFlick();
+        if(hudView!=null)hudView.setGlideCandidates(top3);
+        String best=hudView!=null?hudView.getCandidateAt(1):top3.get(0);
+        if(!commitGlidedWord(best,ctx,anchor)) {refreshPredictions();return;}
         confirmableTrace=adaptive();
         if(confirmableTrace) {
             traceRight=gestureTrace.x[gestureTrace.count-1]>=gestureTrace.x[0];
             traceStartX=gestureTrace.x[0];
             traceStartY=gestureTrace.y[0];
         }
-        if(hudView!=null)hudView.setGlideCandidates(top3);
-        String best=hudView!=null?hudView.getCandidateAt(1):top3.get(0);
-        commitGlidedWord(best);
         hapticTick(10);
     }
 
@@ -2016,7 +2074,11 @@ public final class P26InputMethodService extends InputMethodService
         if (ic == null || word == null || word.isEmpty()) return;
 
         String replaced=currentWord.toString();
-        boolean confirmSwipe=confirmableTrace && lastInsertWasAutoGlide;
+        if(swipeChoice!=null)acceptSwipe(ic,true);
+        if(swipeWord!=null) {
+            pickSwipe(ic,word);
+            return;
+        }
         confirmableTrace=false;
         if (column == 1 && hudEdit != null && word.equalsIgnoreCase(hudEdit.target)) {
             Edit chosen = hudEdit;
@@ -2044,14 +2106,6 @@ public final class P26InputMethodService extends InputMethodService
                 refreshPredictions();
                 return;
             }
-        } else if (lastInsertWasAutoGlide) {
-            CharSequence before = ic.getTextBeforeCursor(32, 0);
-            if (before != null && before.length() > 0) {
-                int i = before.length();
-                while (i > 0 && !Character.isWhitespace(before.charAt(i - 1))) i--;
-                int replaceLen = before.length() - i;
-                if (replaceLen > 0) deleteBeforeCursorTracked(ic, replaceLen);
-            }
         }
         SentenceCtx ctx = readSentenceContext();
         boolean addSpace = CjkEngine.needsTrailingSpace(word);
@@ -2059,8 +2113,7 @@ public final class P26InputMethodService extends InputMethodService
         ic.endBatchEdit();
 
         hangulComposer.reset();
-        if(confirmSwipe && adaptive()) decoder.confirmTrace(this,word,traceStartX,traceStartY,traceRight);
-        if(!lastInsertWasAutoGlide && transformsAllowed) {
+        if(transformsAllowed) {
             lastAutoCorrectedCommitted=word+(addSpace ? " " : "");
             lastAutoCorrectedRaw=replaced;
             undoAnchor="";
@@ -2076,38 +2129,68 @@ public final class P26InputMethodService extends InputMethodService
         refreshPredictions();
     }
 
-    private void commitGlidedWord(String word) {
-        if (!editorActive || !glideAllowed || isSensitiveField) return;
-        InputConnection ic = getCurrentInputConnection();
-        if (ic == null || word == null || word.isEmpty()) return;
+    private void pickSwipe(InputConnection ic,String word) {
+        String old=swipeWord,anchor=swipeAnchor;
+        SentenceCtx ctx=swipeSentence;
+        boolean valid=ic==swipeEditor && expectedSelEnd==swipePosition && currentWord.length()==0;
+        boolean motor=confirmableTrace && adaptive();
+        clearAutoCorrectUndo();
+        lastInsertWasAutoGlide=false;
+        String suffix=CjkEngine.needsTrailingSpace(word)?" ":"";
+        if(!valid || !applyEdit(ic,new Edit(old,word,null,anchor,false,null),suffix,true)) {
+            refreshPredictions();
+            return;
+        }
+        // Defer both positive and negative feedback. An immediate Backspace
+        // cancels the choice, including the motor and language observations.
+        swipeWord=old;
+        swipeAnchor=anchor;
+        swipeSentence=ctx;
+        swipeEditor=ic;
+        swipeChoice=word;
+        swipePosition=expectedSelEnd;
+        confirmableTrace=motor;
+        undoSwipe=true;
+        lastAutoCorrectedRaw=old;
+        lastAutoCorrectedCommitted=word+suffix;
+        lastRefusalKey=null;
+        undoAnchor=anchor;
+        hangulComposer.reset();
+        consumeOneShotShift();
+        hapticTick(12);
+        refreshPredictions();
+    }
 
+    private boolean commitGlidedWord(String word,SentenceCtx ctx,String before) {
+        if (!editorActive || !glideAllowed || isSensitiveField) return false;
+        InputConnection ic=getCurrentInputConnection();
+        if(ic==null || word==null || word.isEmpty())return false;
         deletedChunks.clear();
         clearAutoCorrectUndo();
-        ic.beginBatchEdit();
-        if (currentWord.length() > 0) {
-            String expected = currentWord.toString();
+        boolean space=CjkEngine.needsTrailingSpace(word);
+        boolean leading=false;
+        if(space && !before.isEmpty()) {
+            int cp=before.codePointBefore(before.length());
+            leading=!Character.isWhitespace(cp) && !CjkEngine.isHanzi(cp) && !CjkEngine.isKana(cp)
+                    && cp!=39 && cp!='’' && cp!='(' && cp!='[' && cp!='-';
+        }
+        String inserted=(leading?" ":"")+word;
+        if(currentWord.length()>0) {
+            String prefix=currentWord.toString();
+            if(!applyEdit(ic,new Edit(prefix,inserted,null,before,false,null),"",false))return false;
             currentWord.setLength(0);
-            replaceMatchingCurrentWordBeforeCursor(ic, expected);
-        }
-        SentenceCtx ctx = readSentenceContext();
-        CharSequence before = ic.getTextBeforeCursor(2, 0);
-        boolean needLeadingSpace = false;
-        boolean wordNoSpace = !CjkEngine.needsTrailingSpace(word);
-        if (!wordNoSpace && before != null && before.length() > 0) {
-            int prevCp = Character.codePointBefore(before, before.length());
-            if (!Character.isWhitespace(prevCp) && !CjkEngine.isHanzi(prevCp) && !CjkEngine.isKana(prevCp)
-                    && prevCp != '\'' && prevCp != '’' && prevCp != '(' && prevCp != '[' && prevCp != '-') {
-                needLeadingSpace = true;
-            }
-        }
-        commitTextTracked(ic, (needLeadingSpace ? " " : "") + word);
-        ic.endBatchEdit();
-
-        recordLearningIfAllowed(ctx, word);
-
-        if (hudView != null) hudView.clearClipboardChip();
-        lastInsertWasAutoGlide = CjkEngine.needsTrailingSpace(word);
+        } else if(!commitTextTracked(ic,inserted))return false;
+        // The editor and cursor were checked at lift. Reuse the pre-stroke
+        // text instead of asking the application twice more on the UI thread.
+        swipeWord=word;
+        swipeAnchor=before+(leading?" ":"");
+        swipePosition=expectedSelEnd;
+        swipeEditor=ic;
+        swipeSentence=ctx;
+        if(hudView!=null)hudView.clearClipboardChip();
+        lastInsertWasAutoGlide=space;
         consumeOneShotShift();
+        return true;
     }
 
     @Override
@@ -2303,15 +2386,16 @@ public final class P26InputMethodService extends InputMethodService
                 || c == '。' || c == '！' || c == '？' || c == '；';
     }
 
-    // Keep the established eight-token window for typing. Only the two
-    // alternatives of an ongoing Swipe can use a longer context.
-    private SentenceCtx readSentenceContext() { return readSentenceContext(false); }
-
-    private SentenceCtx readSentenceContext(boolean swipe) {
+    private SentenceCtx readSentenceContext() {
         if (!predictionsAllowed || isSensitiveField) return EMPTY_CTX;
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return EMPTY_CTX;
-        CharSequence before = ic.getTextBeforeCursor(72, 0);
+        return sentenceContext(ic.getTextBeforeCursor(72,0),false);
+    }
+
+    // Typing uses up to eight tokens. Swipe shares the initial editor
+    // snapshot with the anchor check and can use up to ten tokens.
+    private SentenceCtx sentenceContext(CharSequence before,boolean swipe) {
         if (before == null || before.length() == 0) return EMPTY_CTX;
 
         int end = before.length();

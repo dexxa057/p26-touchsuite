@@ -4,6 +4,22 @@
 
 > 📥 **Download / Téléchargement :** Grab **`P26TouchSuite.apk`** (and optional **`P26-TouchSuite-Magisk.zip`** for root auto-boot) from the [**Latest GitHub Release**](https://github.com/dexxa057/p26-touchsuite/releases/latest).
 
+### [v3.8.1](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.8.1) · Swipe et prédiction multilingue / Swipe and multilingual prediction
+
+**Français** — Le clavier affiche toujours **trois suggestions**. Il examine jusqu’à 32 candidats en interne avant la première lettre. Le contexte aide à choisir entre deux langues actives. Les profils stable et hybride restent disponibles.
+
+Le Swipe tient compte du passage sur les touches et des pauses du doigt. Les aperçus suivent le rafraîchissement de l’écran. Après le geste, touchez une autre suggestion pour remplacer le mot, y compris en chinois et en japonais. Un appui immédiat sur **⌫** rétablit le premier mot et annule l’apprentissage de ce choix. Le calcul reste local.
+
+Sur le P26, le premier choix du Swipe progresse dans les neuf langues, de 88,01 % à **90,80 %** au total sur 10 800 tracés simulés. Le classement du mot suivant prend un peu plus de temps. Sur les 22 460 prédictions du test séparé, les scores restent identiques à ceux de la v3.8.0. Si la correction reste inactive après la mise à jour, ouvrez TouchSuite une fois.
+
+**English** — The keyboard still shows **three suggestions**. Before the first letter, it considers up to 32 candidates and uses context to resolve ambiguous language choices. Both stable and hybrid profiles remain available.
+
+Swipe checks the sequence of keys and finger pauses. Previews follow the display refresh. Tap an alternative to replace the last word, including in Chinese and Japanese. Press **Backspace** immediately to restore the original word and discard the learning signal. Processing stays on device.
+
+On the P26, first-choice Swipe accuracy improves in all nine languages, from 88.01% to **90.80%** overall on 10,800 simulated paths. Next-word ranking takes slightly longer. Scores on the separate set of 22,460 predictions match v3.8.0. If corrections remain inactive after updating, open TouchSuite once.
+
+[Mesures et protocole / Measurements and test procedure](tests/validation-v381.md) · [Détail par langue et profil / Scores by language and profile](tests/validation-v381.csv)
+
 ### [v3.8.0](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.8.0) · Trois suggestions et outils du clavier / Three suggestions and keyboard tools
 
 **Français** — La barre garde **trois suggestions**. Le modèle local exploite le début du mot et jusqu’à dix unités de contexte. Les profils stable et hybride restent disponibles. La rangée `@ . - _ ! $ * : / ?` conserve ses chiffres en appui long.

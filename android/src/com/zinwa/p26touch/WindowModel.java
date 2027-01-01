@@ -29,6 +29,7 @@ final class WindowModel {
     private final ShortlistRanker ranker;
     private FinalRanker second;
     DialogueMemory memory;
+    ContextBridge bridge;
     private Context app;
     final SequenceModel sequence;
     final PhraseIndex phrases;
@@ -43,12 +44,14 @@ final class WindowModel {
         boolean tracking;
         final String[] original=new String[12];
         final float[][] enhanced=new float[12][FinalRanker.WIDTH];
-        String last,previous;
+        String last,previous,context;
         final int[] ids=new int[INPUTS], extra=new int[EXTRA];
         final long[] keys=new long[5], tokens=new long[5];
         final float[] input=new float[280], hidden=new float[160], projection=new float[80], scores=new float[MAX+EXTRA];
         final double[] observed=new double[MAX+EXTRA];
-        final int[] best=new int[12], rows=new int[6];
+        final ContextBridge.State bridge=new ContextBridge.State();
+        int count;
+        final int[] best=new int[ContextBridge.LIMIT], rows=new int[6];
         final int[] meta=new int[6], starts=new int[6], ends=new int[6];
         final double[] combined=new double[MAX+EXTRA];
         final float[][] features=new float[12][ShortlistRanker.WIDTH];
@@ -109,6 +112,7 @@ final class WindowModel {
             model.app=c.getApplicationContext();
             model.second=FinalRanker.load(c,lang);
             model.memory=DialogueMemory.load(c,lang);
+            model.bridge=ContextBridge.load(c,lang);
             return model;
         }
         catch(Exception unavailable) { return null; }
@@ -467,7 +471,10 @@ final class WindowModel {
     List<String> predict(int lang,String p2,String p1,String history,int limit,boolean partial) {
         if(limit<1 || limit>12)throw new IllegalArgumentException("Invalid prediction count");
         State w=work.get();
+        w.count=0;
         List<String> options=generate(lang,p2,p1,history,w.features,partial);
+        String context=w.context;
+        w.context=null;
         boolean finalPass=!partial && second!=null && w.tracking && ranker!=null
                 && sequence!=null && sequence.canGenerate() && options.size()==12 && w.recurrent.length>0;
         if(finalPass)options.toArray(w.original);
@@ -480,6 +487,8 @@ final class WindowModel {
             FinalRanker.features(lang,options,w,sequence,w.enhanced);
             second.order(options,w.enhanced,w.ranks);
         }
+        if(!partial && bridge!=null && w.count==ContextBridge.LIMIT)
+            bridge.rank(w,options,context,memory);
         if(options.size()>limit)options.subList(limit,options.size()).clear();
         return options;
     }
@@ -495,7 +504,7 @@ final class WindowModel {
     }
 
     private List<String> generate(int lang,String p2,String p1,String history,float[][] features,boolean partial) {
-        final int limit=12;
+        final int limit=!partial && bridge!=null && features!=null?ContextBridge.LIMIT:12;
         boolean characters=lang==6 || lang==8;
         String s=history.isEmpty()?(characters || p2.isEmpty()?p1:p2+" "+p1):history;
         s=Normalizer.normalize(s.toLowerCase(Locale.ROOT).replace('’','\'').trim(),Normalizer.Form.NFC);
@@ -588,6 +597,15 @@ final class WindowModel {
             w.best[k]=i;
             if(size<limit)size++;
         }
+        w.count=size;
+        if(limit>12) {
+            w.context=s;
+            for(int j=12;j<size;j++) {
+                int slot=w.best[j];
+                w.bridge.raw[j]=word(slot<outputs?slot:w.extra[slot-outputs]);
+            }
+        }
+        size=Math.min(12,size);
         List<String> result=new ArrayList<>(size);
         String two=penultimate.isEmpty()?"":penultimate+" "+last;
         int uni=prior==null?-1:prior.find(last);
@@ -596,6 +614,7 @@ final class WindowModel {
             int i=w.best[j],wid=i<outputs?i:w.extra[i-outputs];
             String surface=word(wid);
             result.add(surface);
+            if(limit>12)w.bridge.raw[j]=surface;
             if(features==null)continue;
             float[] x=features[j];
             Arrays.fill(x,0);

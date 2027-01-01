@@ -591,7 +591,7 @@ def prepare_java(work: Path):
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/ContextDecision.java", work / "ContextDecision.java")
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/GlideDecoder.java", work / "GlideDecoder.java")
 
-    for extra in ("Polyglot","ReadingIndex","CompactWords","Dialogue","DialogueMemory","TypingExtras","GestureTrace","MotorProfile","NextRanker","WindowModel","ShortlistRanker","FinalRanker","SequenceModel","ModelData"):
+    for extra in ("Polyglot","ReadingIndex","CompactWords","Dialogue","DialogueMemory","ContextBridge","TypingExtras","GestureTrace","MotorProfile","NextRanker","WindowModel","ShortlistRanker","FinalRanker","SequenceModel","ModelData"):
         shutil.copy2(ROOT / ("android/src/com/zinwa/p26touch/"+extra+".java"), work / (extra+".java"))
     data = work / "ModelData.java"
     src = data.read_text().replace("import android.content.res.AssetFileDescriptor;", "")
@@ -822,7 +822,9 @@ class SurroundingText {{
 }}
 
 class InputConnection {{
+    int beforeReads, surroundingReads;
     SurroundingText getSurroundingText(int before, int after, int flags) {{
+        surroundingReads++;
         SurroundingText t = new SurroundingText();
         t.offset = Math.max(0, Math.min(cursor, selStart) - before);
         t.start = selStart - t.offset;
@@ -835,6 +837,7 @@ class InputConnection {{
     int cursor = 0;
     void reset(String text) {{ buf.setLength(0); buf.append(text); selStart = cursor = text.length(); }}
     CharSequence getTextBeforeCursor(int n, int f) {{
+        beforeReads++;
         int pos = Math.min(selStart, cursor);
         int s = Math.max(0, pos - n);
         return buf.substring(s, pos);
@@ -891,6 +894,9 @@ class InputConnection {{
 }}
 
 class HudCandidateView {{
+    Runnable animation;
+    void postOnAnimation(Runnable task) {{ animation=task; }}
+    boolean removeCallbacks(Runnable task) {{ if(animation!=task)return false; animation=null; return true; }}
     interface ActionListener {{
         void onPickPrediction(int column, String word);
         void onPasteClipboard(String fullClip);
@@ -1761,7 +1767,7 @@ public class TestV3 {{
         [JAVAC, "--release", "11", "-encoding", "UTF-8", "-cp", ANDROID_JAR, "-d", "out",
          "Context.java", "SystemClock.java", "EditorInfo.java", "ExtractedText.java", "ExtractedTextRequest.java",
          "KeyEvent.java", "PassportLayout.java", "SymbolPalette.java", "CjkEngine.java", "ContextualLanguageModel.java",
-         "GlideDecoder.java", "Polyglot.java", "ReadingIndex.java", "CompactWords.java", "Dialogue.java", "DialogueMemory.java", "TypingExtras.java", "GestureTrace.java", "MotorProfile.java", "NextRanker.java", "WindowModel.java", "ShortlistRanker.java", "FinalRanker.java", "SequenceModel.java", "ModelData.java", "ContextDecision.java", "TestV3.java", "Perf.java"],
+         "GlideDecoder.java", "Polyglot.java", "ReadingIndex.java", "CompactWords.java", "Dialogue.java", "DialogueMemory.java", "ContextBridge.java", "TypingExtras.java", "GestureTrace.java", "MotorProfile.java", "NextRanker.java", "WindowModel.java", "ShortlistRanker.java", "FinalRanker.java", "SequenceModel.java", "ModelData.java", "ContextDecision.java", "TestV3.java", "Perf.java"],
         cwd=work,
     )
 

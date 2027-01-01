@@ -1,4 +1,4 @@
-"""Offline v3.8.0 distribution checks, including all mmap address ranges."""
+"""Offline v3.8.1 distribution checks, including all mmap address ranges."""
 from pathlib import Path
 from zipfile import ZipFile, ZIP_STORED, ZIP_DEFLATED
 import hashlib, math, re, struct, runpy
@@ -322,7 +322,33 @@ assert 50_000_000 <= (dist/'P26TouchSuite.apk').stat().st_size <= 60_000_000
 with ZipFile(dist/'P26TouchSuite.apk') as apk:
     assert apk.testzip() is None and len(apk.namelist())==len(set(apk.namelist()))
     filenames={f'{part}_{lang}.idx' for lang in langs for part in ('context','words','rank','net','dialog','dialogue','predict','phrases','wb','skip')}
-    filenames.add('tailkeys.idx')
+    filenames.update({'tailkeys.idx','bridge_rank.idx','route.idx'})
+    filenames.update('bridge_'+lang+'.idx' for lang in langs)
+    route=apk.read('assets/route.idx')
+    magic,n=struct.unpack_from('>4sI',route)
+    assert magic==b'LI81' and 0<n<=60000 and len(route)==8+14*n
+    keys=[struct.unpack_from('>Q',route,8+14*i)[0] for i in range(n)]
+    assert keys==sorted(set(keys))
+    raw=apk.read('assets/bridge_rank.idx')
+    assert struct.unpack_from('<4sII',raw)==(b'BR81',24,12)
+    weights=struct.unpack('<313f',raw[12:])
+    assert all(math.isfinite(v) and abs(v)<=100 for v in weights)
+    for i,lang in enumerate(langs):
+        table=apk.read('assets/bridge_'+lang+'.idx')
+        magic,language,n,header=struct.unpack_from('>4sIII',table)
+        assert magic==b'BR81' and i==language and 0<n<=100000 and header<=2048
+        start=16+header
+        table[16:start].decode('utf-8')
+        pool=start+14*n
+        prev=-1
+        for offset in range(start,pool,14):
+            key,packed,support=struct.unpack_from('>QIH',table,offset)
+            assert prev<key and support>=2
+            prev=key
+            word=pool+(packed>>8)
+            assert word<len(table) and 0<table[word]<=60 and word+table[word]+1<=len(table)
+            assert table[word+1:word+1+table[word]].decode('utf-8').isprintable()
+
     hybrid=(assets/'rerank_shared.idx').exists()
     assert hybrid
     if hybrid:
@@ -390,7 +416,7 @@ with ZipFile(dist/'P26TouchSuite.apk') as apk:
         assert ('Java_com_zinwa_p26touch_GlideDecoder_'+method).encode() in so
     with ZipFile(dist/'P26-TouchSuite-Magisk.zip') as mod:
         assert apk.read('assets/p26-touchd')==(dist/'p26-touchd').read_bytes()==mod.read('system/bin/p26-touchd')
-        assert b'version=v3.8.0\nversionCode=27' in mod.read('module.prop')
+        assert b'version=v3.8.1\nversionCode=28' in mod.read('module.prop')
     for line in (dist/'SHA256SUMS.txt').read_text().splitlines():
         digest,name=line.split()
         assert hashlib.sha256((dist/name).read_bytes()).hexdigest()==digest
@@ -415,7 +441,7 @@ for resource in translations:
     assert fields==reference,resource
 manifest=ET.parse(root/'android/AndroidManifest.xml').getroot()
 attr='{http://schemas.android.com/apk/res/android}'
-assert (manifest.get(attr+'versionName'),manifest.get(attr+'versionCode'))==('3.8.0','27')
+assert (manifest.get(attr+'versionName'),manifest.get(attr+'versionCode'))==('3.8.1','28')
 permissions={p.get(attr+'name') for p in manifest.findall('uses-permission')}
 assert {'android.permission.INTERNET','android.permission.REQUEST_INSTALL_PACKAGES'}<=permissions
 provider,=[p for p in manifest.findall('application/provider') if p.get(attr+'name')=='.UpdateApkProvider']

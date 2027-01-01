@@ -633,41 +633,67 @@ public final class GlideDecoder {
         finally { work.timing=null; work.allowHistory=true; }
     }
 
-    // Retain the winning path and its confidence. Only resolve a near-tie
-    // between alternatives. A confirmed personal continuation takes priority.
+    // Context may resolve a near tie, but must never increase the geometric
+    // confidence used by the post-keystroke gesture guard.
     List<String> decodeInContext(GestureTrace t,String p2,String p1,String history,boolean adjust,boolean personal) {
         List<String> result=decodeTrace(t,p2,p1,adjust,personal);
-        if(result.size()!=3 || history==null || history.isEmpty())return result;
-        float[] distances=swipeWork.get().scores;
-        if(distances[2]-distances[1]>.012f)return result;
-        DictSnapshot snap=snapshot;
-        int lang=detectContextLangIdx(snap,p2,p1,history);
-        if(personal) synchronized(personalLock) {
-            String key=personalKey(history,normalizeContextKey(p2),normalizeContextKey(p1));
-            Map<String,Integer> row=userNgrams.get(key);
-            if(row!=null) {
-                int left=row.getOrDefault(result.get(1),0), right=row.getOrDefault(result.get(2),0);
-                if(left>=2 || right>=2) {
-                    if(right>left)Collections.swap(result,1,2);
-                    return result;
+        if(result.size()!=3)return result;
+        SwipeWork work=swipeWork.get();
+        float[] distances=work.scores;
+        String previous=normalizeContextKey(p1==null?"":p1);
+        boolean hasContext=history!=null && !history.isEmpty();
+        if(personal && distances[1]-distances[0]<=.023f) {
+            String longKey=hasContext?personalKey(history,normalizeContextKey(p2),previous):"";
+            String pair=normalizeContextKey(p2)+" "+previous;
+            int[] votes=new int[3];
+            synchronized(personalLock) {
+                Map<String,Integer> row=longKey.isEmpty()?null:userNgrams.get(longKey);
+                if(row==null)row=userNgrams.get(pair);
+                if(row==null)row=userNgrams.get(previous);
+                if(row!=null)for(int i=0;i<3;i++)votes[i]=row.getOrDefault(normalizeContextKey(result.get(i)),0);
+            }
+            if(hasRefusals())for(int i=0;i<3;i++)
+                votes[i]-=refusalPenalty(refusalKey(previous,"~swipe",result.get(i)));
+            int best=0;
+            for(int i=1;i<3;i++)if(distances[i]-distances[0]<=.023f && votes[i]>votes[best])best=i;
+            if(votes[best]>=2 || (votes[0]<0 && votes[best]>votes[0])) {
+                if(best!=0 && votes[best]-votes[0]>=2) {
+                    work.guardWinner(best);
+                    Collections.swap(result,0,best);
                 }
+                return result;
             }
         }
+        if(!hasContext)return result;
+        DictSnapshot snap=snapshot;
+        int lang=detectContextLangIdx(snap,p2,p1,history);
         ContextualLanguageModel lm=snap.languageModels[lang];
-        if(lm!=null && lm.supplement!=null && lm.supplement.window!=null) {
-            DialogueMemory m=lm.supplement.window.memory;
-            DialogueMemory.Match vote=m==null?null:m.best(history,"");
-            if(vote!=null && vote.depth>=2 && vote.confidence>=90 &&
-                    vote.word.equalsIgnoreCase(result.get(2)))Collections.swap(result,1,2);
-        }
+        if(lm==null || lm.supplement==null || lm.supplement.window==null)return result;
+        DialogueMemory m=lm.supplement.window.memory;
+        String text=lang==6 || lang==8?history.replace(" ",""):history;
+        DialogueMemory.Match vote=m==null?null:m.best(text,"");
+        if(vote==null || vote.depth<2 || vote.confidence<90)return result;
+        int slot=-1;
+        for(int i=0;i<3;i++)if(vote.word.equalsIgnoreCase(result.get(i))){slot=i;break;}
+        // A character-level continuation may share the reading of a complete
+        // word. Resolve ambiguity inside the trio without evicting any word.
+        if(slot<=0)return result;
+        WordEntry first=work.finalists[0];
+        boolean unspaced=lang==6 || lang==8;
+        boolean strong=vote.count>=3 && vote.confidence>=(unspaced?120:150);
+        boolean same=first.ascii.equals(work.finalists[slot].ascii);
+        if(strong && distances[slot]-distances[0]<=(same?.022f:.007f)) {
+            work.guardWinner(slot);
+            Collections.swap(result,0,slot);
+        } else if(slot==2 && distances[2]-distances[1]<=.012f)Collections.swap(result,1,2);
         return result;
     }
 
     // Read on the decoding thread, before reusing its scratch space. Low
     // confidence can expose alternatives without changing the editor.
     boolean confidentGlide() {
-        float[] s=swipeWork.get().scores;
-        return s[0]<.115f && (s[0]<.042f || s[1]-s[0]>=.004f);
+        SwipeWork work=swipeWork.get();
+        return work.geometryBest<.115f && (work.geometryBest<.042f || work.geometryMargin>=.004f);
     }
 
     List<String> adaptiveGlide(float[] x,float[] y,int n,String p2,String p1,boolean adaptive) {
@@ -2277,6 +2303,18 @@ public final class GlideDecoder {
         String p1 = atSentenceStart ? "" : normalizeContextKey(cleanToken(prev1));
         String p2 = atSentenceStart ? "" : normalizeContextKey(cleanToken(prev2));
 
+        if(!p2.isEmpty() && !p1.isEmpty() && langIdx<6) {
+            int alternative=ContextBridge.alternative(langIdx,snap.langMask,history);
+            if(alternative!=langIdx) {
+                ContextualLanguageModel first=snap.languageModels[langIdx],other=snap.languageModels[alternative];
+                if(other!=null && other.supplement!=null && other.supplement.window!=null &&
+                        first!=null && first.supplement!=null && first.supplement.window!=null) {
+                    int a=first.supplement.window.contextEvidence(p2,p1);
+                    int b=other.supplement.window.contextEvidence(p2,p1);
+                    if(b>a && b>=16)langIdx=alternative;
+                }
+            }
+        }
         Set<String> picks = new LinkedHashSet<>();
         String personalPhrase=null;
         boolean predicted=false;
@@ -2583,6 +2621,128 @@ public final class GlideDecoder {
         final float[] path=new float[K*2+8], starts=new float[26], ends=new float[26], scores=new float[3];
         final int[] corners=new int[6];
         final String[] words=new String[3];
+        final WordEntry[] finalists=new WordEntry[3];
+        final float[] originalCost=new float[3];
+        final float[] rawShape=new float[K*2+8];
+        float geometryBest,geometryMargin;
+
+        void guardWinner(int index) {
+            geometryBest=Math.max(geometryBest,originalCost[index]);
+        }
+
+        private final char[] stops=new char[24];
+        private final int[] waits=new int[24],sorted=new int[24];
+
+        // A deliberate slow-down at each letter resolves paths that cross
+        // several neighbouring keys on a straight line. Require at least three
+        // distinct stops. A long pause relative to this trace may mark a double.
+        private int landmarks(DictSnapshot snap,float[] xs,float[] ys,int count) {
+            int n=0;
+            for(int i=0;i<count && n<stops.length;i++) {
+                int ms;
+                if(timing!=null)ms=timing.pause[i];
+                else {
+                    int j=i;
+                    while(j+1<count && Math.abs(xs[j+1]-xs[i])<.009f && Math.abs(ys[j+1]-ys[i])<.009f)j++;
+                    ms=(j-i)*12;
+                    i=j;
+                }
+                if(ms<10)continue;
+                int key=nearestKey(xs[i],ys[i],snap.keyCx,snap.keyCy);
+                if(key<0 || Math.abs(xs[i]-snap.keyCx[key])>.041f ||
+                        Math.abs(ys[i]-snap.keyCy[key])>.041f)continue;
+                char letter=(char)('a'+key);
+                if(n>0 && stops[n-1]==letter)waits[n-1]+=ms;
+                else { stops[n]=letter; waits[n++]=ms; }
+            }
+            if(n<3)return 0;
+            System.arraycopy(waits,0,sorted,0,n);
+            Arrays.sort(sorted,0,n);
+            return n;
+        }
+        private float stopBonus(WordEntry entry,int n) {
+            if(n==0 || entry.collapsed.length()!=n)return 0;
+            for(int i=0;i<n;i++)if(entry.collapsed.charAt(i)!=stops[i])return 0;
+            int k=0;
+            boolean agrees=true;
+            for(int i=0;i<n;i++){
+                int begin=k;
+                while(k<entry.ascii.length() && entry.ascii.charAt(k)==stops[i])k++;
+                boolean doubled=waits[i]>=Math.max(28,sorted[n/2]*2.2f);
+                if((k-begin>1)!=doubled)agrees=false;
+            }
+            return agrees?.045f:.020f;
+        }
+
+        // Verify that the finger visited each distinct key in order and stayed
+        // near the line between them. The 16-point resampling alone can cut a
+        // corner or make a shortcut across an unvisited key look plausible.
+        private boolean follows(String keys,DictSnapshot snap,float[] xs,float[] ys,int count) {
+            final float radius2=.043f*.043f;
+            int next=0;
+            float ax=0,ay=0,bx=snap.keyCx[keys.charAt(0)-'a'],by=snap.keyCy[keys.charAt(0)-'a'];
+            float dx=0,dy=0,norm=0;
+            for(int j=0;j<count;j++){
+                float x=xs[j],y=ys[j],ex=x-bx,ey=y-by;
+                if(ex*ex+ey*ey<=radius2){
+                    if(next==keys.length())continue;
+                    if(++next==keys.length())continue;
+                    int k=keys.charAt(next)-'a';
+                    ax=bx;ay=by;bx=snap.keyCx[k];by=snap.keyCy[k];
+                    dx=bx-ax;dy=by-ay;
+                    norm=1f/Math.max(1e-8f,dx*dx+dy*dy);
+                }else{
+                    if(next==0 || next==keys.length())return false;
+                    float t=Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)*norm));
+                    ex=x-ax-t*dx;ey=y-ay-t*dy;
+                    if(ex*ex+ey*ey>radius2)return false;
+                }
+            }
+            return next==keys.length();
+        }
+
+        // Smoothing reduces sensor noise but rounds sharp corners. Rescore
+        // close finalists on the unsmoothed path, sharing work for homophones.
+        void refinePath(DictSnapshot snap,float[] xs,float[] ys,int count) {
+            System.arraycopy(scores,0,originalCost,0,3);
+            geometryBest=scores[0];
+            geometryMargin=scores[1]-scores[0];
+            if(words[1]==null || geometryMargin>.065f || count<3)return;
+            int points=landmarks(snap,xs,ys,count);
+            String leader=finalists[0].collapsed;
+            boolean fits=follows(leader,snap,xs,ys,count);
+            // Partial pauses alone cannot displace a fully explained trace.
+            if(fits && points<leader.length())return;
+            resamplePolylinePacked(xs,ys,count,rawShape);
+            float prior=0;
+            for(int i=0;i<3 && words[i]!=null;i++){
+                WordEntry e=finalists[i];
+                boolean same=e.collapsed.equals(leader);
+                boolean covered=same?fits:follows(e.collapsed,snap,xs,ys,count);
+                if(i>0 && !covered)continue;
+                float penalty=0;
+                if(i>0 && same)penalty=prior;
+                else {
+                    float[] t=shape(e,snap,true);
+                    for(int j=0;j<K;j++){
+                        float x=t[j]-rawShape[j],y=t[j+K]-rawShape[j+K];
+                        penalty+=x*x+y*y;
+                    }
+                    penalty=Math.min(.09f,(float)Math.sqrt(penalty/K));
+                }
+                if(i==0)prior=penalty;
+                if(covered)scores[i]+=2.5f*(penalty-prior)-stopBonus(e,points);
+            }
+            for(int i=1;i<3 && words[i]!=null;i++)
+                for(int j=i;j>0 && scores[j]<scores[j-1];j--)swap(j,j-1);
+            guardWinner(0);
+        }
+        void swap(int a,int b) {
+            float f=scores[a]; scores[a]=scores[b];scores[b]=f;
+            f=originalCost[a];originalCost[a]=originalCost[b];originalCost[b]=f;
+            WordEntry e=finalists[a];finalists[a]=finalists[b];finalists[b]=e;
+            String word=words[a];words[a]=words[b];words[b]=word;
+        }
         long[] bits=new long[0];
         final int[] matched=new int[1024], predicted=new int[64];
         // Full precision shapes of public dictionary entries only. Never
@@ -2712,13 +2872,15 @@ public final class GlideDecoder {
 
     public List<String> decodeGlide(float[] traceX, float[] traceY, int count, String prev2, String prev1) {
         final int gen = glideGeneration.get();
+        SwipeWork work=swipeWork.get();
+        work.geometryBest=Float.POSITIVE_INFINITY;
+        Arrays.fill(work.finalists,null);
         if (rebuildingTemplates) return Collections.emptyList();
         final DictSnapshot snap = this.snapshot;
         if (!ready || count < 2 || snap.allWords.isEmpty()) return Collections.emptyList();
 
         int ctxLangIdx = detectContextLangIdx(snap, prev2, prev1);
         int ctxLangBit = (1 << ctxLangIdx);
-        SwipeWork work=swipeWork.get();
         Set<String> expectedSet=glideFollowers(snap,prev2,prev1,ctxLangIdx,work.allowHistory);
 
         work.smooth(traceX,traceY,count);
@@ -2822,6 +2984,7 @@ public final class GlideDecoder {
 
         List<String> out = new ArrayList<>(3);
         if (glideGeneration.get() != gen) return Collections.emptyList();
+        work.refinePath(snap,traceX,traceY,count);
         for (String bw : bestWords) {
             if (bw != null) out.add(bw);
         }
@@ -2885,10 +3048,12 @@ public final class GlideDecoder {
             while(pos>0 && totalCost<bestScores[pos-1]) {
                 bestScores[pos]=bestScores[pos-1];
                 bestWords[pos]=bestWords[pos-1];
+                work.finalists[pos]=work.finalists[pos-1];
                 pos--;
             }
             bestScores[pos]=totalCost;
             bestWords[pos]=cand;
+            work.finalists[pos]=e;
         }
     }
 

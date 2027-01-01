@@ -1,18 +1,24 @@
 """Cross-check host scores and the two APKs' instrumentation logs without averaging away regressions.
 
-Usage: python3 tests/gate380.py workdir results.csv
+Usage: python3 tests/gate380.py workdir results.csv [--versions 380 381]
 The work directory contains base.csv and final.csv (language380.py), plus
 bench/{before,release}/{predict-0,new-0,predict-1,new-1,prefix-0,prefix-1,swipe}-MASK.txt.
 """
 from pathlib import Path
+import argparse
 import base64
 import csv
 import re
-import sys
 
 LANGUAGES = 'fr en tr de es it zh ko ja'.split()
 PROFILES = ('stable', 'hybrid')
-work, output = map(Path, sys.argv[1:])
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("work", type=Path)
+parser.add_argument("output", type=Path)
+parser.add_argument("--versions", type=int, nargs=2, default=(3711, 380))
+args = parser.parse_args()
+work, output = args.work, args.output
+baseline, release = args.versions
 report = []
 
 
@@ -95,7 +101,8 @@ for i, lang in enumerate(LANGUAGES):
 assert len(report) == 252
 with output.open('w', newline='') as f:
     csv.writer(f, lineterminator='\n').writerows([
-        ['platform','lang','profile','series','letters','n','first_3711','first_380','trio_3711','trio_380','new_hits','lost_hits'], *report])
+        ['platform','lang','profile','series','letters','n',f'first_{baseline}',f'first_{release}',
+         f'trio_{baseline}',f'trio_{release}','new_hits','lost_hits'], *report])
 for platform in ('JVM','P26'):
     for profile in (*PROFILES, 'swipe'):
         for prefix in (False, True):
