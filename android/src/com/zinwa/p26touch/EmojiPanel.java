@@ -11,8 +11,11 @@ import android.view.ViewConfiguration;
 import android.view.animation.DecelerateInterpolator;
 import java.io.IOException;
 import java.util.List;
+import java.util.Collections;
+import java.util.Locale;
+import android.view.KeyEvent;
 
-/** Touch-only overlay. The hardware keyboard remains available for regular typing. */
+/** Only an explicit tap on the magnifier redirects physical input to this panel. */
 final class EmojiPanel {
     static final int HEIGHT = 214;
     private static final int TAB = 40, ROW = 43;
@@ -26,7 +29,104 @@ final class EmojiPanel {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private EmojiCatalog catalog;
-    private boolean loading;
+    private boolean loading, searching, indexing, unavailable;
+    private EmojiSearch search;
+    private String query="";
+    private List<String[]> results=Collections.emptyList();
+    private int savedPage;
+
+    boolean searching() { return searching; }
+
+    private void loadSearch() {
+        if (catalog == null || indexing || search != null || unavailable) return;
+        Context app=view.getContext().getApplicationContext();
+        int count=catalog.byId.size();
+        indexing=true;
+        new Thread(() -> {
+            try {
+                EmojiSearch index=new EmojiSearch(app.getAssets().open("emoji_search.dat"),count);
+                view.post(() -> {
+                    search=index;
+                    indexing=false;
+                    if (searching) filter();
+                });
+            } catch (IOException failure) {
+                view.post(() -> { indexing=false; unavailable=true; view.invalidate(); });
+            }
+        }, "p26-emoji-index").start();
+    }
+    private void toggleSearch() {
+        cancel();
+        variants=null;
+        query="";
+        results=Collections.emptyList();
+        searching=!searching;
+        if (searching) {
+            savedPage=page;
+            page=0;
+            loadSearch();
+        } else {
+            page=savedPage;
+            if (catalog!=null && homeDirty) refreshHome();
+        }
+        view.invalidate();
+    }
+    private int pages() {
+        if (searching) return Math.max(1,(results.size()+EmojiCatalog.PAGE-1)/EmojiCatalog.PAGE);
+        return catalog==null?0:catalog.pageCount();
+    }
+    private List<String[]> rows(int index) {
+        if (!searching) return index==0?home:catalog.page(index);
+        int start=index*EmojiCatalog.PAGE;
+        return results.subList(start,Math.min(results.size(),start+EmojiCatalog.PAGE));
+    }
+    private void filter() {
+        cancel();
+        variants=null;
+        page=0;
+        results=search==null?Collections.emptyList():search.lookup(catalog,query);
+        view.invalidate();
+    }
+    void input(int code, char letter, boolean repeated) {
+        if (!searching || (repeated && code!=KeyEvent.KEYCODE_DEL)) return;
+        if (code==KeyEvent.KEYCODE_BACK) { toggleSearch(); return; }
+        if (code==KeyEvent.KEYCODE_ENTER || code==KeyEvent.KEYCODE_NUMPAD_ENTER) {
+            insert(10);
+            return;
+        }
+        if (code==KeyEvent.KEYCODE_DEL) {
+            if (query.isEmpty()) return;
+            query=query.substring(0,query.offsetByCodePoints(query.length(),-1));
+        } else if (query.length()<48 && code==KeyEvent.KEYCODE_SPACE
+                && !query.isEmpty() && !query.endsWith(" ")) query+=" ";
+        else if (query.length()<48 && Character.isLetterOrDigit(letter)) query+=Character.toLowerCase(letter);
+        else return;
+        filter();
+    }
+    private void insert(int key) {
+        String emoji=value(key);
+        if (emoji==null || !listener.onInsertEmoji(emoji)) return;
+        if (history!=null) {
+            history.edit().putString("recent",catalog.remember(recent(),emoji)).apply();
+            homeDirty=true;
+        }
+        variants=null;
+        if (searching) toggleSearch();
+        view.invalidate();
+    }
+    private String hint(boolean empty) {
+        switch(Locale.getDefault().getLanguage()){
+            case "fr": return empty?"Rechercher un emoji":"Aucun résultat";
+            case "tr": return empty?"Emoji ara":"Sonuç yok";
+            case "de": return empty?"Emoji suchen":"Keine Treffer";
+            case "es": return empty?"Buscar emoji":"Sin resultados";
+            case "it": return empty?"Cerca emoji":"Nessun risultato";
+            case "zh": return empty?"搜索表情":"无结果";
+            case "ko": return empty?"이모티콘 검색":"결과 없음";
+            case "ja": return empty?"絵文字を検索":"該当なし";
+            default: return empty?"Search emoji":"No results";
+        }
+    }
     private SharedPreferences history;
     private List<String[]> home;
     private boolean homeDirty;
@@ -75,7 +175,11 @@ final class EmojiPanel {
                 view.post(() -> {
                     loading = false;
                     catalog = loaded;
-                    if (view.isEmojiMode()) select(tab);
+                    if (view.isEmojiMode()) {
+                        select(tab);
+                        if (searching) { savedPage=page; page=0; }
+                        loadSearch();
+                    }
                 });
             } catch (IOException e) {
                 view.post(() -> { loading = false; view.closeEmoji(); });
@@ -102,6 +206,9 @@ final class EmojiPanel {
 
     void close() {
         cancel();
+        searching=false;
+        query="";
+        results=Collections.emptyList();
         home = null;
         homeDirty = false;
         variants = null;
@@ -119,12 +226,12 @@ final class EmojiPanel {
 
     private boolean canMove(int direction) {
         return catalog != null && variants == null && page + direction >= 0
-                && page + direction < catalog.pageCount();
+                && page + direction < pages();
     }
 
     private String[] family(int key) {
         if (key < 10 || key >= ABC || catalog == null) return null;
-        List<String[]> rows = page == 0 ? home : catalog.page(page);
+        List<String[]> rows = rows(page);
         return key - 10 < rows.size() ? rows.get(key - 10) : null;
     }
 
@@ -142,7 +249,7 @@ final class EmojiPanel {
     private void move(int delta, float drag) {
         if (delta != 0 && canMove(delta)) {
             page += delta;
-            tab = catalog.tabForPage(page);
+            if (!searching) tab = catalog.tabForPage(page);
             drag += delta;
         }
         if (drag != 0 && view.isAttachedToWindow() && ValueAnimator.areAnimatorsEnabled()) {
@@ -210,7 +317,15 @@ final class EmojiPanel {
             return;
         }
         cancel();
-        if (key < 10) { select(key); return; }
+        if (key < 10) {
+            if (!searching) select(key);
+            else if (key == 9) toggleSearch();
+            return;
+        }
+        if (searching && (key==SPACE || key==DEL)) {
+            input(key==SPACE?KeyEvent.KEYCODE_SPACE:KeyEvent.KEYCODE_DEL,(char)0,false);
+            return;
+        }
         switch (key) {
             case ABC: view.closeEmoji(); return;
             case PREV:
@@ -220,16 +335,8 @@ final class EmojiPanel {
             case NEXT: move(1, 0); return;
             case SPACE: listener.onInsertSymbol(" "); return;
             case DEL: listener.onEmojiBackspace(); return;
-            case GAP: return;
-            default:
-                String emoji = value(key);
-                if (emoji == null) return;
-                if (listener.onInsertEmoji(emoji) && history != null) {
-                    history.edit().putString("recent", catalog.remember(recent(), emoji)).apply();
-                    homeDirty = true;
-                }
-                variants = null;
-                view.invalidate();
+            case GAP: toggleSearch(); return;
+            default: insert(key);
         }
     }
 
@@ -242,7 +349,7 @@ final class EmojiPanel {
     }
 
     private void drawGrid(Canvas c, int index, float left, int w) {
-        List<String[]> rows = index == 0 ? home : catalog.page(index);
+        List<String[]> rows = rows(index);
         int count = variants != null ? variants.length : rows.size();
         float col = w / (float) EmojiCatalog.COLS, gap = 1.6f * dp;
         int save = c.save();
@@ -264,7 +371,20 @@ final class EmojiPanel {
 
     void draw(Canvas c, int w, int h) {
         float col = w / 10f, gap = 1.6f * dp;
-        for (int i = 0; i < EmojiCatalog.COLS; i++) {
+        if (searching) {
+            rect.set(gap,gap,9*col-gap,TAB*dp-gap);
+            String label=query.isEmpty()?hint(true):query+"│";
+            paint.setTextSize(16*dp);
+            while(label.length()>1 && paint.measureText(label)>rect.width()-20*dp) label=label.substring(1);
+            tile(c,0,label,0xFF132D42,query.isEmpty()?0xFFB7CFDF:0xFFF1FAFF,16);
+            rect.set(9*col+gap,gap,w-gap,TAB*dp-gap);
+            tile(c,9,"×",0xFF164C71,0xFFE0F2FE,23);
+            if (results.isEmpty()) {
+                rect.set(gap,(TAB+ROW)*dp,w-gap,(TAB+2*ROW)*dp);
+                tile(c,11,unavailable?"⚠":search==null?"…":query.isEmpty()?"☀️   sun  ·  soleil":hint(false),
+                        0xFF0E1117,0xFFB7CFDF,16);
+            }
+        } else for (int i = 0; i < EmojiCatalog.COLS; i++) {
             rect.set(i*col+gap, gap, (i+1)*col-gap, TAB*dp-gap);
             tile(c, i, EmojiCatalog.TABS[i], tab == i ? 0xFF164C71 : 0xFF151F2E, 0xFFE2E8F0, 20);
             if (tab == i) {
@@ -288,8 +408,8 @@ final class EmojiPanel {
         tile(c, PREV, variants == null ? "‹" : "↩", 0xFF1A2534,
                 canMove(-1) || variants != null ? 0xFF7DD3FC : 0xFF536171, 24);
         rect.set(3*col+gap, top, 5*col-gap, h-gap);
-        tile(c, GAP, catalog == null ? "…" : variants == null ? (page+1)+" / "+catalog.pageCount() : variants[0],
-                0xFF0E1117,0xFFB7CFDF,14);
+        tile(c, GAP, searching ? (page+1)+" / "+pages() : "🔎",
+                0xFF164C71,0xFFE0F2FE,searching?14:20);
         rect.set(5*col+gap, top, 6*col-gap, h-gap);
         tile(c, NEXT, "›", 0xFF1A2534, canMove(1) ? 0xFF7DD3FC : 0xFF536171,24);
         rect.set(6*col+gap, top, 8*col-gap, h-gap);

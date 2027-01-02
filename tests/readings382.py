@@ -14,7 +14,7 @@ def run(src):
         for mask,lang in [(64,'zh'),(256,'ja')]:
             for hybrid in ['false','true']:
                 digits=cmd([suite['JAVA'],'-Xmx490m','-Dmask='+str(mask),'-Dhybrid='+hybrid,
-                    '-cp',cp,'com.zinwa.p26touch.Readings382'],w).strip()
+                    '-Dcontext384='+str('--context384' in sys.argv).lower(),'-cp',cp,'com.zinwa.p26touch.Readings382'],w).strip()
                 assert len(digits)==24 and set(digits)<=set('013')
                 result[lang,'stable' if hybrid=='false' else 'hybrid']=digits
     return result
@@ -22,7 +22,9 @@ old=run(Path(sys.argv[1]).resolve())
 new=run(here.parent)
 with Path(sys.argv[2]).open('w') as stream:
     writer=csv.writer(stream,lineterminator='\n')
-    writer.writerow('lang profile n first_381 first_382 trio_381 trio_382 new_hits lost_hits'.split())
+    header='lang profile n first_381 first_382 trio_381 trio_382 new_hits lost_hits'
+    if '--context384' in sys.argv:header=header.replace('382','384').replace('381','383')
+    writer.writerow(header.split())
     for k,x in old.items():
         y=new[k]
         writer.writerow([*k,len(x),x.count('1'),y.count('1'),len(x)-x.count('0'),len(y)-y.count('0'),

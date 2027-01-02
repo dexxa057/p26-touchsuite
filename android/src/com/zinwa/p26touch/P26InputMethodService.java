@@ -144,6 +144,7 @@ public final class P26InputMethodService extends InputMethodService
     private boolean predictionsAllowed = false;
     private boolean transformsAllowed = false;
     private boolean emojiAllowed, consumedEmojiBack;
+    private final java.util.BitSet emojiSearchDown = new java.util.BitSet();
     private boolean learningAllowed = false, shortcutsAllowed;
     private boolean glideAllowed = false;
 
@@ -527,6 +528,7 @@ public final class P26InputMethodService extends InputMethodService
     public void onStartInput(EditorInfo attribute, boolean restarting) {
         super.onStartInput(attribute, restarting);
         ribbon.clear();
+        if(decoder!=null)decoder.endGestureSession();
         WindowModel.forgetFrame();
         if(decoder!=null)decoder.motor.forgetEnds();
         tools.close();
@@ -547,6 +549,7 @@ public final class P26InputMethodService extends InputMethodService
         clearAutoCorrectUndo();
         lastSpaceKeyUpMs = 0;
         consumedEmojiBack = false;
+        emojiSearchDown.clear();
         invalidateStroke();
         lastInsertWasAutoGlide = false;
         heldLetterId = -1;
@@ -626,6 +629,7 @@ public final class P26InputMethodService extends InputMethodService
     @Override
     public void onFinishInput() {
         ribbon.clear();
+        if(decoder!=null)decoder.endGestureSession();
         WindowModel.forgetFrame();
         if(decoder!=null)decoder.motor.forgetEnds();
         heldLetterId = -1;
@@ -918,6 +922,26 @@ public final class P26InputMethodService extends InputMethodService
         if (ic == null) return super.onKeyDown(keyCode, event);
 
         tools.close();
+        if (keyCode>=0 && keyCode<=KeyEvent.getMaxKeyCode()) {
+            if (event.getRepeatCount()==0) emojiSearchDown.clear(keyCode);
+            if (emojiSearchDown.get(keyCode) && (hudView==null || !hudView.isEmojiSearch())) return true;
+            if (hudView!=null && hudView.isEmojiSearch()) {
+                char letter=PassportLayout.letterForScanCode(event.getScanCode(),keyCode,
+                        Prefs.getLayout(this),IpcClient.get().getDaemonSwapYz());
+                if (letter==0 && keyCode>=KeyEvent.KEYCODE_A && keyCode<=KeyEvent.KEYCODE_Z)
+                    letter=(char)('a'+keyCode-KeyEvent.KEYCODE_A);
+                if (letter!=0 || event.isPrintingKey() || keyCode==KeyEvent.KEYCODE_SPACE ||
+                        keyCode==KeyEvent.KEYCODE_DEL || keyCode==KeyEvent.KEYCODE_FORWARD_DEL ||
+                        keyCode==KeyEvent.KEYCODE_BACK || keyCode==KeyEvent.KEYCODE_ENTER ||
+                        keyCode==KeyEvent.KEYCODE_NUMPAD_ENTER || keyCode==KeyEvent.KEYCODE_TAB) {
+                    if (letter==0 && event.isPrintingKey()) letter=(char)event.getUnicodeChar();
+                    emojiSearchDown.set(keyCode);
+                    hudView.emojiSearchKey(keyCode,letter,event.getRepeatCount()!=0);
+                    return true;
+                }
+                return super.onKeyDown(keyCode,event);
+            }
+        }
         if (hudView != null) hudView.onPhysicalKey(keyCode == KeyEvent.KEYCODE_SPACE);
         if (hudView != null && hudView.isEmojiMode() && keyCode != KeyEvent.KEYCODE_DEL) {
             hudView.closeEmoji();
@@ -1055,10 +1079,16 @@ public final class P26InputMethodService extends InputMethodService
                 String committedToUndo = lastAutoCorrectedCommitted;
                 String key = lastRefusalKey;
                 boolean restoreSwipe=undoSwipe;
+                String rejectLeft=explicitPick && !restoreSwipe && learnAfterEdit!=null && adaptive()
+                        ?learnAfterEdit.prev1:null;
+                String rejectWord=learnTarget;
                 Edit restore = new Edit(committedToUndo, rawToRestore, null, undoAnchor, false, null);
                 clearAutoCorrectUndo();
                 if (applyEdit(ic, restore, "", false)) {
-                    if (mayLearn()) decoder.updateRefusal(this, key, true);
+                    if (mayLearn()) {
+                        decoder.updateRefusal(this, key, true);
+                        if(rejectLeft!=null)ribbon.reject(rejectLeft,rawToRestore,rejectWord);
+                    }
                     int lastSp = rawToRestore.lastIndexOf(' ');
                     currentWord.setLength(0);
                     if(restoreSwipe)lastInsertWasAutoGlide=CjkEngine.needsTrailingSpace(rawToRestore);
@@ -1206,6 +1236,10 @@ public final class P26InputMethodService extends InputMethodService
 
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent event) {
+        if(keyCode>=0 && emojiSearchDown.get(keyCode)) {
+            emojiSearchDown.clear(keyCode);
+            return true;
+        }
         if (keyCode == KeyEvent.KEYCODE_BACK && consumedEmojiBack) {
             consumedEmojiBack = false;
             return true;
@@ -1777,6 +1811,7 @@ public final class P26InputMethodService extends InputMethodService
 
     @Override
     public void onGlideStart(int x, int y) {
+        if (hudView!=null && hudView.isEmojiSearch())return;
         if (!editorActive || !glideAllowed || isSensitiveField) return;
         deletedChunks.clear();
         int kw = IpcClient.get().getKbdW();
@@ -2591,7 +2626,7 @@ public final class P26InputMethodService extends InputMethodService
                     merged.add(center);
                     merged.add(right);
                     hudView.setAutoCorrectArmed(preview.automatic);
-                    hudView.setCandidates(session?ribbon.stable(ctx.prev1,typed,merged):merged);
+                    hudView.setCandidates(session?ribbon.stable(ctx.prev1,typed,merged,true):merged);
                     return;
                 }
             }

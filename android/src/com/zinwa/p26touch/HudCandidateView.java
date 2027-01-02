@@ -382,6 +382,10 @@ public final class HudCandidateView extends View {
     public void setShiftState(int state) { this.shiftState = state; invalidate(); }
     public int getShiftState() { return shiftState; }
     public boolean isSymbolsMode() { return symbolsMode; }
+    boolean isEmojiSearch() { return emojiMode && emojiPanel != null && emojiPanel.searching(); }
+    void emojiSearchKey(int code, char letter, boolean repeat) {
+        if (isEmojiSearch()) emojiPanel.input(code,letter,repeat);
+    }
     boolean isEmojiMode() { return emojiMode; }
 
     void setEmojiPolicy(boolean allowed, boolean remember) {

@@ -18,8 +18,29 @@ final class RibbonSession {
         @Override protected boolean removeEldestEntry(Map.Entry<String,Choice> e){return size()>64;}
     };
     private String context="",shown="",prefix="",left="",right="";
-    void clear(){pairs.clear(); resetDisplay();}
-    void resetDisplay(){context=shown=prefix=left=right="";}
+    private String centreBefore="",refused="",refusedAfter="",refusedPrefix="";
+    private int lifetime;
+    private void expire(){refused=refusedAfter=refusedPrefix="";lifetime=0;}
+    void clear(){pairs.clear(); expire(); resetDisplay();}
+    void reject(String previous,String typed,String picked){
+        if(!eligible(previous) || typed==null || picked==null)return;
+        String word=picked.split(" ",2)[0];
+        if(!eligible(word) || (!typed.isEmpty() && !eligible(typed)))return;
+        refused=key(word);refusedAfter=key(previous);refusedPrefix=key(typed);
+        lifetime=4;
+        resetDisplay();
+    }
+    private List<String> avoid(String previous,String typed,List<String> words){
+        if(lifetime==0 || !refusedAfter.equals(key(previous)) || !refusedPrefix.equals(key(typed))
+                || !refused.equals(key(words.get(1))) || refused.equals(key(typed)))return words;
+        for(int i=0;i<3;i+=2)if(eligible(words.get(i)) && !refused.equals(key(words.get(i)))){
+            List<String> copy=new ArrayList<>(words);
+            Collections.swap(copy,1,i);
+            return copy;
+        }
+        return words;
+    }
+    void resetDisplay(){context=shown=prefix=left=right=centreBefore="";}
     private static String key(String word){
         return word==null?"":word.toLowerCase(Locale.ROOT);
     }
@@ -39,6 +60,7 @@ final class RibbonSession {
         for(String word:value.split(" ",4)){
             if(!eligible(word))break;
             String selected=key(word);
+            if(lifetime>0 && ((p.equals(refusedAfter) && selected.equals(refused)) || --lifetime==0))expire();
             Choice entry=pairs.computeIfAbsent(p,k->new Choice());
             if(!selected.equals(entry.actual)){
                 entry.actual=selected;
@@ -87,7 +109,8 @@ final class RibbonSession {
                 break;
             }
         }
-        shown=centre;
+        words=avoid(previous,"",words);
+        shown=key(words.get(1));
         if(!phrases || preferred==null || preferred.repeats<2)return words;
         String first=preferred.actual,second=frequent(first);
         if(second==null || second.equals(first))return words;
@@ -103,9 +126,26 @@ final class RibbonSession {
         return words;
     }
     List<String> stable(String previous,String raw,List<String> words){
+        return stable(previous,raw,words,false);
+    }
+    List<String> stable(String previous,String raw,List<String> words,boolean locked){
         if(words.size()!=3 || words instanceof NextRanker.Picks){resetDisplay();return words;}
         String p=key(previous);
         if(!p.equals(context))resetDisplay();
+        // Stick to an equally plausible completion for one more letter.
+        // Never move the literal input, a confirmed correction or a phrase.
+        if(!locked && prefix.length()>=2 && raw.startsWith(prefix) && raw.length()==prefix.length()+1
+                && eligible(centreBefore) && eligible(words.get(1))
+                && key(centreBefore).startsWith(key(raw)) && key(words.get(1)).startsWith(key(raw))
+                && Math.abs(centreBefore.length()-words.get(1).length())<=1
+                && Math.min(centreBefore.length(),words.get(1).length())>raw.length()){
+            int slot=words.indexOf(centreBefore);
+            if(slot==0 || slot==2){
+                words=new ArrayList<>(words);
+                Collections.swap(words,1,slot);
+            }
+        }
+        if(!locked)words=avoid(previous,raw,words);
         if(!prefix.isEmpty() && raw.startsWith(prefix) && raw.length()>prefix.length()
                 && ((!left.isEmpty() && left.equals(words.get(2))) ||
                     (!right.isEmpty() && right.equals(words.get(0))))){
@@ -114,6 +154,7 @@ final class RibbonSession {
         }
         context=p;
         prefix=raw;
+        centreBefore=locked?"":words.get(1);
         left=words.get(0);
         right=words.get(2);
         return words;

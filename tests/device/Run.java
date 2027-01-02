@@ -92,7 +92,7 @@ public class Run extends Instrumentation {
             boolean chatRaw=mode.equals("chat-direct");
             // Screen paging is independent of the keyboard's capacitive sensor.
             // Allow this trial to run before Shizuku has started the virtual keyboard.
-            boolean physical=chatRaw || (mode.equals("emoji") && "1".equals(params.getString("physical")));
+            boolean physical=chatRaw || ((mode.equals("emoji") || mode.equals("search")) && "1".equals(params.getString("physical")));
             for(int id:InputDevice.getDeviceIds()){
                 InputDevice d=InputDevice.getDevice(id);
                 if(d==null) continue;
@@ -117,6 +117,8 @@ public class Run extends Instrumentation {
                 new ContactTrials(this,false).symbols();
             } else if(mode.equals("ribbon")) {
                 new ContactTrials(this,false).ribbonTrials();
+            } else if(mode.equals("search")) {
+                new ContactTrials(this,false).searchTrials();
             } else if(mode.equals("emoji")) {
                 new ContactTrials(this,false).emojiTrials();
             } else if(mode.equals("contacts") || mode.equals("observe")) {

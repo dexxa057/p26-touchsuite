@@ -468,7 +468,47 @@ public final class GlideDecoder {
             float[] starts,float arc,float ceiling,float repeat,int bands,long context,
             int[] predictions,int count,int[] output);
 
+    // A final sample at rest can leave the resampled path unchanged since
+    // the last preview. Keep only the public geometry for one such path.
+    // Re-evaluate the word context, dwell, raw trajectory and choices on every
+    // call. A fresh stroke, a dictionary switch or a private editor cannot
+    // borrow a different path's distances.
+    private static final class Geometry {
+        private final float[] points=new float[2*K],cost=new float[64];
+        private final WordEntry[] templates=new WordEntry[cost.length];
+        private int size=-1,language;
+        private final int[] predictions=new int[64];
+        private int predicted;
+        private float length;
+        private boolean dwell;
+        synchronized void clear(){
+            size=-1;
+            Arrays.fill(points,0f);
+            Arrays.fill(templates,null);
+            Arrays.fill(predictions,0);
+        }
+        synchronized int read(float[] path,float arc,int lang,boolean repeat,SwipeWork work){
+            if(size<0 || length!=arc || language!=lang || repeat!=dwell || predicted!=work.predictedCount)return -1;
+            // Keep the conservative shortlist only while the same bonuses are
+            // possible. A collision merely retains an extra public template.
+            for(int i=0;i<predicted;i++)if(predictions[i]!=work.predicted[i])return -1;
+            for(int i=0;i<points.length;i++)if(points[i]!=path[i])return -1;
+            System.arraycopy(templates,0,work.templates,0,size);
+            System.arraycopy(cost,0,work.cost,0,size);
+            return size;
+        }
+        synchronized void save(float[] path,float arc,int lang,boolean repeat,SwipeWork work,int n){
+            if(n<0 || n>cost.length)return;
+            System.arraycopy(work.templates,0,templates,0,n);
+            System.arraycopy(work.cost,0,cost,0,n);
+            System.arraycopy(path,0,points,0,points.length);
+            predicted=work.predictedCount;
+            if(predicted>0)System.arraycopy(work.predicted,0,predictions,0,predicted);
+            length=arc;language=lang;dwell=repeat;size=n;
+        }
+    }
     private static final class GlideIndex {
+        final Geometry geometry=new Geometry();
         static final int BANDS = 24;
         final int[] offsets = new int[26 * 26 * BANDS + 1];
         final int[] indices;
@@ -766,6 +806,13 @@ public final class GlideDecoder {
         return t;
     });
     private volatile boolean rebuildingTemplates;
+    void endGestureSession(){
+        DictSnapshot snap=snapshot;
+        if(snap!=null && snap.glide!=null){
+            snap.glide.geometry.clear();
+            for(int i=0;i<snap.followers.length();i++)snap.followers.set(i,null);
+        }
+    }
     private final AtomicInteger glideGeneration = new AtomicInteger(0);
 
     // Personal learning state (guarded by personalLock; completely separate from base DictSnapshot!)
@@ -2695,14 +2742,17 @@ public final class GlideDecoder {
         // distinct stops. A long pause relative to this trace may mark a double.
         private int landmarks(DictSnapshot snap,float[] xs,float[] ys,int count) {
             int n=0;
-            for(int i=0;i<count && n<stops.length;i++) {
+            int limit=timing==null?count:timing.stopCount;
+            if(timing!=null && limit<3)return 0;
+            for(int slot=0;slot<limit && n<stops.length;slot++) {
+                int i=timing==null?slot:timing.stops[slot];
                 int ms;
                 if(timing!=null)ms=timing.pause[i];
                 else {
                     int j=i;
                     while(j+1<count && Math.abs(xs[j+1]-xs[i])<.009f && Math.abs(ys[j+1]-ys[i])<.009f)j++;
                     ms=(j-i)*12;
-                    i=j;
+                    slot=i=j;
                 }
                 if(ms<10)continue;
                 int key=nearestKey(xs[i],ys[i],snap.keyCx,snap.keyCy);
@@ -2872,9 +2922,12 @@ public final class GlideDecoder {
         }
         long[] bits=new long[0];
         final int[] matched=new int[1024], predicted=new int[64];
+        int predictedCount;
+        final WordEntry[] templates=new WordEntry[64];
+        final float[] cost=new float[64];
         // Full precision shapes of public dictionary entries only. Never
         // store the user's traced points or a learned spelling in this cache.
-        final String[] shapes=new String[256];
+        final String[] shapes=new String[1024];
         final float[][] samples=new float[shapes.length][];
         float[] layoutX,layoutY;
         float[] shape(WordEntry entry,DictSnapshot snap,boolean cache) {
@@ -2908,7 +2961,9 @@ public final class GlideDecoder {
         // Never penalise a repeated letter drawn in one continuous pass.
         void dwell(float[] x,float[] y,int n,float[] cx,float[] cy) {
             heldKeys=0;
-            for(int i=0;i<n;i++) {
+            int limit=timing==null?n:timing.stopCount;
+            for(int slot=0;slot<limit;slot++) {
+                int i=timing==null?slot:timing.stops[slot];
                 if(timing!=null) {
                     if(timing.pause[i]<65)continue;
                 } else {
@@ -2967,32 +3022,45 @@ public final class GlideDecoder {
     }
 
     private static final class Followers {
-        final WordEntry first,second;
+        // A visible sentence can contain words absent from this language's
+        // dictionary. Do not retain those strings after the editor releases
+        // them. Only dictionary continuations can enter the cache.
+        final java.lang.ref.WeakReference<String> first,second;
         final int lang;
         final Set<String> words;
-        Followers(WordEntry a,WordEntry b,int l,Set<String> words) {
-            first=a; second=b; lang=l; this.words=words;
+        Followers(String a,String b,int l,Set<String> words) {
+            first=new java.lang.ref.WeakReference<>(a);
+            second=new java.lang.ref.WeakReference<>(b);
+            lang=l;this.words=words;
         }
     }
 
     private Set<String> glideFollowers(DictSnapshot snap,String p2,String p1,int lang,boolean personal) {
         if(p1==null || p1.isEmpty())return Collections.emptySet();
-        if(lang<6 && personal && p2!=null) {
-            WordEntry b=snap.byLower.get(p1),a=p2.isEmpty()?null:snap.byLower.get(p2);
-            boolean publicOnly=b!=null && (p2.isEmpty() || a!=null);
-            if(publicOnly) synchronized(personalLock) {
-                publicOnly=!userNgrams.containsKey(p1) && (p2.isEmpty() || !userNgrams.containsKey(p2+" "+p1));
-            }
-            if(publicOnly) {
-                int slot=(31*p1.hashCode()+p2.hashCode()+lang)&63;
-                Followers cached=snap.followers.get(slot);
-                if(cached!=null && cached.first==a && cached.second==b && cached.lang==lang)return cached.words;
-                Set<String> words=new LinkedHashSet<>(collectExpectedContinuations(snap,p2,p1,lang,false));
-                snap.followers.set(slot,new Followers(a,b,lang,words));
-                return words;
+        boolean cache=personal && p2!=null;
+        if(cache)synchronized(personalLock){
+            // Normalisation could turn "John" into an existing personal key.
+            // In that case compute the entire ordering from scratch.
+            cache=userNgrams.isEmpty() || (p1.equals(normalizeContextKey(cleanToken(p1))) &&
+                    p2.equals(normalizeContextKey(cleanToken(p2))) && !userNgrams.containsKey(p1)
+                    && (p2.isEmpty() || !userNgrams.containsKey(p2+" "+p1)));
+        }
+        int slot=cache?(31*p1.hashCode()+p2.hashCode()+lang)&63:0;
+        if(cache) {
+            Followers hit=snap.followers.get(slot);
+            if(hit!=null && hit.lang==lang && p1.equals(hit.second.get()) && p2.equals(hit.first.get()))
+                return hit.words;
+        }
+        Set<String> words=new LinkedHashSet<>(collectExpectedContinuations(snap,p2,p1,lang,personal && !cache));
+        if(lang==6 || lang==8) {
+            ContextualLanguageModel lm=snap.languageModels[lang];
+            if(lm!=null && lm.supplement!=null) {
+                String following=lm.supplement.lexical(p1);
+                if(following!=null)words.add(following);
             }
         }
-        return new LinkedHashSet<>(collectExpectedContinuations(snap,p2,p1,lang,personal));
+        if(cache)snap.followers.set(slot,new Followers(p2,p1,lang,words));
+        return words;
     }
 
     public List<String> decodeGlide(float[] traceX, float[] traceY, int count) {
@@ -3014,16 +3082,39 @@ public final class GlideDecoder {
 
         work.smooth(traceX,traceY,count);
         work.dwell(traceX,traceY,count,snap.keyCx,snap.keyCy);
-        if((ctxLangIdx==6 || ctxLangIdx==8) && prev1!=null && !prev1.isEmpty()) {
-            ContextualLanguageModel lm=snap.languageModels[ctxLangIdx];
-            if(lm!=null && lm.supplement!=null) {
-                String following=lm.supplement.lexical(prev1);
-                if(following!=null)expectedSet.add(following);
-            }
-        }
         float[] sxy=work.path;
         float swipeArc=resamplePolylinePacked(work.x,work.y,count,sxy);
         if (swipeArc < 0.065f) return Collections.emptyList();
+
+        String[] bestWords=work.words;
+        float[] bestScores=work.scores;
+        Arrays.fill(bestWords,null);
+        Arrays.fill(bestScores,1e9f);
+        int langFlags=ctxLangBit;
+        if(ctxLangIdx>=6 && activeScriptMode!=CjkEngine.SCRIPT_LATIN)langFlags|=512;
+        Geometry geometry=snap.glide.geometry;
+        boolean hold=work.heldKeys!=0;
+        // Tighten the native distance bound for every context, including
+        // sentence starts. On overflow keep all potential context bonuses.
+        work.predictedCount=0;
+        if(!expectedSet.isEmpty() && useNative){
+            for(String predicted:expectedSet) {
+                if(work.predictedCount==work.predicted.length){work.predictedCount=-1;break;}
+                work.predicted[work.predictedCount++]=predicted.hashCode();
+            }
+        }
+        int previous=useNative && work.allowHistory?geometry.read(sxy,swipeArc,langFlags,hold,work):-1;
+        if(previous>=0 && work.allowHistory) {
+            synchronized(personalLock){if(!personalEntries.isEmpty())previous=-1;}
+        }
+        if(previous>=0){
+            for(int i=0;i<previous;i++){
+                WordEntry e=work.templates[i];
+                float total=work.cost[i]-(expectedSet.contains(e.lower)?.014f:0f)-work.repeatBonus(e);
+                offerSwipe(e,snap,ctxLangIdx,work,total);
+            }
+            return finishSwipe(work,snap,ctxLangIdx,traceX,traceY,count,gen);
+        }
 
         float[] kCx = snap.keyCx;
         float[] kCy = snap.keyCy;
@@ -3048,10 +3139,6 @@ public final class GlideDecoder {
         float endX1 = sxy[K - 2], endY1 = sxy[2 * K - 2];
         float endX2 = sxy[K - 3], endY2 = sxy[2 * K - 3];
 
-        String[] bestWords=work.words;
-        float[] bestScores=work.scores;
-        Arrays.fill(bestWords,null);
-        Arrays.fill(bestScores,1e9f);
         float[] starts=work.starts, ends=work.ends;
         for (int c = 0; c < 26; c++) {
             starts[c] = glideDistance(startX - kCx[c], startY - kCy[c]);
@@ -3066,28 +3153,28 @@ public final class GlideDecoder {
             if(personal!=null)for(WordEntry w:personal.get(i)) scoreGlideEntry(w,snap,ctxLangIdx,ctxLangBit,expectedSet,
                     sxy,swipeArc,starts,ends,cornerChars,cornerCount,bestWords,bestScores,false);
         }
-        long context=ctxLangBit;
-        if(ctxLangIdx>=6 && activeScriptMode!=CjkEngine.SCRIPT_LATIN) context|=512;
+        long context=langFlags;
         for(int i=0;i<cornerCount;i++)context|=(long)(1+cornerChars[i])<<(10+5*i);
         int matchesCount=-1;
         if(useNative && snap.glide.packed!=null) {
-            int n=0;
-            for(String predicted:expectedSet) {
-                if(n==work.predicted.length) { n=-1; break; }
-                work.predicted[n++]=predicted.hashCode();
-            }
             matchesCount=shortlist(snap.glide.packed,snap.glide.offsets,sxy,ends,starts,swipeArc,bestScores[2],
-                    work.heldKeys==0 ? 0f : .006f,
-                    (GlideIndex.band(swipeArc*.38f)<<8)|GlideIndex.band(swipeArc*2.35f),context,
-                    work.predicted,n,work.matched);
+                    hold?.006f:0f,(GlideIndex.band(swipeArc*.38f)<<8)|GlideIndex.band(swipeArc*2.35f),
+                    context,work.predicted,work.predictedCount,work.matched);
         }
         if(matchesCount>=0) {
+            boolean save=work.allowHistory && bestWords[0]==null && matchesCount<=work.cost.length;
             for(int j=0;j<matchesCount;j++) {
                 int entry=work.matched[j];
                 WordEntry w=snap.byFirstLetter[entry>>>24].get(entry&0xffffff);
-                scoreGlideEntry(w,snap,ctxLangIdx,ctxLangBit,expectedSet,sxy,swipeArc,starts,ends,
+                if(save){
+                    work.templates[j]=w;
+                    work.cost[j]=publicCost(w,snap,work,swipeArc,cornerCount,langFlags);
+                    float total=work.cost[j]-(expectedSet.contains(w.lower)?.014f:0f)-work.repeatBonus(w);
+                    offerSwipe(w,snap,ctxLangIdx,work,total);
+                } else scoreGlideEntry(w,snap,ctxLangIdx,ctxLangBit,expectedSet,sxy,swipeArc,starts,ends,
                         cornerChars,cornerCount,bestWords,bestScores,true);
             }
+            if(save)geometry.save(sxy,swipeArc,langFlags,hold,work,matchesCount);
         } else {
             int size=(snap.glide.maxBucket+63)>>>6;
             if(work.bits.length<size)work.bits=new long[size];
@@ -3111,6 +3198,12 @@ public final class GlideDecoder {
             }
         }
 
+        return finishSwipe(work,snap,ctxLangIdx,traceX,traceY,count,gen);
+    }
+
+    private List<String> finishSwipe(SwipeWork work,DictSnapshot snap,int ctxLangIdx,
+                                    float[] traceX,float[] traceY,int count,int gen) {
+        String[] bestWords=work.words;
         List<String> out = new ArrayList<>(3);
         if (glideGeneration.get() != gen) return Collections.emptyList();
         work.refinePath(snap,traceX,traceY,count);
@@ -3167,6 +3260,27 @@ public final class GlideDecoder {
         float totalCost = meanShape + 0.48f * dStart + 0.46f * dEnd
                 + lenPenalty - cornerBonus - e.logFreqBonus - langCoherenceBonus - bigramBonus - repeatBonus;
 
+        offerSwipe(e,snap,ctxLangIdx,work,totalCost);
+    }
+
+    private static float publicCost(WordEntry e,DictSnapshot snap,SwipeWork w,float arc,int corners,int langFlags){
+        float[] template=w.shape(e,snap,true);
+        float sum=0;
+        for(int i=0;i<K;i++){
+            double dx=w.path[i]-template[i],dy=w.path[i+K]-template[i+K];
+            sum+=(float)Math.sqrt(dx*dx+dy*dy);
+        }
+        String k=e.collapsed;
+        float start=w.starts[k.charAt(0)-'a'],end=w.ends[k.charAt(k.length()-1)-'a'];
+        float bonus=0;
+        for(int i=0;i<corners;i++)if(k.indexOf('a'+w.corners[i])>0)bonus+=.0045f;
+        float language=(e.langMask&(langFlags&511))==0?0f:(langFlags&512)!=0?.032f:.0095f;
+        return sum/K+.48f*start+.46f*end+Math.abs(e.arcLen-arc)*.085f-bonus-e.logFreqBonus-language;
+    }
+
+    private void offerSwipe(WordEntry e,DictSnapshot snap,int ctxLangIdx,SwipeWork work,float totalCost) {
+        float[] bestScores=work.scores;
+        String[] bestWords=work.words;
         if (totalCost < bestScores[2]) {
             String cand = formatEntryForLang(snap, e, ctxLangIdx);
             // The same display may be reached via several readings, e.g.

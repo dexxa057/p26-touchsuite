@@ -4,6 +4,14 @@
 
 > 📥 **Download / Téléchargement :** Grab **`P26TouchSuite.apk`** (and optional **`P26-TouchSuite-Magisk.zip`** for root auto-boot) from the [**Latest GitHub Release**](https://github.com/dexxa057/p26-touchsuite/releases/latest).
 
+### [v3.8.4](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.8.4) · Recherche d’emojis / Emoji search
+
+**Français** — Touchez **😊 puis 🔎** et tapez « soleil » ou « sun ». La recherche filtre les emojis hors ligne dans les neuf langues. Entrée insère le premier résultat, Retour annule. Les trois suggestions restent visibles en saisie normale. Les scores du trio progressent surtout en anglais et en espagnol. Le Swipe atteint un P95 médian de 0,11939 ms sur le geste répété et de 0,136 ms sur les tracés variés.
+
+**English** — Tap **😊 then 🔎** to search offline in all nine languages. Enter inserts the first result and Back cancels. Normal typing keeps three suggestions. Most gains come from English and Spanish. Median Swipe P95 reached 0.11939 ms for repeated geometry and 0.136 ms for varied paths.
+
+[APK · 75,69 Mo](https://github.com/dexxa057/p26-touchsuite/releases/download/v3.8.4/P26TouchSuite.apk) · [Validation sur P26 et limites / P26 results and limitations](tests/validation-v384.md)
+
 ### [v3.8.3](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.8.3) · Suggestions plus stables / Steadier suggestions
 
 **Français** — Le ruban garde trois suggestions. Les choix latéraux bougent moins quand vous continuez à taper. Le clavier peut proposer une suite de trois mots après plusieurs choix identiques. Les neuf langues se chargent en 355 ms à froid sur le P26 testé, contre 371 ms pour la 3.8.2.

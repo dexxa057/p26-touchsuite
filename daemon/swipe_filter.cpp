@@ -59,9 +59,10 @@ Java_com_zinwa_p26touch_GlideDecoder_shortlist(JNIEnv* env,jclass,jobject packed
         jfloatArray path,jfloatArray ends,jfloatArray starts,jfloat arc,jfloat ceiling,jfloat repeat,
         jint bands,jlong context,jintArray predictions,jint predicted,jintArray output) {
     const auto* rows=static_cast<const Row*>(env->GetDirectBufferAddress(packed));
+    if((bands>>8)<0 || (bands&255)>=24 || (bands>>8)>(bands&255))return -1;
     if(!rows || predicted>64 || env->GetArrayLength(output)<1024)return -1;
     float xy[32], last[26], first[26];
-    int offsets[26*24+1], words[64];
+    int words[64];
     env->GetFloatArrayRegion(path,0,32,xy);
     env->GetFloatArrayRegion(ends,0,26,last);
     env->GetFloatArrayRegion(starts,0,26,first);
@@ -86,46 +87,64 @@ Java_com_zinwa_p26touch_GlideDecoder_shortlist(JNIEnv* env,jclass,jobject packed
     for(int k=0;k<26;k++)if(last[k]<=.165f)finish[mEnds++]=k;
     std::sort(order,order+n,[&](int a,int b){return first[a]<first[b];});
     std::sort(finish,finish+mEnds,[&](int a,int b){return last[a]<last[b];});
+    // Pin the dictionary directory once per stroke. Do not call JNI
+    // or allocate memory until it is released, even on shortlist overflow.
+    if(env->GetArrayLength(cells)<26*26*24+1)return -1;
+    auto* directory=static_cast<jint*>(env->GetPrimitiveArrayCritical(cells,nullptr));
+    if(!directory)return -1;
+    bool overflow=false;
+    const int low=bands>>8,high=bands&255;
+    const int center=std::clamp(int(arc*4),low,high);
+    int sortedBands[24],used=0;
+    float gaps[24];
+    for(int ring=0;ring<=std::max(center-low,high-center);ring++){
+        for(int sign=1;sign>=-1;sign-=2){
+            if(!ring && sign<0)break;
+            const int band=center+sign*ring;
+            if(band<low || band>high)continue;
+            sortedBands[used]=band;
+            gaps[used++]=.085f*(band==23?std::max(0.f,5.75f-arc):
+                    std::max({0.f,band*.25f-arc,arc-(band+1)*.25f}));
+        }
+    }
+    const float reduction=langBonus+num*.0045f;
+    const float maxContext=predicted==0?0.f:.014f;
+    const float minArc=arc*.38f,maxArc=arc*2.35f;
     for(int j=0;j<n;j++) {
         const int start=order[j];
-        env->GetIntArrayRegion(cells,start*26*24,26*24+1,offsets);
+        const jint* offsets=directory+start*26*24;
         for(int k=0;k<mEnds;k++) {
             const int c=finish[k];
             float endpoint=.48f*first[start]+.46f*last[c];
             // Visit lengths nearest to the stroke first. Once three distinct
             // readings are known, an entire range can be rejected by the
             // length penalty alone. The maximum word bonus is .0185*log(254).
-            const int low=bands>>8,high=bands&255;
-            const int center=std::clamp(int(arc*4),low,high);
-            const float floor=endpoint-.103f-langBonus-num*.0045f-repeat-.014f-margin;
-            if(floor>ceiling)continue;
-            for(int ring=0;ring<=std::max(center-low,high-center);ring++) {
-                for(int sign=1;sign>=-1;sign-=2) {
-                    if(!ring && sign<0)break;
-                    const int band=center+sign*ring;
-                    if(band<low || band>high)continue;
-                    const int cell=c*24+band;
+            const float floor=endpoint-.103f-langBonus-num*.0045f-repeat-maxContext-margin;
+            // finish[] is sorted by rising endpoint cost. All later
+            // endpoints are out of range once the bound is too high.
+            if(floor>ceiling)break;
+            for(int t=0;t<used;t++) {
+                    if(floor+gaps[t]>ceiling)continue;
+                    const int cell=c*24+sortedBands[t];
                     const int end=offsets[cell+1];
-                    if(offsets[cell]>=end)continue;
-                    const float gap=band==23?std::max(0.f,5.75f-arc):
-                        std::max({0.f,band*.25f-arc,arc-(band+1)*.25f});
-                    if(floor+.085f*gap>ceiling)continue;
                     for(int i=offsets[cell];i<end;i++) {
                         const Row& r=rows[i];
-                        if(r.arc<arc*.38f || r.arc>arc*2.35f)continue;
+                        if(r.arc<minArc || r.arc>maxArc)continue;
                         float cost=endpoint+.085f*std::abs(r.arc-arc)-r.bonus;
-                        float limit=ceiling+repeat+margin+.014f;
-                        if(cost>limit+langBonus+num*.0045f)continue;
+                        float limit=ceiling+repeat+margin+maxContext;
+                        // Most templates are eliminated geometrically. Pay
+                        // for the six corner tests only for plausible ones.
+                        if(cost>limit+reduction+margin || bound.rejects(r,limit-cost+reduction+margin))continue;
                         if(r.languages&lang)cost-=langBonus;
                         for(int m=0;m<num;m++)if(r.letters&corners[m])cost-=.0045f;
-                        if(cost>limit || bound.rejects(r,limit-cost))continue;
+                        if(cost>limit)continue;
                         cost+=distance(r,xy);
                         if(cost>limit)continue;
                         bool possible=predicted<0;
                         for(int m=0;m<predicted;m++)if(words[m]==r.identity){possible=true;break;}
                         float lower=cost-(possible?.014f:0.f)-repeat-margin;
                         if(lower>ceiling)continue;
-                        if(count==1024)return -1;
+                        if(count==1024){overflow=true;goto finished;}
                         pending[count++]={(start<<24)|r.ordinal,lower};
                         if(cost>=best[worst])continue;
                         int slot=worst;
@@ -137,10 +156,12 @@ Java_com_zinwa_p26touch_GlideDecoder_shortlist(JNIEnv* env,jclass,jobject packed
                         if(best[2]>best[worst])worst=2;
                         ceiling=std::min(ceiling,best[worst]+margin);
                     }
-                }
             }
         }
     }
+finished:
+    env->ReleasePrimitiveArrayCritical(cells,directory,JNI_ABORT);
+    if(overflow)return -1;
     int entries[1024],size=0;
     for(int i=0;i<count;i++)if(pending[i].lower<=ceiling)entries[size++]=pending[i].entry;
     std::sort(entries,entries+size);
@@ -481,9 +502,16 @@ inline void groupDot(const float16_t*& w,const float* input,const float* bias,co
             b[r]=vfmaq_f32(b[r],vcvt_high_f32_f16(v),y);
         }
     }
-    for(int r=0;r<group;r++) {
-        float s=bias[r]+vaddvq_f32(vaddq_f32(a[r],b[r]))*scale[r];
-        out[r]=relu?std::max(0.f,s):s;
+    if constexpr(group==4){
+        auto lo=vpaddq_f32(vaddq_f32(a[0],b[0]),vaddq_f32(a[1],b[1]));
+        auto hi=vpaddq_f32(vaddq_f32(a[2],b[2]),vaddq_f32(a[3],b[3]));
+        auto result=vfmaq_f32(vld1q_f32(bias),vpaddq_f32(lo,hi),vld1q_f32(scale));
+        vst1q_f32(out,relu?vmaxq_f32(result,vdupq_n_f32(0.f)):result);
+    }else{
+        for(int r=0;r<group;r++){
+            float s=bias[r]+vaddvq_f32(vaddq_f32(a[r],b[r]))*scale[r];
+            out[r]=relu?std::max(0.f,s):s;
+        }
     }
 }
 template<int width>
@@ -627,14 +655,22 @@ namespace {
 template<int width,int rows>
 const float* recurrentLinear(const float* matrix,const float* input,float* out) {
     auto bias=matrix+width*rows;
-    for(int i=0;i<rows;i++) {
-        auto a=vdupq_n_f32(0.f), b=a;
-        for(int j=0;j<width;j+=8) {
-            a=vfmaq_f32(a,vld1q_f32(input+j),vld1q_f32(matrix+j));
-            b=vfmaq_f32(b,vld1q_f32(input+j+4),vld1q_f32(matrix+j+4));
+    static_assert(rows%4==0);
+    for(int i=0;i<rows;i+=4) {
+        float32x4_t a[4]={},b[4]={};
+        for(int j=0;j<width;j+=8){
+            auto u=vld1q_f32(input+j),v=vld1q_f32(input+j+4);
+            for(int lane=0;lane<4;lane++){
+                auto w=matrix+lane*width+j;
+                a[lane]=vfmaq_f32(a[lane],u,vld1q_f32(w));
+                b[lane]=vfmaq_f32(b[lane],v,vld1q_f32(w+4));
+            }
         }
-        out[i]=bias[i]+vaddvq_f32(vaddq_f32(a,b));
-        matrix+=width;
+        // Pairwise additions preserve the former vaddvq order per row.
+        auto l=vpaddq_f32(vaddq_f32(a[0],b[0]),vaddq_f32(a[1],b[1]));
+        auto h=vpaddq_f32(vaddq_f32(a[2],b[2]),vaddq_f32(a[3],b[3]));
+        vst1q_f32(out+i,vaddq_f32(vld1q_f32(bias+i),vpaddq_f32(l,h)));
+        matrix+=4*width;
     }
     return bias+rows;
 }

@@ -1,4 +1,4 @@
-"""Offline v3.8.3 distribution checks, including all mmap address ranges."""
+"""Offline v3.8.4 distribution checks, including all mmap address ranges."""
 from pathlib import Path
 from zipfile import ZipFile, ZIP_STORED, ZIP_DEFLATED
 import hashlib, math, re, struct, runpy
@@ -318,12 +318,32 @@ def output_tables(data, forms, bias):
                 assert tag&2047 not in codes and len(codes)<3
                 codes.add(tag&2047)
 
-assert 50_000_000 <= (dist/'P26TouchSuite.apk').stat().st_size <= 60_000_000
+assert 50_000_000 <= (dist/'P26TouchSuite.apk').stat().st_size < 100_000_000
 with ZipFile(dist/'P26TouchSuite.apk') as apk:
     assert apk.testzip() is None and len(apk.namelist())==len(set(apk.namelist()))
     filenames={f'{part}_{lang}.idx' for lang in langs for part in ('context','words','rank','net','dialog','dialogue','predict','phrases','wb','skip')}
     dialogue383=runpy.run_path(str(root/'scripts/dialogue383.py'))
     for i,lang in enumerate(langs):
+        subword='subword_'+lang+'.idx'
+        filenames.add(subword)
+        table=apk.read('assets/'+subword)
+        magic,l,count=struct.unpack_from('>4sII',table)
+        assert magic==b'SW84' and l==i and 0<count<=128000
+        dirs,begin=directory(table,12,12,count)
+        pool=begin+count*15
+        offsets=set()
+        pos=pool
+        while pos<len(table):
+            offsets.add(pos-pool)
+            assert 0<table[pos]<=48
+            table[pos+1:pos+1+table[pos]].decode()
+            pos+=table[pos]+1
+        assert pos==len(table)
+        last=-1
+        for row,(key,off,q,n,wins) in enumerate(struct.iter_unpack('>QIBBB',table[begin:pool])):
+            slot=key>>52
+            assert last<=key and dirs[slot]<=row<dirs[slot+1] and off in offsets and q and n>=2
+            last=key
         name='residual_'+lang+'.idx'
         filenames.add(name)
         data=apk.read('assets/'+name)
@@ -400,6 +420,8 @@ with ZipFile(dist/'P26TouchSuite.apk') as apk:
     shortlist(apk.read('assets/shortlist.idx'))
     filenames.update({'p26-touchd','bigrams_multilang.tsv','ngrams_v36.bin','lexicon.idx'})
     assert b'UNICODE LICENSE V3' in apk.read('assets/UNICODE-LICENSE.txt')
+    filenames.add('emoji_search.dat')
+    assert struct.unpack_from('>4sI',apk.read('assets/emoji_search.dat'))==(b'EM84',1926)
     emoji = apk.read('assets/emoji.txt').decode('utf-8').splitlines()
     assert len(emoji) == 1926 and {line.split('\t')[0] for line in emoji} == set("123456789")
     forms = [form for line in emoji for form in line.split('\t')[1].split(' ')]
@@ -453,7 +475,7 @@ with ZipFile(dist/'P26TouchSuite.apk') as apk:
         assert ('Java_com_zinwa_p26touch_GlideDecoder_'+method).encode() in so
     with ZipFile(dist/'P26-TouchSuite-Magisk.zip') as mod:
         assert apk.read('assets/p26-touchd')==(dist/'p26-touchd').read_bytes()==mod.read('system/bin/p26-touchd')
-        assert b'version=v3.8.3\nversionCode=30' in mod.read('module.prop')
+        assert b'version=v3.8.4\nversionCode=31' in mod.read('module.prop')
     for line in (dist/'SHA256SUMS.txt').read_text().splitlines():
         digest,name=line.split()
         assert hashlib.sha256((dist/name).read_bytes()).hexdigest()==digest
@@ -478,7 +500,7 @@ for resource in translations:
     assert fields==reference,resource
 manifest=ET.parse(root/'android/AndroidManifest.xml').getroot()
 attr='{http://schemas.android.com/apk/res/android}'
-assert (manifest.get(attr+'versionName'),manifest.get(attr+'versionCode'))==('3.8.3','30')
+assert (manifest.get(attr+'versionName'),manifest.get(attr+'versionCode'))==('3.8.4','31')
 permissions={p.get(attr+'name') for p in manifest.findall('uses-permission')}
 assert {'android.permission.INTERNET','android.permission.REQUEST_INSTALL_PACKAGES'}<=permissions
 provider,=[p for p in manifest.findall('application/provider') if p.get(attr+'name')=='.UpdateApkProvider']

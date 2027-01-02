@@ -15,7 +15,7 @@ public final class Measure extends Instrumentation {
     private int mask, target, ranking;
     private boolean novel,quick,predictions,audit,fresh,damage,draw,replay,paths,fixed,sections;
     private int layout;
-    private boolean emoji,tools,prefixes;
+    private boolean emoji,tools,prefixes,localPaths;
 
     public void onCreate(Bundle args) {
         super.onCreate(args);
@@ -38,6 +38,7 @@ public final class Measure extends Instrumentation {
         quick = "1".equals(args.getString("quick"));
         replay="1".equals(args.getString("replay"));
         paths="1".equals(args.getString("paths"));
+        localPaths="1".equals(args.getString("localPaths"));
         fixed="1".equals(args.getString("fixed"));
         start();
     }
@@ -88,6 +89,12 @@ public final class Measure extends Instrumentation {
         int n=0, top1=0, top3=0, timed1=0, timed3=0;
         com.zinwa.p26touch.GestureTrace trace=new com.zinwa.p26touch.GestureTrace();
         long[] times=new long[entries.size()*2];
+        // Optional independent production trace test. Alternate real language
+        // contexts, disable history and include submission to the HUD bitmap.
+        String[] local=localPaths ? new String[]{"je tu nous","i you we","ben sen biz",
+                "ich du wir","yo tú nosotros","io tu noi","我 你 我们","나는 너는 우리","私 あなた 僕"}
+                [Integer.numberOfTrailingZeros(mask)].split(" "):null;
+        long[] hudTimes=localPaths?new long[times.length]:null;
         java.util.Random random=new java.util.Random(370);
         for(String entry:entries) {
             String[] parts=entry.split("\t");
@@ -107,9 +114,13 @@ public final class Measure extends Instrumentation {
                     }
                 }
                 long start=System.nanoTime();
-                java.util.List<String> guesses=decoder.decodeGlide(x,y,count,"","");
-                if(paths && !guesses.isEmpty())render(guesses,true);
-                times[n++]=System.nanoTime()-start;
+                java.util.List<String> guesses=null;
+                if(!localPaths) {
+                    guesses=decoder.decodeGlide(x,y,count,"","");
+                    if(paths && !guesses.isEmpty())render(guesses,true);
+                    times[n]=System.nanoTime()-start;
+                }
+                n++;
                 for(int i=0;i<count;i++) {
                     int px=Math.round(x[i]*3232),py=Math.round(y[i]*3232);
                     float ix=PassportLayout.toIsoX(px,3232),iy=PassportLayout.toIsoY(py,3232,906);
@@ -117,7 +128,16 @@ public final class Measure extends Instrumentation {
                     else if(i==count-1)trace.finish(ix,iy);
                     else trace.move(ix,iy,(n%3==0)?5:(n%3==1?12:21));
                 }
-                java.util.List<String> timed=decoder.decodeTrace(trace,"","",false);
+                java.util.List<String> timed;
+                if(localPaths) {
+                    String left=local[(n-1)%local.length];
+                    start=System.nanoTime();
+                    timed=decoder.decodeTrace(trace,"",left,false);
+                    times[n-1]=System.nanoTime()-start;
+                    if(!timed.isEmpty())render(timed,true);
+                    hudTimes[n-1]=System.nanoTime()-start;
+                    guesses=timed;
+                } else timed=decoder.decodeTrace(trace,"","",false);
                 for(int i=0;i<timed.size();i++) if(target.equalsIgnoreCase(timed.get(i))) {
                     if(i==0)timed1++;
                     timed3++;
@@ -134,6 +154,12 @@ public final class Measure extends Instrumentation {
             }
         }
         Arrays.sort(times);
+        if(localPaths) {
+            Arrays.sort(hudTimes);
+            return String.format(Locale.ROOT," n=%d top1=%d top3=%d path50=%.3f path95=%.3f hud50=%.3f hud95=%.3f",
+                    n,top1,top3,times[n/2-1]/1e6,times[n*95/100-1]/1e6,
+                    hudTimes[n/2-1]/1e6,hudTimes[n*95/100-1]/1e6);
+        }
         return (sweep ? " SAMPLE" : " WORDS")+" n="+n+" top1="+top1+" top3="+top3
                 +" timed1="+timed1+" timed3="+timed3
                 +String.format(Locale.ROOT," path50=%.3f path95=%.3f",times[n/2-1]/1e6,times[n*95/100-1]/1e6);
@@ -289,6 +315,11 @@ public final class Measure extends Instrumentation {
             long load = SystemClock.elapsedRealtime()-start;
             if(audit) {
                 result.putString("stream",com.zinwa.p26touch.PredictionTrials.audit(c,d));
+                finish(Activity.RESULT_OK,result);
+                return;
+            }
+            if(localPaths) {
+                result.putString("stream","LOCAL"+wordTrials(d,true)+"\n");
                 finish(Activity.RESULT_OK,result);
                 return;
             }

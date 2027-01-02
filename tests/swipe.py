@@ -16,12 +16,18 @@ with tempfile.TemporaryDirectory() as tmp:
     start = src.index("    public List<String> decodeGlide(float[] traceX, float[] traceY, int count,")
     end = src.index("    private void scoreGlideEntry", start)
     reference = src[start:end].replace("decodeGlide(", "decodeGlideLinear(")
+    # Share only result insertion and post-processing. The reference must
+    # never read a shortlist or a score from the previous production pass.
+    reference=reference[:reference.index("    private List<String> finishSwipe")]
+    memo="useNative && work.allowHistory?geometry.read("
+    assert reference.count(memo)==1
+    reference=reference.replace(memo,"false?geometry.read(")
     select = "snap.glide.select(first, ends, swipeArc, bits);"
     if reference.count(select) != 1:
         raise RuntimeError("Update the exhaustive reference decoder")
     reference = reference.replace(select, "for(int n=0;n<bucket.size();n++) bits[n>>>6]|=1L<<(n&63);")
     # Score the full path in the reference implementation, with no partial-distance pruning.
-    scoring = src[end:src.index("    private static int nearestKey",end)]
+    scoring = src[end:src.index("    private static float publicCost",end)]
     # Keep resampling independent of both the production bound and the
     # public-template cache. Moving shape generation below the bound
     # must not drop it when we remove pruning from the reference code.

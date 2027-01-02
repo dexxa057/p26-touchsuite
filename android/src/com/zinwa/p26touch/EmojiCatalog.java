@@ -20,6 +20,7 @@ final class EmojiCatalog {
     static final String[] COMMON = ("😂 ❤️ 👍 😊 😍 🙏 🔥 😘 🤣 😅 " +
             "😎 🥰 👋 😭 🤔 😁 🎉 😜 👏 🥹 " +
             "😉 💪 😢 💯 🤗 😋 😇 👀 👌 ✅").split(" ");
+    final List<String[]> byId = new ArrayList<>();
     private final List<List<String[]>> groups = new ArrayList<>();
     private final Map<String,String[]> families = new HashMap<>();
     private final List<List<String[]>> pages = new ArrayList<>();
@@ -33,8 +34,9 @@ final class EmojiCatalog {
                 String[] forms = line.substring(2).split(" ");
                 int kept = 0;
                 for (String form : forms) if (supported.test(form)) forms[kept++] = form;
-                if (kept == 0) continue;
+                if (kept == 0) { byId.add(null); continue; }
                 if (kept != forms.length) forms = Arrays.copyOf(forms, kept);
+                byId.add(forms);
                 groups.get(group).add(forms);
                 for (String form : forms) families.put(form, forms);
             }

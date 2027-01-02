@@ -675,8 +675,10 @@ final class WindowModel {
         else if(lang==1 || lang==2 || lang==4)blend=.50;
         else blend=Math.min(.74,.32+.035*Math.min(7,support)+.27*w.scores[0]/sum);
         boolean full=!partial && bridge!=null && features!=null;
-        w.bridgeActive=full && bridge.prepare(w.bridge,s,memory,w.tokens,count,last);
-        final int limit=full && w.bridge.recovery.extend ? ResidualModel.LIMIT :
+        // The free third slot is less reliable for the Spanish hybrid ranker.
+        if(full)w.bridge.proposals.expand=lang==1 || (lang==4 && !w.tracking);
+        w.bridgeActive=full && bridge.prepare(w.bridge,s,memory,w.tokens,count,last,penultimate);
+        final int limit=full && (w.bridge.recovery.extend || w.bridge.proposals.uncertain) ? ResidualModel.LIMIT :
                 w.bridgeActive ? ContextBridge.LIMIT : 12;
         double factor=(1-blend+blend*scale)/sum;
         int size=0;

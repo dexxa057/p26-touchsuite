@@ -399,6 +399,60 @@ final class ContactTrials {
         run.log("TOOLS_OK "+checked);
     }
 
+    private void search(String text) {
+        tap(width*.40f,191,55);
+        SystemClock.sleep(120);
+        type(text);
+    }
+
+    void searchTrials() {
+        reset("xa");
+        lettersHeight=imeHeight;
+        checkRibbonHeight();
+        tap(width-74*dp,24,55);
+        emojiHeight(true);
+        search("sun");
+        SystemClock.sleep(850);
+        sample("emoji-query");
+        check("query-is-local","Xa");
+        type("~");
+        check("sun-enter","Xa☀️");
+        search("soleix<l");
+        check("correct-query","Xa☀️");
+        tap(width*.05f,61,55);
+        check("soleil-touch","Xa☀️☀️");
+        search("<");
+        tap(width*.90f,191,55);
+        check("empty-backspace","Xa☀️☀️");
+        type("xxqqqqx~");
+        check("empty-enter","Xa☀️☀️");
+        tap(width*.95f,20,55);
+        search("gunes~");
+        check("gunes","Xa☀️☀️☀️");
+        search("a");
+        emojiSwipe(.75f,.25f,false,null);
+        emojiSwipe(.25f,.75f,false,null);
+        check("page-without-commit","Xa☀️☀️☀️");
+        tap(width*.95f,20,55);
+        search("waving hand");
+        tap(width*.05f,61,480);
+        check("search-hold","Xa☀️☀️☀️");
+        tap(width*.35f,61,55);
+        check("search-tone","Xa☀️☀️☀️👋🏽");
+        search("mdr~");
+        check("alias","Xa☀️☀️☀️👋🏽😂");
+        search("sun");
+        run.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+        emojiHeight(true);
+        check("cancel-query","Xa☀️☀️☀️👋🏽😂");
+        search("soleil");
+        reset("");
+        emojiHeight(false);
+        type("abc");
+        check("forget-after-restart","Abc");
+        run.log("SEARCH_OK "+checked);
+    }
+
     void emojiTrials() {
         reset("xa");
         lettersHeight=imeHeight;

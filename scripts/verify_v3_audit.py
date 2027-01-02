@@ -591,7 +591,7 @@ def prepare_java(work: Path):
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/ContextDecision.java", work / "ContextDecision.java")
     shutil.copy2(ROOT / "android/src/com/zinwa/p26touch/GlideDecoder.java", work / "GlideDecoder.java")
 
-    for extra in ("Polyglot","ReadingIndex","CompactWords","Dialogue","DialogueMemory","ResidualModel","RibbonSession","ContextBridge","TypingExtras","GestureTrace","MotorProfile","NextRanker","WindowModel","ShortlistRanker","FinalRanker","SequenceModel","ModelData"):
+    for extra in ("Polyglot","ReadingIndex","CompactWords","Dialogue","DialogueMemory","SubwordModel","ResidualModel","RibbonSession","ContextBridge","TypingExtras","GestureTrace","MotorProfile","NextRanker","WindowModel","ShortlistRanker","FinalRanker","SequenceModel","ModelData"):
         shutil.copy2(ROOT / ("android/src/com/zinwa/p26touch/"+extra+".java"), work / (extra+".java"))
     data = work / "ModelData.java"
     src = data.read_text().replace("import android.content.res.AssetFileDescriptor;", "")
@@ -686,6 +686,10 @@ public class KeyEvent {
     }
     public static KeyEvent changeAction(KeyEvent e, int action) { return e; }
     public int getScanCode() { return scan; }
+    public static final int KEYCODE_FORWARD_DEL=112,KEYCODE_NUMPAD_ENTER=160,KEYCODE_TAB=61;
+    public static int getMaxKeyCode(){ return 350; }
+    public boolean isPrintingKey(){ return false; }
+    public int getUnicodeChar(){ return 0; }
     public int getKeyCode() { return 0; }
     public int getRepeatCount() { return repeat; }
     public boolean isShiftPressed() { return false; }
@@ -913,6 +917,8 @@ class HudCandidateView {{
     static final int SHIFT_OFF = 0, SHIFT_ONCE = 1, SHIFT_CAPS = 2;
     boolean symbols, emoji, emojiAllowed, rememberEmoji;
     boolean isEmojiMode() {{ return emoji; }}
+    boolean isEmojiSearch() {{ return false; }}
+    void emojiSearchKey(int k,char letter,boolean repeat) {{}}
     void setEmojiPolicy(boolean allowed,boolean remember) {{ emojiAllowed=allowed; rememberEmoji=remember; if(!allowed)closeEmoji(); }}
     void closeEmoji() {{ emoji=false; }}
     int symbolPage;
@@ -1770,7 +1776,7 @@ public class TestV3 {{
         [JAVAC, "--release", "11", "-encoding", "UTF-8", "-cp", ANDROID_JAR, "-d", "out",
          "Context.java", "SystemClock.java", "EditorInfo.java", "ExtractedText.java", "ExtractedTextRequest.java",
          "KeyEvent.java", "PassportLayout.java", "SymbolPalette.java", "CjkEngine.java", "ContextualLanguageModel.java",
-         "GlideDecoder.java", "Polyglot.java", "ReadingIndex.java", "CompactWords.java", "Dialogue.java", "DialogueMemory.java", "ResidualModel.java", "RibbonSession.java", "ContextBridge.java", "TypingExtras.java", "GestureTrace.java", "MotorProfile.java", "NextRanker.java", "WindowModel.java", "ShortlistRanker.java", "FinalRanker.java", "SequenceModel.java", "ModelData.java", "ContextDecision.java", "TestV3.java", "Perf.java"],
+         "GlideDecoder.java", "Polyglot.java", "ReadingIndex.java", "CompactWords.java", "Dialogue.java", "DialogueMemory.java", "SubwordModel.java", "ResidualModel.java", "RibbonSession.java", "ContextBridge.java", "TypingExtras.java", "GestureTrace.java", "MotorProfile.java", "NextRanker.java", "WindowModel.java", "ShortlistRanker.java", "FinalRanker.java", "SequenceModel.java", "ModelData.java", "ContextDecision.java", "TestV3.java", "Perf.java"],
         cwd=work,
     )
 

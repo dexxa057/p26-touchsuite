@@ -27,6 +27,12 @@ public class SwipeCheck {
             List<String> slow = decoder.decodeGlideLinear(x,y,n,"",prev);
             if (!fast.equals(slow)) throw new AssertionError(i+" "+fast+" vs "+slow);
             if (!fast.isEmpty()) matched++;
+            if(i%10==0) {
+                String after=i%20==0?"you":"le";
+                List<String> again=decoder.decodeGlide(x,y,n,"",after);
+                List<String> expected=decoder.decodeGlideLinear(x,y,n,"",after);
+                if(!again.equals(expected)) throw new AssertionError("Reused geometry "+i+" "+again+" vs "+expected);
+            }
         }
         if(Boolean.getBoolean("requireNative")) {
             int calls=GlideDecoder.class.getDeclaredField("nativeCount").getInt(null);
