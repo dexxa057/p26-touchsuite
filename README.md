@@ -4,6 +4,18 @@
 
 > 📥 **Download / Téléchargement :** Grab **`P26TouchSuite.apk`** (and optional **`P26-TouchSuite-Magisk.zip`** for root auto-boot) from the [**Latest GitHub Release**](https://github.com/dexxa057/p26-touchsuite/releases/latest).
 
+### [v3.8.3](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.8.3) · Suggestions plus stables / Steadier suggestions
+
+**Français** — Le ruban garde trois suggestions. Les choix latéraux bougent moins quand vous continuez à taper. Le clavier peut proposer une suite de trois mots après plusieurs choix identiques. Les neuf langues se chargent en 355 ms à froid sur le P26 testé, contre 371 ms pour la 3.8.2.
+
+**Léger ralentissement du Swipe (+1,84 %).** Lors du même essai, la médiane des P95 du temps de calcul passe de 0,19577 à 0,19938 ms. Les deux versions sont plus lentes que les 0,14762 ms relevées lors de la publication de la 3.8.2. Aucune des 252 comparaisons de précision ne montre de baisse au premier rang ou dans le trio. Les gains en prédiction restent modestes.
+
+**English** — The ribbon keeps three suggestions. The two side suggestions move less as you type. Repeated choices can trigger three-word suggestions. On the test P26, all nine languages loaded in 355 ms from a cold start, down from 371 ms with 3.8.2.
+
+**Slight Swipe slowdown (+1.84%).** In the same session, median P95 processing time rose from 0.19577 to 0.19938 ms. Both builds ran slower than the 0.14762 ms recorded when 3.8.2 shipped. First-choice and top-three accuracy held or improved across all 252 comparisons. Prediction gains remain small.
+
+[Rapport de validation / Test report](tests/validation-v383.md) · [Résultats par langue / Per-language results](tests/validation-v383.csv) · [Temps de calcul / Timings](tests/validation-v383-times.csv)
+
 ### [v3.8.2](https://github.com/dexxa057/p26-touchsuite/releases/tag/v3.8.2) · Prédiction après Swipe / Next-word suggestions after Swipe
 
 **Français** — Le ruban garde trois suggestions. Après un Swipe reconnu avec confiance, il propose la suite de la phrase. Maintenez la suggestion centrale pour retrouver les autres lectures du geste. Le clavier s’adapte plus vite à une suite de mots que vous choisissez plusieurs fois. Ce bonus temporaire reste en mémoire. Les nouvelles tables de contexte fonctionnent hors ligne dans les neuf langues.

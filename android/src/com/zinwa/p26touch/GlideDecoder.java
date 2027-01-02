@@ -721,18 +721,32 @@ public final class GlideDecoder {
         int key=nearestKey(x[0],y[0],snap.keyCx,snap.keyCy);
         boolean right=x[n-1]>=x[0];
         float dx=motor.offset(layout,key,x[0],right,0), dy=motor.offset(layout,key,x[0],right,1);
-        if (dx==0 && dy==0) return decodeGlide(x,y,n,p2,p1);
-        float[] xx=Arrays.copyOf(x,n), yy=Arrays.copyOf(y,n);
-        for (int i=0;i<n;i++) { xx[i]+=dx; yy[i]+=dy; }
+        int end=nearestKey(x[n-1],y[n-1],snap.keyCx,snap.keyCy);
+        float ex=motor.endOffset(layout,end,right,0,dx),ey=motor.endOffset(layout,end,right,1,dy);
+        if(dx==0 && dy==0 && ex==0 && ey==0)return decodeGlide(x,y,n,p2,p1);
+        float[] xx=new float[n],yy=new float[n];
+        for(int i=0;i<n;i++){
+            float fraction=i/(float)(n-1);
+            xx[i]=x[i]+dx+(ex-dx)*fraction;
+            yy[i]=y[i]+dy+(ey-dy)*fraction;
+        }
         return decodeGlide(xx,yy,n,p2,p1);
     }
 
     void confirmTrace(Context ctx,String word,float x,float y,boolean right) {
+        confirmTrace(ctx,word,x,y,right,Float.NaN,Float.NaN);
+    }
+
+    void confirmTrace(Context ctx,String word,float x,float y,boolean right,float ex,float ey) {
         DictSnapshot snap=snapshot;
         WordEntry entry=snap.byLower.get(word.toLowerCase(Locale.ROOT));
         if(entry==null || entry.collapsed.isEmpty()) return;
         int idx=entry.collapsed.charAt(0)-'a';
-        if(motor.trace(snap.layoutId,idx,x,right,snap.keyCx[idx]-x,snap.keyCy[idx]-y)) saveMotor(ctx);
+        if(motor.trace(snap.layoutId,idx,x,right,snap.keyCx[idx]-x,snap.keyCy[idx]-y)){
+            int end=entry.collapsed.charAt(entry.collapsed.length()-1)-'a';
+            motor.acceptEnd(snap.layoutId,end,right,snap.keyCx[end]-ex,snap.keyCy[end]-ey);
+            saveMotor(ctx);
+        }
     }
 
     private static GlideDecoder instance;
@@ -2703,6 +2717,62 @@ public final class GlideDecoder {
             Arrays.sort(sorted,0,n);
             return n;
         }
+        // A complete set of deliberate stops is an independent spelling.
+        // Only accept it if the full, unsmoothed trace visits the keys in
+        // order. Never increase confidence for automatic insertion.
+        private final char[] spelling=new char[48];
+        private int recognized;
+        WordEntry spelling(DictSnapshot snap,int lang,float[] xs,float[] ys,int count){
+            int n=recognized;
+            if(n<3 || n>=stops.length || words[0]==null || sorted[0]<10)return null;
+            int k=0;
+            for(int i=0;i<n;i++){
+                spelling[k++]=stops[i];
+                if(waits[i]>=Math.max(28,sorted[n/2]*2.2f))spelling[k++]=stops[i];
+            }
+            String best=finalists[0].ascii;
+            if(best.length()==k){
+                int j=0;
+                while(j<k && best.charAt(j)==spelling[j])j++;
+                if(j==k)return null;
+            }
+            // Do not infer missing letters from a partially observed pause list.
+            if(n<finalists[0].collapsed.length() && follows(finalists[0].collapsed,snap,xs,ys,count))return null;
+            String keys=new String(spelling,0,k);
+            // If that spelling is already represented, let refinePath
+            // resolve ambiguity (including homophones and script readings).
+            for(int i=1;i<3 && words[i]!=null;i++)
+                if(keys.equals(finalists[i].ascii))return null;
+            WordEntry e=snap.bestByAscii.get(keys);
+            if(e==null || !e.swipe || e.isPersonal || (e.langMask&(1<<lang))==0 ||
+                    !e.ascii.equals(keys) || !follows(e.collapsed,snap,xs,ys,count))return null;
+            return e;
+        }
+        void promote(WordEntry entry,String display,boolean coveredLeader){
+            int slot=2;
+            for(int i=0;i<3;i++)if(display.equals(words[i]))slot=i;
+            if(slot!=2 || display.equals(words[2]))return;
+            // Preserve a plausible winner. Identical paths with different
+            // surfaces are common for readings and accented words.
+            if(coveredLeader || finalists[0].collapsed.equals(entry.collapsed)){
+                words[slot]=display;
+                finalists[slot]=entry;
+                originalCost[slot]=scores[slot]=Math.max(.115f,scores[slot]);
+                return;
+            }
+            if(words[slot]==null)slot=1;
+            float cost=scores[0];
+            float certainty=geometryMargin;
+            float original=originalCost[0];
+            if(words[slot]!=null)original=Math.max(original,originalCost[slot]);
+            for(int j=slot;j>0;j--)swap(j,j-1);
+            words[0]=display;
+            finalists[0]=entry;
+            scores[0]=cost-.008f;
+            originalCost[0]=original;
+            geometryMargin=Math.min(certainty,.008f);
+            guardWinner(0);
+        }
         private float stopBonus(WordEntry entry,int n) {
             if(n==0 || entry.collapsed.length()!=n)return 0;
             for(int i=0;i<n;i++)if(entry.collapsed.charAt(i)!=stops[i])return 0;
@@ -2750,8 +2820,10 @@ public final class GlideDecoder {
             System.arraycopy(scores,0,originalCost,0,3);
             geometryBest=scores[0];
             geometryMargin=scores[1]-scores[0];
-            if(words[1]==null || geometryMargin>.065f || count<3)return;
-            int points=landmarks(snap,xs,ys,count);
+            recognized=0;
+            if(words[1]==null || count<3)return;
+            int points=recognized=landmarks(snap,xs,ys,count);
+            if(geometryMargin>.065f)return;
             String leader=finalists[0].collapsed;
             boolean fits=follows(leader,snap,xs,ys,count);
             // Partial pauses alone cannot displace a fully explained trace.
@@ -3042,6 +3114,9 @@ public final class GlideDecoder {
         List<String> out = new ArrayList<>(3);
         if (glideGeneration.get() != gen) return Collections.emptyList();
         work.refinePath(snap,traceX,traceY,count);
+        WordEntry inferred=work.spelling(snap,ctxLangIdx,traceX,traceY,count);
+        if(inferred!=null)work.promote(inferred,formatEntryForLang(snap,inferred,ctxLangIdx),
+                work.follows(work.finalists[0].collapsed,snap,traceX,traceY,count));
         for (String bw : bestWords) {
             if (bw != null) out.add(bw);
         }
@@ -3380,6 +3455,16 @@ public final class GlideDecoder {
             }
         }
 
+        if(!picks.isEmpty() && picks.size()<3 && !atSentenceStart && ascii.length()>=2 &&
+                ctxLangIdx<6 && activeScriptMode==CjkEngine.SCRIPT_LATIN){
+            ContextualLanguageModel lm=snap.languageModels[ctxLangIdx];
+            WindowModel window=lm==null || lm.supplement==null?null:lm.supplement.window;
+            if(window!=null && window.bridge!=null){
+                String extra=window.bridge.completion(history.isEmpty()?prev1:history,ascii);
+                if(extra!=null && (!personal || refusalPenalty(refusalKey(prev1,rawPrefix,extra))==0))
+                    picks.add(applyTypedCase(rawPrefix,formatDisplayForLang(snap,extra,ctxLangIdx,personal)));
+            }
+        }
         List<String> list = new ArrayList<>(picks);
         while (list.size() < 3) {
             list.add(list.isEmpty() ? rawPrefix : "");

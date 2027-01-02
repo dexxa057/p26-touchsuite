@@ -421,6 +421,53 @@ const uint8_t* expand(const uint8_t* src,int n,float16_t*& out) {
     }
     return src+(8+width)*n;
 }
+// Two lanes of exp(x) for the normalized LM head, x <= 0. Reduce to
+// [-ln(2)/2,ln(2)/2] and evaluate degree 13 as two independent chains.
+// Fall back for subnormals and near a float midpoint. This keeps the old
+// float rounding, and the sum below still runs in dictionary order.
+inline float32x2_t exponentPair(float64x2_t x) {
+    auto power=vrndnq_f64(vmulq_n_f64(x,1.4426950408889634));
+    auto r=vfmsq_n_f64(x,power,.6931471803691238);
+    r=vfmsq_n_f64(r,power,1.9082149292705877e-10);
+    auto rr=vmulq_f64(r,r);
+    auto even=vdupq_n_f64(1./479001600.),odd=vdupq_n_f64(1./6227020800.);
+    even=vfmaq_f64(vdupq_n_f64(1./3628800.),rr,even);
+    odd=vfmaq_f64(vdupq_n_f64(1./39916800.),rr,odd);
+    even=vfmaq_f64(vdupq_n_f64(1./40320.),rr,even);
+    odd=vfmaq_f64(vdupq_n_f64(1./362880.),rr,odd);
+    even=vfmaq_f64(vdupq_n_f64(1./720.),rr,even);
+    odd=vfmaq_f64(vdupq_n_f64(1./5040.),rr,odd);
+    even=vfmaq_f64(vdupq_n_f64(1./24.),rr,even);
+    odd=vfmaq_f64(vdupq_n_f64(1./120.),rr,odd);
+    even=vfmaq_f64(vdupq_n_f64(.5),rr,even);
+    odd=vfmaq_f64(vdupq_n_f64(1./6.),rr,odd);
+    even=vfmaq_f64(vdupq_n_f64(1.),rr,even);
+    odd=vfmaq_f64(vdupq_n_f64(1.),rr,odd);
+    auto scale=vshlq_n_s64(vaddq_s64(vcvtq_s64_f64(power),vdupq_n_s64(1023)),52);
+    auto value=vmulq_f64(vfmaq_f64(even,r,odd),vreinterpretq_f64_s64(scale));
+    auto tail=vandq_u64(vreinterpretq_u64_f64(value),vdupq_n_u64((1u<<29)-1));
+    auto near=vcleq_u64(vsubq_u64(tail,vdupq_n_u64((1u<<28)-256)),vdupq_n_u64(512));
+    auto slow=vorrq_u64(near,vcltq_f64(x,vdupq_n_f64(-85.)));
+    if(__builtin_expect(vmaxvq_u32(vreinterpretq_u32_u64(slow))!=0,0)){
+        value[0]=std::exp(x[0]);
+        value[1]=std::exp(x[1]);
+    }
+    return vcvt_f32_f64(value);
+}
+static double normalizeHead(float* scores,int n,double peak) {
+    int i=0;
+    auto maximum=vdupq_n_f64(peak);
+    for(;i+4<=n;i+=4){
+        auto v=vld1q_f32(scores+i);
+        auto a=vmulq_n_f64(vsubq_f64(vcvt_f64_f32(vget_low_f32(v)),maximum),.92);
+        auto b=vmulq_n_f64(vsubq_f64(vcvt_high_f64_f32(v),maximum),.92);
+        vst1q_f32(scores+i,vcombine_f32(exponentPair(a),exponentPair(b)));
+    }
+    for(;i<n;i++)scores[i]=float(std::exp((scores[i]-peak)*.92));
+    double sum=0;
+    for(int k=0;k<n;k++)sum+=scores[k];
+    return sum;
+}
 template<int width,int group>
 inline void groupDot(const float16_t*& w,const float* input,const float* bias,const float* scale,
                      float* out,bool relu) {
@@ -496,10 +543,7 @@ Java_com_zinwa_p26touch_WindowModel_logits(JNIEnv* env,jclass,jobject model,jint
     // double-precision addition. Keep the 2,048 raw logits in L1.
     double peak=scores[0],sum=0;
     for(int i=1;i<n;i++)peak=std::max(peak,double(scores[i]));
-    for(int i=0;i<n;i++){
-        scores[i]=float(std::exp((scores[i]-peak)*.92));
-        sum+=scores[i];
-    }
+    sum=normalizeHead(scores,n,peak);
     env->SetFloatArrayRegion(result,0,n,scores);
     return sum;
 }
@@ -733,12 +777,12 @@ Java_com_zinwa_p26touch_WindowModel_selectBest(JNIEnv* env,jclass,jdoubleArray o
     // Match Java's two rounded multiplies followed by a double addition.
     #pragma clang fp contract(off)
     constexpr int maxCount=2048+61;
-    if((limit!=12 && limit!=32) || n<3 || n>maxCount || env->GetArrayLength(observed)<n ||
+    if((limit!=12 && limit!=32 && limit!=64) || n<3 || n>maxCount || env->GetArrayLength(observed)<n ||
        env->GetArrayLength(scores)<n || env->GetArrayLength(combined)<n ||
        env->GetArrayLength(indices)<limit)return 0;
     double x[maxCount];
     float logits[maxCount];
-    jint best[32];
+    jint best[64];
     env->GetDoubleArrayRegion(observed,0,n,x);
     env->GetFloatArrayRegion(scores,0,n,logits);
     for(int i=2;i<n;i++)x[i]=x[i]*blend+logits[i]*factor;

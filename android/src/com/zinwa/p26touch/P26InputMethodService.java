@@ -138,7 +138,7 @@ public final class P26InputMethodService extends InputMethodService
     private int keyInterval;
     private boolean confirmableTrace,traceRight;
     private int liveCount;
-    private float traceStartX, traceStartY;
+    private float traceStartX, traceStartY, traceEndX, traceEndY;
     private int enterAction;
     private boolean enterInsertsLine;
     private boolean predictionsAllowed = false;
@@ -521,9 +521,14 @@ public final class P26InputMethodService extends InputMethodService
         glideAllowed = transformsAllowed;
     }
 
+    private final RibbonSession ribbon=new RibbonSession();
+
     @Override
     public void onStartInput(EditorInfo attribute, boolean restarting) {
         super.onStartInput(attribute, restarting);
+        ribbon.clear();
+        WindowModel.forgetFrame();
+        if(decoder!=null)decoder.motor.forgetEnds();
         tools.close();
         cursorPace.reset();
         if (hudView != null) hudView.resetContact();
@@ -620,6 +625,9 @@ public final class P26InputMethodService extends InputMethodService
 
     @Override
     public void onFinishInput() {
+        ribbon.clear();
+        WindowModel.forgetFrame();
+        if(decoder!=null)decoder.motor.forgetEnds();
         heldLetterId = -1;
         if (hudView != null) hudView.resetContact();
         cancelFlick();
@@ -662,6 +670,7 @@ public final class P26InputMethodService extends InputMethodService
         boolean hasRange = (newSelStart != newSelEnd);
         boolean unexpectedMove = (expectedSelEnd >= 0 && newSelStart != expectedSelEnd);
         if (hasRange || unexpectedMove || newSelStart == 0) {
+            ribbon.resetDisplay();
             heldLetterId = -1;
             if(glideCount>0)onGlideCancel();
             cancelFlick();
@@ -720,7 +729,10 @@ public final class P26InputMethodService extends InputMethodService
     /** Centralized gate for all personal vocabulary & N-gram recording (RAM and disk). */
     private void recordLearningIfAllowed(SentenceCtx ctx, String word) {
         if (!learningAllowed || isSensitiveField || word == null || word.isEmpty()) return;
-        if (!Prefs.getLearnWords(this)) return;
+        if (!mayLearn()) {ribbon.clear();return;}
+        if (ctx!=null && !ctx.atSentenceStart && Prefs.getAdaptive(this))
+            ribbon.commit(ctx.prev1,word);
+        else ribbon.resetDisplay();
         if (word.indexOf(' ') > 0) {
             String[] parts = word.trim().split("\\s+");
             String p2 = (ctx != null && !ctx.atSentenceStart) ? ctx.prev2 : "";
@@ -817,7 +829,7 @@ public final class P26InputMethodService extends InputMethodService
                 decoder.updateRefusal(this,GlideDecoder.refusalKey(swipeSentence.prev1,"~swipe",word),false);
             }
             recordLearningIfAllowed(swipeSentence,word);
-            if(confirmableTrace && adaptive())decoder.confirmTrace(this,word,traceStartX,traceStartY,traceRight);
+            if(confirmableTrace && adaptive())decoder.confirmTrace(this,word,traceStartX,traceStartY,traceRight,traceEndX,traceEndY);
         }
         if(accepted && swipeChoice!=null)forgetUndo();
         forgetSwipe();
@@ -1872,6 +1884,8 @@ public final class P26InputMethodService extends InputMethodService
             traceRight=gestureTrace.x[gestureTrace.count-1]>=gestureTrace.x[0];
             traceStartX=gestureTrace.x[0];
             traceStartY=gestureTrace.y[0];
+            traceEndX=gestureTrace.x[gestureTrace.count-1];
+            traceEndY=gestureTrace.y[gestureTrace.count-1];
         }
         hapticTick(10);
     }
@@ -2547,6 +2561,8 @@ public final class P26InputMethodService extends InputMethodService
             return;
         }
         SentenceCtx ctx = readSentenceContext();
+        boolean session=adaptive();
+        if(!session)ribbon.clear();
         hudView.hint(emojiAllowed && shortcutsAllowed && Prefs.emojiHints(this)
                 ?TypingExtras.emoji(currentWord.length()>0?currentWord.toString():ctx.prev1):null);
         if (currentWord.length() > 0) {
@@ -2575,12 +2591,12 @@ public final class P26InputMethodService extends InputMethodService
                     merged.add(center);
                     merged.add(right);
                     hudView.setAutoCorrectArmed(preview.automatic);
-                    hudView.setCandidates(merged);
+                    hudView.setCandidates(session?ribbon.stable(ctx.prev1,typed,merged):merged);
                     return;
                 }
             }
             hudView.setAutoCorrectArmed(false);
-            hudView.setCandidates(preds);
+            hudView.setCandidates(session?ribbon.stable(ctx.prev1,typed,preds):preds);
         } else {
             hudView.setAutoCorrectArmed(false);
             List<String> next = decoder.predictNextWords(ctx.prev2,ctx.prev1,ctx.atSentenceStart,
@@ -2597,7 +2613,20 @@ public final class P26InputMethodService extends InputMethodService
                 hudEdit = candidate(d.left, d.raw, d.alternative, d.anchor, d, false, false);
                 hudView.setCandidates(java.util.Arrays.asList(next.isEmpty() ? "" : next.get(0),
                         d.alternative, next.size() < 2 ? "" : next.get(1)));
-            } else hudView.setCandidates(next);
+            } else {
+                if(session && !ctx.atSentenceStart) {
+                    boolean phrases=Prefs.getPhrases(this) && ctx.prev1.codePoints().noneMatch(c->
+                            Character.UnicodeScript.of(c)==Character.UnicodeScript.HAN ||
+                            Character.UnicodeScript.of(c)==Character.UnicodeScript.HIRAGANA ||
+                            Character.UnicodeScript.of(c)==Character.UnicodeScript.KATAKANA);
+                    List<String> personalized=ribbon.next(ctx.prev1,next,phrases);
+                    if(!(personalized instanceof NextRanker.Picks) ||
+                            decoder.refusalPenalty(GlideDecoder.refusalKey(ctx.prev1,"",
+                                    personalized.get(((NextRanker.Picks)personalized).slot)))==0)
+                        next=personalized;
+                } else ribbon.resetDisplay();
+                hudView.setCandidates(next);
+            }
         }
     }
 

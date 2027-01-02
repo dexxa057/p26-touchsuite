@@ -84,7 +84,28 @@ final class MotorProfile {
             r=zones[layout][2*key+direction];
         return r[2]<4 ? offset(layout,axis) : Math.max(-.024f,Math.min(.024f,r[axis]/20000f));
     }
+    // Endpoint error can point in the opposite direction to the initial
+    // contact error. Keep aggregates per key and direction for one editor.
+    private final int[][][] ends=new int[3][52][3];
+    synchronized void acceptEnd(int layout,int key,boolean right,float dx,float dy){
+        if(layout<0 || layout>=3 || key<0 || key>=26 ||
+                !(Math.abs(dx)<.08f && Math.abs(dy)<.08f))return;
+        int[] row=ends[layout][2*key+(right?1:0)];
+        int n=Math.min(15,row[2]);
+        row[0]=(row[0]*n+Math.round(dx*10000))/(n+1);
+        row[1]=(row[1]*n+Math.round(dy*10000))/(n+1);
+        row[2]=n+1;
+    }
+    synchronized float endOffset(int layout,int key,boolean right,int axis,float fallback){
+        if(layout<0 || layout>=3 || key<0 || key>=26)return fallback;
+        int[] row=ends[layout][2*key+(right?1:0)];
+        return row[2]<4?fallback:Math.max(-.024f,Math.min(.024f,row[axis]/20000f));
+    }
+    synchronized void forgetEnds(){
+        for(int[][] layout:ends)for(int[] row:layout)java.util.Arrays.fill(row,0);
+    }
     synchronized void clear() {
+        forgetEnds();
         java.util.Arrays.fill(changes,0);
         for(int[][] layout:zones) for(int[] zone:layout) java.util.Arrays.fill(zone,0);
         for(int[] row:counts) java.util.Arrays.fill(row,0);

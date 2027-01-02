@@ -58,9 +58,19 @@ final class WindowModel {
             return expanded;
         }
     }
+    // A word boundary and the first prefix often ask the same neural
+    // question. Cache just the last public-vocabulary input on this thread.
+    // The scores below outputs are read-only after evaluate. All adaptive
+    // votes, contexts and ranks are still recomputed on every call.
+    private final Object frameId=new Object();
+    static void forgetFrame(){work.remove();}
     static final class State {
+        Object owner;
+        final int[] previousIds=new int[INPUTS];
+        double sum;
+
         double[][] sources;
-        boolean tracking;
+        boolean tracking,bridgeActive;
         final String[] original=new String[12];
         final float[][] enhanced=new float[12][FinalRanker.WIDTH];
         String last,previous,context;
@@ -70,7 +80,7 @@ final class WindowModel {
         final double[] observed=new double[MAX+EXTRA];
         final ContextBridge.State bridge=new ContextBridge.State();
         int count;
-        final int[] best=new int[ContextBridge.LIMIT], rows=new int[6];
+        final int[] best=new int[ResidualModel.LIMIT], rows=new int[6];
         final int[] wordIds=new int[12];
         final int[] meta=new int[6], starts=new int[6], ends=new int[6];
         final double[] combined=new double[MAX+EXTRA];
@@ -520,8 +530,17 @@ final class WindowModel {
 
     // Decode the tail only after reranking has left a credible vote
     // outside the first three. Its original position is still in best[].
+    int position(State w,String candidate) {
+        int wanted=id(hash(candidate));
+        for(int i=12;i<w.count;i++) {
+            int k=w.best[i];
+            if(k<outputs ? k==wanted : candidate.equals(word(w.extra[k-outputs])))return i;
+        }
+        return ResidualModel.LIMIT;
+    }
+
     void expand(State w) {
-        for(int j=12;j<w.count;j++) {
+        for(int j=12;j<Math.min(ContextBridge.LIMIT,w.count);j++) {
             int slot=w.best[j];
             w.bridge.raw[j]=word(slot<outputs?slot:w.extra[slot-outputs]);
         }
@@ -552,9 +571,12 @@ final class WindowModel {
             FinalRanker.features(lang,options,w,sequence,w.enhanced);
             second.order(options,w.enhanced,w.ranks);
         }
-        if(!partial && bridge!=null && w.count==ContextBridge.LIMIT)
+        if(!partial && bridge!=null && w.bridgeActive && w.count>=ContextBridge.LIMIT)
             bridge.rank(w,options,context,this);
-        if(!partial && bridge!=null && w.count>=12)bridge.finish(w.bridge,options);
+        if(!partial && bridge!=null && w.count>=12){
+            bridge.finish(w.bridge,options);
+            bridge.recover(this,w,options);
+        }
         if(options.size()>limit)options.subList(limit,options.size()).clear();
         return options;
     }
@@ -597,7 +619,13 @@ final class WindowModel {
             end=characters?start:start-1;
         }
         for(int j=1;j<=2;j++)w.ids[j+4]=last.length()>j?id(hash("~"+last.substring(last.length()-j))):0;
-        double sum=evaluate(w);
+        if(w.owner!=frameId || !Arrays.equals(w.previousIds,w.ids)) {
+            w.owner=null;
+            w.sum=evaluate(w);
+            System.arraycopy(w.ids,0,w.previousIds,0,INPUTS);
+            w.owner=frameId;
+        }
+        double sum=w.sum;
         Arrays.fill(w.observed,0.);
         w.tracking=!partial && second!=null && Prefs.getHybridRanking(app);
         if(w.tracking) {
@@ -646,8 +674,10 @@ final class WindowModel {
         if(lang==0 || lang==3 || lang==5)blend=.25+.12*w.scores[0]/sum;
         else if(lang==1 || lang==2 || lang==4)blend=.50;
         else blend=Math.min(.74,.32+.035*Math.min(7,support)+.27*w.scores[0]/sum);
-        final int limit=!partial && bridge!=null && features!=null &&
-                bridge.prepare(w.bridge,s,memory,w.tokens,count,last)?ContextBridge.LIMIT:12;
+        boolean full=!partial && bridge!=null && features!=null;
+        w.bridgeActive=full && bridge.prepare(w.bridge,s,memory,w.tokens,count,last);
+        final int limit=full && w.bridge.recovery.extend ? ResidualModel.LIMIT :
+                w.bridgeActive ? ContextBridge.LIMIT : 12;
         double factor=(1-blend+blend*scale)/sum;
         int size=0;
         if(accelerated && data.isDirect()) {

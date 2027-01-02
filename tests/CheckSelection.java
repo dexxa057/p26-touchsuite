@@ -68,7 +68,7 @@ public class CheckSelection {
             int[] actual=new int[13];
             for(int i=0;i<ref.length;i++)ref[i]=logits[i]=(t%2==0?r.nextFloat():r.nextInt(7))-4;
             if(!Boolean.TRUE.equals(head.invoke(null,logits,actual)) || !Arrays.equals(actual,top(ref,1,13)))throw new AssertionError("head "+t);
-            int k=t%2==0?12:32,n=t%4==0?2109:t%4==1?16:16+r.nextInt(2094);
+            int k=t%3==0?12:t%3==1?32:64,n=t%4==0?2109:t%4==1?16:16+r.nextInt(2094);
             ref=new double[n];
             double[] weights=new double[n],combined=new double[n];
             float[] x=new float[n];
@@ -78,7 +78,7 @@ public class CheckSelection {
                 x[i]=t%3==0?r.nextInt(4):r.nextFloat();
                 ref[i]=weights[i]*blend+x[i]*factor;
             }
-            int[] result=new int[32];
+            int[] result=new int[64];
             int got=(Integer)win.invoke(null,weights,x,combined,result,n,k,blend,factor);
             if(got!=Math.min(k,n-2)||!Arrays.equals(ref,combined)||!Arrays.equals(Arrays.copyOf(result,got),top(ref,2,k)))throw new AssertionError("best "+t);
         }

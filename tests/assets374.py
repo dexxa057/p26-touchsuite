@@ -1,4 +1,4 @@
-"""Offline v3.8.2 distribution checks, including all mmap address ranges."""
+"""Offline v3.8.3 distribution checks, including all mmap address ranges."""
 from pathlib import Path
 from zipfile import ZipFile, ZIP_STORED, ZIP_DEFLATED
 import hashlib, math, re, struct, runpy
@@ -322,6 +322,25 @@ assert 50_000_000 <= (dist/'P26TouchSuite.apk').stat().st_size <= 60_000_000
 with ZipFile(dist/'P26TouchSuite.apk') as apk:
     assert apk.testzip() is None and len(apk.namelist())==len(set(apk.namelist()))
     filenames={f'{part}_{lang}.idx' for lang in langs for part in ('context','words','rank','net','dialog','dialogue','predict','phrases','wb','skip')}
+    dialogue383=runpy.run_path(str(root/'scripts/dialogue383.py'))
+    for i,lang in enumerate(langs):
+        name='residual_'+lang+'.idx'
+        filenames.add(name)
+        data=apk.read('assets/'+name)
+        magic,l,count=struct.unpack_from('>4sII',data)
+        assert magic==b'RS83' and l==i and 0<count<=32768
+        base=12+count*13
+        assert base<len(data)<base+1048576
+        prev=-1
+        for p in range(12,base,13):
+            key,score,support=struct.unpack_from('>QBB',data,p)
+            assert prev<=key and score and support>=2
+            prev=key
+            offset=base+(int.from_bytes(data[p+10:p+13],'big')&0xfffff)
+            n=data[offset]
+            assert 0<n<=48 and offset+1+n<=len(data)
+            word=data[offset+1:offset+1+n].decode('utf-8')
+            assert word.isprintable() and len(word.split())==1
     filenames.update({'tailkeys.idx','bridge_rank.idx','route.idx'})
     filenames.update('bridge_'+lang+'.idx' for lang in langs)
     for i,lang in enumerate(langs):
@@ -392,6 +411,8 @@ with ZipFile(dist/'P26TouchSuite.apk') as apk:
         encoded=apk.read(path)
         if name.startswith(('context_', 'predict_', 'skip_', 'wb_', 'phrases_')):
             plain=sections['unpack'](encoded)
+        elif name.startswith('dialogue_'):
+            plain=dialogue383['unpack'](encoded)
         else:
             plain=encoded
         assert (assets/name).read_bytes()==plain
@@ -402,7 +423,7 @@ with ZipFile(dist/'P26TouchSuite.apk') as apk:
     base=total=memories=0
     for i,lang in enumerate(langs):
         net(apk.read('assets/net_'+lang+'.idx'))
-        memories+=memory380(apk.read('assets/dialogue_'+lang+'.idx'),i)
+        memories+=memory380(dialogue383['unpack'](apk.read('assets/dialogue_'+lang+'.idx')),i)
         dialogue(apk.read('assets/dialog_'+lang+'.idx'))
         rank(apk.read('assets/rank_'+lang+'.idx'))
         n=words(apk.read('assets/words_'+lang+'.idx'),i)
@@ -432,7 +453,7 @@ with ZipFile(dist/'P26TouchSuite.apk') as apk:
         assert ('Java_com_zinwa_p26touch_GlideDecoder_'+method).encode() in so
     with ZipFile(dist/'P26-TouchSuite-Magisk.zip') as mod:
         assert apk.read('assets/p26-touchd')==(dist/'p26-touchd').read_bytes()==mod.read('system/bin/p26-touchd')
-        assert b'version=v3.8.2\nversionCode=29' in mod.read('module.prop')
+        assert b'version=v3.8.3\nversionCode=30' in mod.read('module.prop')
     for line in (dist/'SHA256SUMS.txt').read_text().splitlines():
         digest,name=line.split()
         assert hashlib.sha256((dist/name).read_bytes()).hexdigest()==digest
@@ -457,7 +478,7 @@ for resource in translations:
     assert fields==reference,resource
 manifest=ET.parse(root/'android/AndroidManifest.xml').getroot()
 attr='{http://schemas.android.com/apk/res/android}'
-assert (manifest.get(attr+'versionName'),manifest.get(attr+'versionCode'))==('3.8.2','29')
+assert (manifest.get(attr+'versionName'),manifest.get(attr+'versionCode'))==('3.8.3','30')
 permissions={p.get(attr+'name') for p in manifest.findall('uses-permission')}
 assert {'android.permission.INTERNET','android.permission.REQUEST_INSTALL_PACKAGES'}<=permissions
 provider,=[p for p in manifest.findall('application/provider') if p.get(attr+'name')=='.UpdateApkProvider']

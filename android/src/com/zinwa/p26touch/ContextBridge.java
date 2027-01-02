@@ -18,6 +18,7 @@ final class ContextBridge {
     private final String[] suffixes;
     private final long[] suffixKeys;
     private Turns turns;
+    private ResidualModel residual;
     private final int[] buckets;
     private final float[] weights;
     static final class State {
@@ -27,6 +28,7 @@ final class ContextBridge {
         final float[] score=new float[LIMIT];
         int size,turn,quality;
         // The small list is independent of the order of the first twelve.
+        final ResidualModel.State recovery=new ResidualModel.State();
         final StateEvidence votes=new StateEvidence();
     }
 
@@ -131,6 +133,7 @@ final class ContextBridge {
                     ModelData.open(c,"bridge_rank.idx"));
             try {result.turns=new Turns(ModelData.open(c,"turns_"+lang+".idx"),result.language);}
             catch(IOException | IllegalArgumentException absent) { /* Legacy bundle */ }
+            result.residual=ResidualModel.load(c,lang,result.language);
             return result;
         } catch(IOException | RuntimeException missing) { return null; }
     }
@@ -296,6 +299,7 @@ final class ContextBridge {
     // Called once, before the selection pass. No editor text is retained.
     boolean prepare(State s,String context,DialogueMemory memory,long[] tokens,int count,String last) {
         s.votes.n=s.turn=s.quality=s.size=0;
+        s.recovery.clear();
         boolean chars=language==6 || language==8;
         int end=context.length(),depth=0;
         long key=SEED;
@@ -312,6 +316,7 @@ final class ContextBridge {
             }
             end=chars?pos:pos-1;
         }
+        if(residual!=null)residual.contexts(s.recovery,s.history,depth);
         if(depth<2)return false;
         long[] h=s.history;
         DialogueMemory.Match exact=memory==null?null:memory.best(context,"");
@@ -323,6 +328,10 @@ final class ContextBridge {
             String base=last.substring(0,last.length()-suffix.length());
             if(base.length()<2 && base.charAt(0)<128)continue;
             long stemKey=hash(base);
+            if(residual!=null){
+                residual.probe(s.recovery,8,h[1],stemKey);
+                residual.probe(s.recovery,9,h[1],suffixKeys[i]);
+            }
             vote(s,1,h[1],suffixKeys[i]);
             vote(s,2,h[1],stemKey);
             if(turns!=null){
@@ -333,12 +342,14 @@ final class ContextBridge {
             stem=true;
             break;
         }
-        if(language==3 && !stem && last.length()>=6){
+        if(language==3 && last.length()>=4 && (!stem || residual!=null)){
             byte[] raw=last.getBytes(StandardCharsets.UTF_8);
-            if(raw.length>=9){
+            if(raw.length>=8){
                 int k=raw.length-5;
                 while((raw[k]&192)==128)k--;
-                vote(s,1,h[1],hash(new String(raw,k,raw.length-k,StandardCharsets.UTF_8)));
+                long endKey=hash(new String(raw,k,raw.length-k,StandardCharsets.UTF_8));
+                if(!stem && raw.length>=9)vote(s,1,h[1],endKey);
+                if(residual!=null)residual.probe(s.recovery,10,h[1],endKey);
             }
         }
         for(int d=3;d<=Math.min(depth,5);d++)vote(s,d,h[d-1],h[0]);
@@ -346,6 +357,22 @@ final class ContextBridge {
         if(depth>=3)vote(s,7,h[2]*P^h[1],0);
         for(int i=0;i<s.votes.n;i++)if(s.votes.prob[i]>=51)return true;
         return false;
+    }
+
+    String completion(String history,String ascii){
+        if(residual==null || history==null || history.isEmpty())return null;
+        long[] keys=new long[3];
+        int depth=0,end=history.length();
+        while(end>0 && depth<3){
+            int pos=history.lastIndexOf(' ',end-1)+1;
+            if(pos<end)keys[depth++]=hash(history.substring(pos,end).toLowerCase(java.util.Locale.ROOT));
+            end=pos-1;
+        }
+        return depth==0?null:residual.completion(keys,depth,ascii);
+    }
+
+    void recover(WindowModel model,WindowModel.State w,List<String> base) {
+        if(residual!=null)residual.apply(model,w,base);
     }
 
     void finish(State s,List<String> base) {
